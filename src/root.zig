@@ -3588,6 +3588,64 @@ test "verified extensions activate once in order and isolate a failed trial" {
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
 
+test "tsx: ref shadowing ends at the correct arrow, conditional or argument boundary" {
+    const a = testing.allocator;
+    for ([_]struct { []const u8, usize }{
+        .{ "f(r, <Input ref={r}/>)", 1 },
+        .{ "ok ? r => <Input ref={r}/> : <Input ref={r}/>", 1 },
+        .{ "r => ok ? <Input ref={r}/> : <Input ref={r}/>", 0 },
+        .{ "f((r) => <Input ref={r}/>, <Input ref={r}/>)", 1 },
+        .{ "f(() => {const {r} = props; return <Input ref={r}/>})", 0 },
+        .{ "init\n(1), other = <Input ref={r}/>", 1 },
+    }) |case| {
+        const src = try std.mem.concat(a, u8, &.{ "let r; const x = ", case[0] });
+        defer a.free(src);
+        const code = try tsx.compile(a, src);
+        defer a.free(code);
+        try testing.expectEqual(case[1], std.mem.count(u8, code, "__nsh_ref(()=>r,"));
+    }
+}
+
+test "tsx: ref targets follow lexical scope, ASI and erased wrappers" {
+    const a = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(a);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(a, .{ .w = 320, .h = 120 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(a, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(a,
+        \\import {mount, Input, View, Text} from "nsh"
+        \\let r: InputRef
+        \\const holder = {}, init = () => {}
+        \\const x = 1 as number // keep this line break
+        \\init(), r = undefined
+        \\function nested(r: InputRef) {
+        \\  const node = <Input ref={r}/>
+        \\  if (r !== undefined) throw Error("parameter")
+        \\  return node
+        \\}
+        \\const single = r => <Input ref={r}/>
+        \\const renamed = ({field: r}: Props) => <Input ref={r}/>
+        \\const mapped = (list) => <Each of={list}>{(r) => <Input ref={r}/>}</Each>
+        \\const props = Object.freeze({})
+        \\mount(() => <View>
+        \\  <Input ref={/* comment */ ((r!) as InputRef)}/>
+        \\  <Input ref={holder!.input}/><Input ref={((holder).other)}/>
+        \\  <Input ref={props!.ref}/><Text>{() => x?.5:0}</Text>
+        \\  {nested(undefined)}
+        \\</View>)
+        \\if (!r?.id || !holder.input?.id || !holder.other?.id) throw Error("ref lost")
+    );
+    defer a.free(code);
+    try testing.expectEqual(1, std.mem.count(u8, code, "__nsh_ref(()=>r,"));
+    try testing.expectEqual(4, std.mem.count(u8, code, "\"ref\", r,"));
+    try testing.expect(std.mem.indexOf(u8, code, "() => (() => x?.5:0)") == null);
+    try rt.evalModule("ref-scopes.js", code);
+    _ = try eng.commitAndSubmit();
+}
+
 test "tsx: keep assertions transparent to comparisons and nested assignments in handlers" {
     const a = testing.allocator;
     const code = try tsx.compile(a,

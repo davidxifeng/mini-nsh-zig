@@ -146,13 +146,70 @@ const Parser = struct {
     inline_expressions: u32 = 0,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
-    nesting: std.ArrayList(struct { kind: u8, declaring: bool = false, writable: bool = false }) = .empty,
+    nesting: std.ArrayList(struct {
+        kind: u8,
+        declaring: bool = false,
+        writable: bool = false,
+        pattern: RefBinding.Kind = .candidate,
+        pattern_depth: u32 = 0,
+    }) = .empty,
     mapping: bool = false,
     jsx_allowed: bool = true,
 
     offsets: std.ArrayList(Offset) = .empty,
     saved: std.ArrayList(Offset) = .empty,
-    bindings: std.ArrayList(struct { name: []const u8, depth: usize, writable: bool }) = .empty,
+    bindings: std.ArrayList(RefBinding) = .empty,
+    mutable_initials: u64 = 0,
+
+    const RefBinding = struct {
+        name: []const u8,
+        depth: u32,
+        questions: u32 = 0,
+        kind: Kind,
+
+        const Kind = enum { writable, readonly, candidate, concise };
+    };
+
+    fn initial(name: []const u8) u64 {
+        return @as(u64, 1) << @truncate(name[0]);
+    }
+
+    fn bind(self: *Parser, name: []const u8, depth: usize, kind: RefBinding.Kind) !void {
+        if (name.len == 0) return;
+        // Only a parameter with a potentially mutable outer name can
+        // affect ref lowering. False positives cost a name comparison.
+        if (kind == .candidate and self.mutable_initials & initial(name) == 0) return;
+        if (kind == .writable) self.mutable_initials |= initial(name);
+        try self.bindings.append(self.alloc, .{ .name = name, .depth = @intCast(depth), .kind = kind });
+    }
+
+    // Parenthesized arguments become shadowing bindings only when
+    // followed by a function body or arrow. Never shadow inside a call.
+    fn finishParams(self: *Parser, depth: usize) void {
+        const last = self.bindings.getLastOrNull() orelse return;
+        if (last.depth != depth or last.kind != .candidate) return;
+        var look = self.*;
+        look.skipWsAndComments(null) catch unreachable;
+        const arrow = look.startsWith("=>");
+        if (arrow) {
+            look.pos += 2;
+            look.skipWsAndComments(null) catch unreachable;
+        }
+        const block = look.peek() == '{';
+        var end = self.bindings.items.len;
+        while (end > 0) {
+            const b = &self.bindings.items[end - 1];
+            if (b.depth != depth or b.kind != .candidate) break;
+            end -= 1;
+            if (block) {
+                b.kind = .readonly;
+            } else if (arrow) {
+                b.kind = .concise;
+                b.depth -= 1;
+            }
+        }
+        if (!block and !arrow) self.bindings.shrinkRetainingCapacity(end);
+    }
 
     const Offset = struct { out_offset: u32, src_offset: u32 };
     fn anchor(self: *Parser, out: *std.ArrayList(u8), pos: usize) !void {
@@ -550,11 +607,16 @@ const Parser = struct {
         var conditional_depth: usize = 0;
         while (self.peek()) |c| {
             switch (c) {
-                ' ', '\t', '\r' => self.pos += 1,
-                '\n' => {
+                ' ', '\t' => self.pos += 1,
+                '\n', '\r', '/' => {
+                    if (c == '/' and self.peekAt(1) != '/' and self.peekAt(1) != '*') return;
                     const save = self.pos;
-                    self.skipWs();
-                    if (!constraint and conditional_depth == 0 and self.peek() != '|' and self.peek() != '&') {
+                    self.skipWsAndComments(null) catch unreachable;
+                    // Leave a terminating newline (including one hidden in a
+                    // comment) for the JS scanner and its declaration scope.
+                    if (!operand and !constraint and conditional_depth == 0 and self.peek() != '|' and self.peek() != '&' and
+                        (c != '/' or std.mem.indexOfAny(u8, self.src[save..self.pos], "\r\n") != null))
+                    {
                         self.pos = save;
                         return;
                     }
@@ -588,10 +650,6 @@ const Parser = struct {
                 '-' => {
                     if (!operand or !std.ascii.isDigit(self.peekAt(1) orelse 0)) return;
                     self.pos += 1;
-                },
-                '/' => {
-                    if (self.peekAt(1) != '/' and self.peekAt(1) != '*') return;
-                    self.skipWsAndComments(null) catch unreachable;
                 },
                 '=' => {
                     if (self.peekAt(1) != '>' or (context != .annotation and !function_params)) return;
@@ -913,13 +971,15 @@ const Parser = struct {
     }
 
     fn compileBlock(self: *Parser, out: *std.ArrayList(u8), stop_char: u8, ns: ?[]const u8) CompileError!void {
-        var b = Block{ .base = self.nesting.items.len };
+        var b = Block{ .base = self.nesting.items.len, .binding_base = self.bindings.items.len };
         defer b.deinit(self);
         _ = try self.scan(out, stop_char, ns, &b, false);
     }
 
     const Block = struct {
         base: usize,
+        binding_base: usize = 0,
+        last_ident: []const u8 = "",
         top_declaration: bool = false,
         writable: bool = false,
         variable: bool = false,
@@ -933,6 +993,7 @@ const Parser = struct {
         exported_names: std.StringHashMapUnmanaged(void) = .empty,
         fn deinit(b: *Block, p: *Parser) void {
             p.nesting.shrinkRetainingCapacity(b.base);
+            p.bindings.shrinkRetainingCapacity(b.binding_base);
             b.props.deinit(p.alloc);
             b.exported_names.deinit(p.alloc);
         }
@@ -976,7 +1037,28 @@ const Parser = struct {
             const scope: ?u8 = if (stack.len > base) stack[stack.len - 1].kind else null;
             const declaring = if (scope != null) &stack[stack.len - 1].declaring else &b.top_declaration;
             const writable = if (scope != null) &stack[stack.len - 1].writable else &b.writable;
-            if (c == ';') declaring.* = false;
+            // A newline ends a declaration only if the next token cannot
+            // continue its initializer. Preserve multiline calls, members,
+            // binary operators and comma-separated declarations.
+            const asi = !binding and (!operand or prev == '}') and self.pos != gap and
+                std.mem.indexOfAny(u8, self.src[gap..self.pos], "\r\n") != null and
+                ((isIdentStart(c) and !self.looksLikeTypeDecl("in") and !self.looksLikeTypeDecl("instanceof")) or
+                    std.ascii.isDigit(c) or c == '{' or c == '"' or c == '\'' or
+                    (c == '!' and self.peekAt(1) != '=') or ((c == '+' or c == '-') and self.peekAt(1) == c));
+            if (c == ';' or asi) declaring.* = false;
+            if (asi or c == ';' or c == ',' or c == ')' or c == ']' or c == '}' or c == ':') {
+                while (self.bindings.items.len > b.binding_base) {
+                    const top = &self.bindings.items[self.bindings.items.len - 1];
+                    if (top.kind != .concise or top.depth != stack.len) break;
+                    // A ternary inside the body owns its colon. An outer
+                    // ternary ends this arrow before the alternate branch.
+                    if (c == ':' and top.questions > 0) {
+                        top.questions -= 1;
+                        break;
+                    }
+                    _ = self.bindings.pop();
+                }
+            }
             if (c == ',' and declaring.*) b.variable = true;
             const in_class = scope == 'C' or scope == 'D';
             if (!folding and self.nesting.items.len == base and (c == 'd' or c == 'e' or c == 'f') and (self.looksLikeTypeDecl("declare") or self.looksLikeTypeDecl("export") or self.looksLikeTypeDecl("function")) and try self.skipDeclaration()) {
@@ -1111,7 +1193,18 @@ const Parser = struct {
                     while (self.modifier()) property = true;
                 }
                 const ident = self.word();
-                if (binding and declaring.*) try self.bindings.append(self.alloc, .{ .name = ident, .depth = stack.len, .writable = writable.* });
+                b.last_ident = ident;
+                if (binding and declaring.*) {
+                    try self.bind(ident, stack.len, if (writable.*) .writable else .readonly);
+                } else if (parameter or (binding and prev == '.')) {
+                    try self.bind(ident, stack.len, .candidate);
+                } else if (scope == 'p' and (prev == '{' or prev == '[' or prev == ',' or prev == ':' or binding)) {
+                    // In {field: local}, only local is a binding.
+                    const pattern = stack[stack.len - 1];
+                    var look = self.*;
+                    try look.skipWsAndComments(null);
+                    if (look.peek() != ':') try self.bind(ident, pattern.pattern_depth, pattern.pattern);
+                }
                 if (folding) token = if (prev == '.') .ident else Token.word(ident);
                 // Common JSX property/key and read path. No statement or TS
                 // declaration can begin at an ordinary member access.
@@ -1244,6 +1337,7 @@ const Parser = struct {
                 if (scope == 'P' and b.props.items.len > 0 and self.nesting.items.len > base and self.nesting.items[self.nesting.items.len - 1].kind == 'C') {
                     try self.skipWsAndComments(out);
                     if (self.peek() != '{') return error.InvalidSyntax;
+                    self.finishParams(stack.len);
                     self.pos += 1;
                     try out.append(self.alloc, '{');
                     try self.nesting.append(self.alloc, .{ .kind = '{' });
@@ -1266,6 +1360,7 @@ const Parser = struct {
                     try self.skipWsAndComments(null);
                     if (self.peek() != '{' and !self.startsWith("=>")) self.pos = save;
                 } else self.pos = save;
+                if (scope == '(' or scope == 'P') self.finishParams(stack.len);
                 self.jsx_allowed = statement;
                 b.can_assert = !statement;
                 continue;
@@ -1273,9 +1368,14 @@ const Parser = struct {
             if (c == '{' or c == '[') {
                 // Mark possible binding patterns once, on entry. Their inner
                 // property renames and default expressions remain JS.
-                const pattern = binding or ((scope == '(' or scope == 'P') and (prev == '(' or prev == ','));
+                const nested = scope == 'p' and (prev == ':' or prev == '[' or prev == ',');
+                const pattern = nested or binding or ((scope == '(' or scope == 'P') and (prev == '(' or prev == ','));
                 const kind: u8 = if (c == '{' and b.class_header) (if (b.derived) 'D' else 'C') else if (pattern) 'p' else c;
-                try self.nesting.append(self.alloc, .{ .kind = kind });
+                try self.nesting.append(self.alloc, .{
+                    .kind = kind,
+                    .pattern = if (nested) stack[stack.len - 1].pattern else if (!binding or !declaring.*) .candidate else if (writable.*) .writable else .readonly,
+                    .pattern_depth = if (nested) stack[stack.len - 1].pattern_depth else @intCast(stack.len),
+                });
                 if (c == '{') {
                     b.derived = false;
                     b.class_header = false;
@@ -1308,6 +1408,11 @@ const Parser = struct {
             }
 
             if (self.startsWith("=>")) {
+                if (isIdentStart(prev) and b.last_ident.len != 0 and self.mutable_initials & initial(b.last_ident) != 0) {
+                    // Single-parameter arrow without parentheses.
+                    try self.bind(b.last_ident, stack.len + 1, .candidate);
+                    self.finishParams(stack.len + 1);
+                }
                 if (folding) token = .arrow;
                 try out.appendSlice(self.alloc, "=>");
                 self.pos += 2;
@@ -1327,7 +1432,7 @@ const Parser = struct {
                 if (folding) token = .literal;
                 continue;
             }
-            if (self.startsWith("?.")) {
+            if (self.startsWith("?.") and !std.ascii.isDigit(self.peekAt(2) orelse 0)) {
                 try out.appendSlice(self.alloc, "?.");
                 self.pos += 2;
                 self.jsx_allowed = false;
@@ -1355,6 +1460,10 @@ const Parser = struct {
                     if (folding) token = if (!comparison and op[len - 1] == '=') .assign else .binary;
                     continue;
                 }
+            }
+            if (c == '?' and self.bindings.items.len > b.binding_base) {
+                const top = &self.bindings.items[self.bindings.items.len - 1];
+                if (top.kind == .concise and top.depth == stack.len) top.questions += 1;
             }
             try out.append(self.alloc, c);
             self.pos += 1;
@@ -1448,7 +1557,7 @@ const Parser = struct {
     };
 
     fn expression(self: *Parser, out: *std.ArrayList(u8)) CompileError!ExprMeta {
-        var f = Fold{ .p = self, .out = out, .block = .{ .base = self.nesting.items.len } };
+        var f = Fold{ .p = self, .out = out, .block = .{ .base = self.nesting.items.len, .binding_base = self.bindings.items.len } };
         defer f.block.deinit(self);
         try f.advance();
         if (f.t == .end) return .{ .empty = true };
@@ -1768,7 +1877,7 @@ const Parser = struct {
                     const value_start = self.pos;
                     const at = self.offsets.items.len;
                     const meta = try self.expression(&vbuf);
-                    if (std.mem.eql(u8, aname, "ref")) try self.lowerRef(&vbuf, self.src[value_start..self.pos], at);
+                    if (std.mem.eql(u8, aname, "ref")) try self.lowerRef(&vbuf, value_start, at);
                     if (self.peek() != '}') return error.UnexpectedEof;
                     self.pos += 1;
                     try attrs.append(self.alloc, .{ .name = aname, .value_expr = try self.detach(&vbuf, at, meta), .is_string = false, .original = self.src[value_start .. self.pos - 1] });
@@ -2043,52 +2152,84 @@ const Parser = struct {
         try out.print(self.alloc, "() => (s => typeof s === 'function' ? s() : s)({f})", .{expr});
     }
 
-    fn lowerRef(self: *Parser, buf: *std.ArrayList(u8), expr: []const u8, mark_base: usize) CompileError!void {
-        var p = Parser{ .alloc = self.alloc, .src = std.mem.trim(u8, expr, " \r\n\t") };
+    // Only simple lvalues are assignable refs. Use the lowered spelling:
+    // TS assertions are gone, and grouping and comments are transparent.
+    fn lowerRef(self: *Parser, buf: *std.ArrayList(u8), value_start: usize, mark_base: usize) CompileError!void {
+        var p = Parser{ .alloc = self.alloc, .src = buf.items };
+        try p.skipWsAndComments(null);
+        const start = p.pos;
+        var parens: usize = 0;
+        while (p.peek() == '(') {
+            parens += 1;
+            p.pos += 1;
+            try p.skipWsAndComments(null);
+        }
         if (!isIdentStart(p.peek() orelse 0)) return;
         const first = p.word();
         for ([_][]const u8{ "undefined", "null", "true", "false", "this", "super", "arguments", "eval" }) |word_| {
             if (std.mem.eql(u8, first, word_)) return;
         }
-        var base: ?[]const u8 = null;
+        var base_end: usize = 0;
+        var wrappers: usize = 0;
         var key: []const u8 = "";
         var dot = false;
-        while (p.peek()) |ch| {
-            base = p.src[0..p.pos];
+        while (true) {
+            const end = p.pos;
+            try p.skipWsAndComments(null);
+            const ch = p.peek() orelse break;
             p.pos += 1;
+            if (ch == ')' and parens > 0) {
+                parens -= 1;
+                continue;
+            }
+            base_end = end;
+            wrappers = parens;
+            try p.skipWsAndComments(null);
             dot = ch == '.';
             if (dot) {
                 if (!isIdentStart(p.peek() orelse 0)) return;
                 key = p.word();
             } else if (ch == '[') {
-                p.skipWs();
-                const start = p.pos;
+                const key_start = p.pos;
                 switch (p.peek() orelse return) {
                     '"', '\'' => p.skipQuoted(),
                     else => _ = p.word(),
                 }
-                key = p.src[start..p.pos];
-                p.skipWs();
+                key = p.src[key_start..p.pos];
+                try p.skipWsAndComments(null);
                 if (key.len == 0 or p.peek() != ']') return;
                 p.pos += 1;
             } else return;
         }
-        if (base != null) {
+        if (parens != 0) return;
+        if (base_end != 0) {
             if (std.mem.eql(u8, key, "ref") or std.mem.eql(u8, key, "\"ref\"") or std.mem.eql(u8, key, "'ref'")) return;
         } else {
             var it = std.mem.reverseIterator(self.bindings.items);
             while (it.next()) |binding| {
                 if (!std.mem.eql(u8, binding.name, first)) continue;
-                if (!binding.writable) return;
+                if (binding.kind == .candidate) continue;
+                if (binding.kind != .writable) return;
                 break;
             } else return;
         }
+        // first, base and key borrow the original buffer until emission ends.
         self.has_refs = true;
-        buf.clearRetainingCapacity();
+        const original = if (self.offsets.items.len > mark_base) self.offsets.items[mark_base].src_offset else value_start;
         self.offsets.shrinkRetainingCapacity(mark_base);
-        try self.anchor(buf, self.pos - expr.len);
-        if (base) |object| {
-            try buf.print(self.alloc, "__nsh_field({s},", .{object});
+        var input = buf.*;
+        defer input.deinit(self.alloc);
+        buf.* = .empty;
+        try self.anchor(buf, original);
+        if (base_end != 0) {
+            // Strip only the parentheses around the entire target. Keep the
+            // ones belonging to the base in e.g. ((holder).field).
+            p.pos = start;
+            while (wrappers > 0) : (wrappers -= 1) {
+                p.pos += 1;
+                try p.skipWsAndComments(null);
+            }
+            try buf.print(self.alloc, "__nsh_field({s},", .{p.src[p.pos..base_end]});
             if (dot) try appendJsString(buf, self.alloc, key) else try buf.appendSlice(self.alloc, key);
             try buf.append(self.alloc, ')');
         } else {
