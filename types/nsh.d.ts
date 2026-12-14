@@ -1102,6 +1102,18 @@ declare module "nsh" {
     headerRightSymbol?: string; headerLeftSymbol?: string;
     headerRightItems?: readonly HeaderItem[]; headerLeftItems?: readonly HeaderItem[];
   }
+  /** View attributes shared by component roots. A component can replace a
+   * host field with its own, more specific prop or event. */
+  export type ComponentHostProps = Pick<ViewProps,
+    "class" | "className" | "classList" | "style" | "activeStyle" | "hoverStyle" | "focusStyle" |
+    "focusWithinStyle" | "focusVisibleStyle" | "disabledStyle" | "testID" | "accessible" |
+    "accessibilityLabel" | "accessibilityHint" | "accessibilityDescription" | "role" | "accessibilityState" |
+    "accessibilityValue" | "accessibilityElementsHidden" | "importantForAccessibility" |
+    "accessibilityLiveRegion" | "accessibilityActions" | "accessibilityLevel" | "accessibilityActiveDescendant" |
+    "accessibilityControls" | "accessibilityDescribedBy" | "tooltip" | "focusable" | "onLayout" |
+    "onFileDragEnter" | "onFileDragLeave" | "onFileDrop" | "onMouseEnter" | "onMouseMove" |
+    "onMouseLeave" | "onMouseUp" | "onContextMenu" | "onFocusIn" | "onFocusOut" | "onAccessibilityAction" |
+    "desktop" | "macos" | "ref">;
   export interface ViewProps extends CommonProps {
     copyText?: string;
     sharedElement?: string;
@@ -1923,7 +1935,7 @@ declare module "nsh/base/plot" {
 
 declare module "nsh/base" {
   export type { Edges } from "nsh";
-  import type { JSX, Style, ViewProps, NodeRef } from "nsh";
+  import type { JSX, Style, ViewProps, NodeRef, ComponentHostProps } from "nsh";
   export interface TerminalRef extends NodeRef {
     write(data:string):void; reset():void; text():Promise<string>; focus():void; clearInput():void;
   }
@@ -3161,7 +3173,7 @@ declare module "nsh/base" {
   export type Placement = "top" | "right" | "bottom" | "left";
   export type Align = "start" | "center" | "end";
   export type OpenChangeReason = "triggerPress" | "pressOutside" | "backdropPress" | "swipe" | "cancel" | "select" | "hover" | "focus" | "longPress" | "contextMenu" | "inputChange";
-  interface PopupProps {
+  interface PopupProps extends ComponentHostProps {
     open?: boolean;
     defaultOpen?: boolean;
     closeOnEscape?: boolean;
@@ -3173,7 +3185,7 @@ declare module "nsh/base" {
     popupStyle?: Style;
     children?: JSX.Element;
   }
-  export interface TooltipProps extends Pick<PopupProps,"open" | "defaultOpen" | "onOpen" | "onClose" | "onOpenChange" | "children"> {
+  export interface TooltipProps extends ComponentHostProps, Pick<PopupProps,"open" | "defaultOpen" | "onOpen" | "onClose" | "onOpenChange" | "children"> {
     placement?: Placement;
     align?: Align;
     offset?: number;
@@ -3237,7 +3249,7 @@ declare module "nsh/base" {
     len():number;
     isEmpty():boolean;
   }
-  export interface HoverCardProps extends Omit<PopoverProps,"anchor"|"testID"|"closeOnEscape"|"closeOnPressOutside"|"onCancel"> {
+  export interface HoverCardProps extends Omit<PopoverProps,"anchor"|"closeOnEscape"|"closeOnPressOutside"|"onCancel"> {
     openDelay?:number; closeDelay?:number;
   }
   export function HoverCard(props:HoverCardProps): JSX.Element;
@@ -3288,7 +3300,7 @@ declare module "nsh/base" {
   }
   export function Select(props: SelectProps): JSX.Element;
   export interface ComboboxRef extends NodeRef { focus():void }
-  export interface ComboboxProps extends Omit<SelectProps,"trigger" | "cover" | "onChange" | "value" |
+  export interface ComboboxProps extends Omit<SelectProps,"ref" | "trigger" | "cover" | "onChange" | "value" |
     "defaultValue" | "searchClass" | "searchStyle" | "searchable" | "searchAccessibilityLabel" |
     "searchTestID" | "searchPlaceholder"> {
     ref?:import("nsh").Ref<ComboboxRef>;
@@ -3342,7 +3354,7 @@ declare module "nsh/base" {
     focus(): void;
     revealItem(id: string): void;
   }
-  export interface TreeProps extends Pick<ViewProps,"testID" | "accessibilityLabel" | "style" | "class"> {
+  export interface TreeProps extends Omit<ComponentHostProps,"ref"> {
     ref?: import("nsh").Ref<TreeRef>;
     items: readonly TreeItem[];
     expanded?: readonly string[];
@@ -3370,7 +3382,7 @@ declare module "nsh/base" {
     highlight(id: string): void;
     matchedCount(): Promise<number>;
   }
-  export interface CommandProps extends OptionParts, Pick<ViewProps, "style" | "class" | "testID" | "accessibilityLabel"> {
+  export interface CommandProps extends OptionParts, Omit<ComponentHostProps,"ref"> {
     ref?: import("nsh").Ref<CommandRef>;
     items?: readonly CommandItem[];
     header?: JSX.Element;
@@ -3405,7 +3417,7 @@ declare module "nsh/base" {
     inline?: boolean;
     singleSelection?: boolean;
   }
-  export interface MenuBarProps {
+  export interface MenuBarProps extends ComponentHostProps {
     titleClass?: string;
     popupClass?: string;
     itemClass?: string;
@@ -3447,7 +3459,7 @@ declare module "nsh/base" {
     disabled?: boolean;
   }
   export function ContextMenu(props: ContextMenuProps): JSX.Element;
-  export interface SubmenuProps extends Pick<PopupProps, "open" | "onOpenChange" | "children"> {
+  export interface SubmenuProps extends ComponentHostProps, Pick<PopupProps, "open" | "onOpenChange" | "children"> {
     trigger?: JSX.Element;
     disabled?: boolean;
     offset?: number;

@@ -4,16 +4,9 @@
 import { keyboardFrame, safeArea, shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
 import { insetsContext, menuStroke, titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
-function forward(node, props, key) {
-  const d = Object.getOwnPropertyDescriptor(props, key);
-  if (!d) return;
-  if (d.get && key !== "ref") bindProp(node, key, () => props[key]);
-  else prop(node, key, props[key]);
-}
-
-function forwardClasses(node, props) {
-  if ("classList" in props) bindProp(node,"class",() => __nsh_classes(props));
-  else forward(node, props, "class" in props ? "class" : "className");
+function componentHost(node,props,owned) {
+  hostAttributes(node,props,owned);
+  if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
 }
 
 // Keep the legacy core Input string callback intact. nsh/base uses NSH's
@@ -974,6 +967,7 @@ export function __tooltip(host,read,control) {
   });
   cond(ROOT_ID,() => open() || mounted(),() => {
     const box = element("popup");
+    hostAttributes(box,props);
     popupAppearance(box,{
       get popupClass() { return props.class; },
       get popupStyle() {
@@ -1005,6 +999,9 @@ export function __tooltip(host,read,control) {
 // its own press, focus, tooltip and mouse listeners on the inner view.
 export function HoverCard(props) {
   const owner = createView(), trigger = element("slot");
+  componentHost(owner,props);
+  forwardClasses(owner,props);
+  forward(owner,props,"style");
   const state = popupState(props);
   let timer, overTrigger = false, overCard = false;
   function stop() {
@@ -1054,7 +1051,14 @@ export function HoverCard(props) {
 export function Popover(props) { return anchored(props,false); }
 export function Menu(props) { return anchored(props,true); }
 // On macOS the application menu belongs to the system bar (nsh-base/menu_bar.rs).
-export function MenuBar() { return null; }
+export function MenuBar(props={}) {
+  // On macOS the application menu lives in the system bar. Keep a host
+  // for explicit attributes without mounting a second set of menu items.
+  const bar = root(props);
+  forward(bar,props,"onLayout");
+  if (!("accessibilityLabel" in props)) prop(bar,"accessibilityLabel","Menu bar");
+  return bar;
+}
 
 export function MenuButton(props) {
   const bar = bars();
@@ -1108,7 +1112,8 @@ function contextHold(owner,state,props) {
 export function ContextMenu(props) {
   const trigger = props.trigger;
   if (!trigger) return null;
-  const owner = element("region"), portal = element("region");
+  const owner = root(props), portal = element("region");
+  forward(owner,props,"onLayout");
   insert(owner,trigger);
   // The trigger is outside a context menu. Clicking it while open
   // dismisses the menu without opening another one on the same press.
@@ -1130,7 +1135,15 @@ export function ContextMenu(props) {
 }
 
 function anchored(props,menu) {
-  const owner = menu ? root(props) : element("region");
+  // Existing popover selectors identify the popup. Bind the other host
+  // attributes to its anchor container, including while closed.
+  const owner = menu ? root(props) : createView();
+  if (menu) forward(owner,props,"onLayout");
+  else {
+    componentHost(owner,props,["testID"]);
+    forwardClasses(owner,props);
+    forward(owner,props,"style");
+  }
   const state = popupState(props);
   const trigger = props.trigger;
   if (trigger) {
@@ -1308,6 +1321,9 @@ function menuLevel(tree,box,open,parent) {
 export function Submenu(props) {
   const menu = menus();
   const trigger = props.trigger ?? createView();
+  componentHost(trigger,props,["accessibilityState"]);
+  forwardClasses(trigger,props);
+  forward(trigger,props,"style");
   if (!menu) return trigger;
   const {tree} = menu;
   const own = signal(false), mounted = signal(false);

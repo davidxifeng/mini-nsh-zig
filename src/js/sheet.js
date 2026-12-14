@@ -136,7 +136,7 @@ function mountSheet(owner,props,state,menu=false) {
     prop(shade, "onPress", () => state.cancel("backdropPress","closeOnBackdropPress"));
     insert(layer, shade);
 
-    if (!menu) forward(panel, props, "testID");
+    if (!menu) componentHost(panel,props,["accessibilityLabel","onLayout"]);
     if ("popupClass" in props) bindProp(panel, "class", () => props.popupClass);
     bindProp(panel,"__clearsKeyboard",() => side() !== "top");
     bindProp(panel, "style", () => {
@@ -165,10 +165,12 @@ function mountSheet(owner,props,state,menu=false) {
       }
       return style;
     });
-    prop(panel, "onLayout", ({bounds:{size}}) => {
+    prop(panel, "onLayout", event => {
+      const {size} = event.bounds;
       laid.set(size.height);
       distance.set(side() === "left" || side() === "right" ? size.width : size.height);
       ready.set(true);
+      if (!menu) props.onLayout?.(event);
     });
 
     if (drag) {

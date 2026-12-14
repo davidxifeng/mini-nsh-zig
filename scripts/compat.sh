@@ -2063,6 +2063,12 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/ComponentHost.tsx --viewport 480x520 --expect-text '180 ready' --press Resize --expect-text '210 ready' \
+  --mouse 'move id:command 10 10' --expect-text '210 command enter' \
+  --mouse 'move id:hover 6 6' --expect-text '210 hover enter' \
+  --mouse 'move id:anchor 6 6' --expect-text '210 popover enter' \
+  --mouse 'move id:tree 9 15 shift' --expect-text '210 9/15/true' \
+  --mouse 'up id:tree 9 15 left' --expect-text '210 up left' --touch 'context id:tree 9 15' --expect-text '210 context'
 run_case tests/compat/Tree.tsx --viewport 390x480 --expect-accessibility 'tree {"role":"AXList"}' \
   --expect-accessibility 'label:Root {"expanded":false,"disclosureLevel":0}' \
   --press-id reveal --expect-text '[2]+root+dir' --expect-text File9999 --expect-absent File0 \

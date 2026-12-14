@@ -284,7 +284,9 @@ function optionRef(node,target,methods) {
 
 export function Command(props) {
   const node = createView();
-  for (const k of ["testID","style","class","className"]) forward(node,props,k);
+  componentHost(node,props,["ref","accessibilityLabel"]);
+  forwardClasses(node,props);
+  forward(node,props,"style");
   bindProp(node,"__choice",()=>props.searchable === false ? 26 : 0);
   if ("header" in props) content(node,props.header);
   const methods = optionPanel(node,props,null);
@@ -310,7 +312,8 @@ export function Select(props) {
   const open = () => !props.disabled && state.open();
   const owner = createView();
   forwardClasses(owner,props);
-  for (const key of ["style","ref"]) forward(owner,props,key);
+  componentHost(owner,props,["testID","accessibilityLabel","accessibilityDescribedBy"]);
+  forward(owner,props,"style");
   const trigger = props.trigger ?? createView();
   if (!("trigger" in props)) {
     const label = createText("");
@@ -373,7 +376,7 @@ function optionClear(owner,props,visible,clearValue) {
 export function Combobox(props) {
   const owner=createView();
   forwardClasses(owner,props);
-  forward(owner,props,"testID");
+  componentHost(owner,props,["ref","accessibilityLabel","accessibilityDescribedBy","onLayout"]);
   bindProp(owner,"style",()=>({flexDirection:"row",...flattenStyle(props.style)}));
   const index=computed(()=>optionIndex(props.items,false));
   const own=signal(props.defaultValue??[]);
@@ -410,7 +413,7 @@ export function Combobox(props) {
   cleanup(()=>{live=false;field=null;});
   const focus=()=>{if (live && !props.disabled && !focused()) field?.focus();};
   optionRef(owner,props.ref,{focus});
-  prop(owner,"onLayout",e=>width.set(e.bounds.size.width));
+  prop(owner,"onLayout",e=>{ width.set(e.bounds.size.width); props.onLayout?.(e); });
   function change(next) {
     const values=current();
     if (values.length===next.length && values.every((v,i)=>v===next[i])) return;

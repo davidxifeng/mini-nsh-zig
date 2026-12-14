@@ -169,11 +169,12 @@ export function Tree(props) {
       select(rows.step(cycle?row:row-1,1,prefix.toLowerCase()));
     },space);
   },null,true);
-  for (const k of ["testID","style","accessibilityLabel","disabled"]) forward(node,props,k);
+  componentHost(node,props,["ref","focusable","role","accessibilityState"]);
+  for (const k of ["style","disabled"]) forward(node,props,k);
   forwardClasses(node,props);
-  prop(node,"role","tree");
-  bindProp(node,"focusable",()=>!props.disabled);
-  bindProp(node,"accessibilityState",()=>({disabled:!!props.disabled}));
+  bindProp(node,"role",()=>props.role ?? "tree");
+  bindProp(node,"focusable",()=>props.focusable ?? !props.disabled);
+  bindProp(node,"accessibilityState",()=>props.accessibilityState ?? {disabled:!!props.disabled});
   prop(node,"onFocus",()=>focused.set(true));
   prop(node,"onBlur",()=>focused.set(false));
   prop(list,"ref",value=>{ref=value;},true);
