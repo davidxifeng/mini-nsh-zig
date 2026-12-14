@@ -1176,11 +1176,11 @@ const NshJsHostCallbacks = extern struct {
     batch_begin: *const fn (?*anyopaque) callconv(.c) void,
     batch_end: *const fn (?*anyopaque) callconv(.c) void,
 
-    owner_create: *const fn (?*anyopaque) callconv(.c) u32,
-    owner_enter: *const fn (?*anyopaque, u32) callconv(.c) u32,
-    owner_leave: *const fn (?*anyopaque, u32) callconv(.c) void,
+    owner_create: *const fn (?*anyopaque) callconv(.c) u64,
+    owner_enter: *const fn (?*anyopaque, u64) callconv(.c) u64,
+    owner_leave: *const fn (?*anyopaque, u64) callconv(.c) void,
     report_error: *const fn (?*anyopaque, [*:0]const u8, [*:0]const u8) callconv(.c) void,
-    owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
+    owner_dispose: *const fn (?*anyopaque, u64) callconv(.c) void,
 };
 
 extern fn qjs_rt_scroll_signal(rt: *NshQjsRuntime, id: u32, phase: u8, x: f32, y: f32) void;
@@ -3237,25 +3237,25 @@ pub const QuickJsRuntime = struct {
         self.graph.endBatch();
     }
 
-    fn cbOwnerCreate(userdata: ?*anyopaque) callconv(.c) u32 {
+    fn cbOwnerCreate(userdata: ?*anyopaque) callconv(.c) u64 {
         const self = fromPtr(userdata);
         return self.graph.createOwner(null) catch 0;
     }
 
-    fn cbOwnerEnter(userdata: ?*anyopaque, oid: u32) callconv(.c) u32 {
+    fn cbOwnerEnter(userdata: ?*anyopaque, oid: u64) callconv(.c) u64 {
         const self = fromPtr(userdata);
         return self.graph.enterOwner(oid);
     }
 
-    fn cbOwnerLeave(userdata: ?*anyopaque, prev_oid: u32) callconv(.c) void {
+    fn cbOwnerLeave(userdata: ?*anyopaque, prev_oid: u64) callconv(.c) void {
         const self = fromPtr(userdata);
         self.graph.leaveOwner(prev_oid);
     }
 
     // Core deletes the view subtree recursively. Its JS handlers and detached
     // nodes under nested conditions also belong to the discarded branch.
-    fn releaseBranchNodes(self: *QuickJsRuntime, oid: u32) void {
-        if (oid >= self.graph.owners.items.len or !self.graph.owners.items[oid].alive) return;
+    fn releaseBranchNodes(self: *QuickJsRuntime, oid: u64) void {
+        if (!self.graph.ownerAlive(oid)) return;
         if (self.ui.owner_nodes.fetchRemove(oid)) |kv| {
             var list = kv.value;
             for (list.items) |nid| {
@@ -3268,14 +3268,14 @@ pub const QuickJsRuntime = struct {
             list.deinit(self.alloc);
         }
         // Removing a list can already have disposed some child owners.
-        var i = self.graph.owners.items[oid].children.items.len;
-        while (i != 0) {
-            i -= 1;
-            self.releaseBranchNodes(self.graph.owners.items[oid].children.items[i]);
+        var child = self.graph.lastChild(oid);
+        while (child) |id| {
+            self.releaseBranchNodes(id);
+            child = self.graph.previousSibling(id);
         }
     }
 
-    fn cbOwnerDispose(userdata: ?*anyopaque, oid: u32) callconv(.c) void {
+    fn cbOwnerDispose(userdata: ?*anyopaque, oid: u64) callconv(.c) void {
         const self = fromPtr(userdata);
         self.releaseBranchNodes(oid);
         self.graph.disposeOwner(oid);

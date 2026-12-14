@@ -26,7 +26,7 @@ typedef struct {
 
 typedef struct {
     uint8_t created;
-    uint32_t owner_id;
+    uint64_t owner_id;
     uint32_t cell_node_id;
     JSValue index_sig_val;
     JSValue item_memo;
@@ -3532,7 +3532,7 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
 
     JSValue state_obj = func_data[5];
     int32_t last = -1;
-    uint32_t branch_owner = 0;
+    uint64_t branch_owner = 0;
     JSValue lv = JS_GetPropertyStr(ctx, state_obj, "last");
     JS_ToInt32(ctx, &last, lv);
     JS_FreeValue(ctx, lv);
@@ -3550,7 +3550,7 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     if (!show) JS_SetPropertyStr(ctx, state_obj, "access", JS_UNDEFINED);
 
     JSValue ov = JS_GetPropertyStr(ctx, state_obj, "owner");
-    JS_ToUint32(ctx, &branch_owner, ov);
+    if (JS_IsBigInt(ov)) JS_ToBigUint64(ctx, &branch_owner, ov);
     JS_FreeValue(ctx, ov);
     if (branch_owner != 0) {
         rt->cbs.owner_dispose(rt->userdata, branch_owner);
@@ -3562,10 +3562,14 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
         JS_FreeValue(ctx, cond_val);
         return JS_UNDEFINED;
     }
-    uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
-    JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewUint32(ctx, new_owner));
+    uint64_t new_owner = rt->cbs.owner_create(rt->userdata);
+    if (!new_owner) {
+        JS_FreeValue(ctx, cond_val);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+    JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewBigUint64(ctx, new_owner));
 
-    uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
+    uint64_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
     JSValue branch_fn = show ? func_data[3] : func_data[4];
     if (JS_IsFunction(ctx, branch_fn)) {
         uint8_t tracking = rt->cbs.set_tracking(rt->userdata, 0);
@@ -3599,17 +3603,18 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
 // their own tracking scopes. Reclaim the previous branch before rebuilding.
 static JSValue js_rt_child_cb(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t parent = 0, anchor = 0, owner = 0;
+    uint32_t parent = 0, anchor = 0;
+    uint64_t owner = 0;
     JS_ToUint32(ctx, &parent, data[0]);
     JS_ToUint32(ctx, &anchor, data[1]);
     JSValue old = JS_GetPropertyStr(ctx, data[5], "owner");
-    JS_ToUint32(ctx, &owner, old);
+    if (JS_IsBigInt(old)) JS_ToBigUint64(ctx, &owner, old);
     JS_FreeValue(ctx, old);
     if (owner) rt->cbs.owner_dispose(rt->userdata, owner);
     owner = rt->cbs.owner_create(rt->userdata);
-    JS_SetPropertyStr(ctx, data[5], "owner", JS_NewUint32(ctx, owner));
+    JS_SetPropertyStr(ctx, data[5], "owner", JS_NewBigUint64(ctx, owner));
     if (!owner) return JS_ThrowOutOfMemory(ctx);
-    uint32_t prev = rt->cbs.owner_enter(rt->userdata, owner);
+    uint64_t prev = rt->cbs.owner_enter(rt->userdata, owner);
     JSValue child = JS_Call(ctx, data[2], JS_UNDEFINED, 0, NULL);
     if (!JS_IsException(child)) rt_insert_one(ctx, rt, parent, child, anchor, anchor != 0);
     rt->cbs.owner_leave(rt->userdata, prev);
@@ -4024,7 +4029,7 @@ static JSValue js_rt_list_item_getter(JSContext* ctx, JSValue self, int argc, JS
         JSValue args[] = { ls->items_fn, slot->index_sig_val };
         JSValue fn = JS_NewCFunctionData(ctx, compute_list_item, 0, 0, 2, args);
         if (JS_IsException(fn)) return JS_EXCEPTION;
-        uint32_t prev = rt->cbs.owner_enter(rt->userdata, slot->owner_id);
+        uint64_t prev = rt->cbs.owner_enter(rt->userdata, slot->owner_id);
         JSValue memo = js_nsh_computed(ctx, JS_UNDEFINED, 1, &fn);
         rt->cbs.owner_leave(rt->userdata, prev);
         JS_FreeValue(ctx, fn);
@@ -4188,8 +4193,9 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
         }
         NshListSlot* slot = &ls->slots[slot_id];
         if (!slot->created) {
-            uint32_t owner_id = rt->cbs.owner_create(rt->userdata);
-            uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, owner_id);
+            uint64_t owner_id = rt->cbs.owner_create(rt->userdata);
+            if (!owner_id) continue;
+            uint64_t prev_owner = rt->cbs.owner_enter(rt->userdata, owner_id);
 
             uint32_t cell_id = rt->cbs.create_node(rt->userdata, 0);
             rt->cbs.set_list_cell(rt->userdata, list_id, slot_id, cell_id);

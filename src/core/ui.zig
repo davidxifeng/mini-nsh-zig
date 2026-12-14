@@ -166,6 +166,7 @@ pub const UiContext = struct {
             }
         };
         const box = try self.alloc.create(Box);
+        errdefer self.alloc.destroy(box);
         box.* = .{ .state = state };
         return self.graph.createEffect(box, Box.run, Box.deinit);
     }
@@ -230,6 +231,11 @@ pub const UiContext = struct {
     }
 
     pub fn disposeBranchOwner(self: *UiContext, oid: reactive.OwnerId) void {
+        self.releaseBranchNodes(oid);
+        self.graph.disposeOwner(oid);
+    }
+
+    fn releaseBranchNodes(self: *UiContext, oid: reactive.OwnerId) void {
         if (self.owner_nodes.fetchRemove(oid)) |kv| {
             var list = kv.value;
             for (list.items) |nid| {
@@ -239,6 +245,10 @@ pub const UiContext = struct {
             }
             list.deinit(self.alloc);
         }
-        self.graph.disposeOwner(oid);
+        var child = self.graph.lastChild(oid);
+        while (child) |id| {
+            self.releaseBranchNodes(id);
+            child = self.graph.previousSibling(id);
+        }
     }
 };

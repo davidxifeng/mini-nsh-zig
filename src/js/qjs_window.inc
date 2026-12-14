@@ -29,8 +29,9 @@ static JSValue js_window_allowed(JSContext *ctx, JSValue self, int argc, JSValue
 
 static JSValue js_dispose_window(JSContext *ctx, JSValue self, int argc, JSValue *argv, int magic, JSValue *data) {
     NshQjsRuntime *rt = get_rt(ctx);
-    uint32_t id, owner;
-    if (JS_ToUint32(ctx, &id, data[0]) || JS_ToUint32(ctx, &owner, data[1])) return JS_EXCEPTION;
+    uint32_t id;
+    uint64_t owner;
+    if (JS_ToUint32(ctx, &id, data[0]) || JS_ToBigUint64(ctx, &owner, data[1])) return JS_EXCEPTION;
     if (nsh_window_surface(rt->userdata, id, 0, 0, -1))
         rt->cbs.owner_dispose(rt->userdata, owner);
     return JS_UNDEFINED;
@@ -73,8 +74,8 @@ static JSValue js_mount_window(JSContext *ctx, JSValue self, int argc, JSValue *
     JSValue scope = JS_NewObjectProto(ctx, JS_NULL);
     if (JS_IsException(scope)) return scope;
     JS_SetPropertyStr(ctx, scope, "windowSize", JS_DupValue(ctx, argv[1]));
-    uint32_t prev = rt->cbs.owner_enter(rt->userdata, 0);
-    uint32_t owner = rt->cbs.owner_create(rt->userdata);
+    uint64_t prev = rt->cbs.owner_enter(rt->userdata, 0);
+    uint64_t owner = rt->cbs.owner_create(rt->userdata);
     if (!owner) {
         rt->cbs.owner_leave(rt->userdata, prev);
         JS_FreeValue(ctx, scope);
@@ -87,7 +88,7 @@ static JSValue js_mount_window(JSContext *ctx, JSValue self, int argc, JSValue *
         nsh_window_surface(rt->userdata, id, w, h, 1)) {
         JSValue outer = rt->scope;
         rt->scope = scope;
-        JSValue args[] = {JS_NewUint32(ctx, id), JS_NewUint32(ctx, owner)};
+        JSValue args[] = {JS_NewUint32(ctx, id), JS_NewBigUint64(ctx, owner)};
         rt->render_depth++;
         JSValue el = JS_Call(ctx, argv[0], JS_UNDEFINED, 1, args);
         rt->render_depth--;
@@ -96,6 +97,7 @@ static JSValue js_mount_window(JSContext *ctx, JSValue self, int argc, JSValue *
             JS_FreeValue(ctx, el);
             result = JS_NewCFunctionData(ctx, js_dispose_window, 0, 0, 2, args);
         }
+        JS_FreeValue(ctx, args[1]);
         rt->scope = outer;
     } else JS_ThrowOutOfMemory(ctx);
     rt->cbs.owner_leave(rt->userdata, prev);

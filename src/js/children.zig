@@ -5,7 +5,8 @@ const std = @import("std");
 const c = std.c;
 const now = @import("../core/trace.zig").now;
 const access = @import("../core/file_access.zig");
-const Graph = @import("../core/reactive.zig").Graph;
+const reactive = @import("../core/reactive.zig");
+const Graph = reactive.Graph;
 const Rules = @import("../core/process.zig").Rules;
 const Allocator = std.mem.Allocator;
 const heap = std.heap.c_allocator;
@@ -76,8 +77,7 @@ pub const Service = struct {
             child.graph = graph;
             child.owner = graph.current_owner;
             if (graph.current_effect) |eid| {
-                const effect = graph.effects.items[eid];
-                if (effect.alive and effect.owner == child.owner) child.effect = eid;
+                if (graph.effectOwner(eid) == child.owner) child.effect = eid;
             }
             graph.onCleanup(child, Child.cancel) catch {
                 child.stop(true);
@@ -157,8 +157,8 @@ const Child = struct {
     capture: bool,
     // These handles are only used by the engine thread.
     graph: ?*Graph = null,
-    owner: u32 = 0,
-    effect: ?u32 = null,
+    owner: reactive.OwnerId = 0,
+    effect: ?reactive.EffectId = null,
     thread: std.Thread = undefined,
     pid: c_int = -1,
     queue: c_int = -1,

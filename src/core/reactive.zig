@@ -9,11 +9,56 @@
 
 const std = @import("std");
 
-pub const SignalId = u32;
-pub const EffectId = u32;
-pub const OwnerId = u32;
+pub const SignalId = u64;
+pub const EffectId = u64;
+pub const OwnerId = u64;
 
 pub const INVALID_OWNER: OwnerId = std.math.maxInt(OwnerId);
+const none = std.math.maxInt(u32);
+
+// Only handles cross a callback boundary. Links on the free list are indices
+// embedded in dead slots, so teardown cannot fail for lack of memory.
+const Slot = struct {
+    generation: u32 = 0,
+    next_free: u32 = none,
+    alive: bool = true,
+};
+
+inline fn index(id: u64) u32 {
+    return @truncate(id);
+}
+
+inline fn live(items: anytype, id: u64) bool {
+    return matches(items, id) and items[index(id)].slot.alive;
+}
+
+inline fn matches(items: anytype, id: u64) bool {
+    const i = index(id);
+    return i < items.len and items[i].slot.generation == id >> 32;
+}
+
+fn insertSlot(comptime T: type, list: *std.ArrayList(T), free: *u32, alloc: std.mem.Allocator, value: T) !u64 {
+    if (free.* == none) {
+        const i = list.items.len;
+        if (i >= none) return error.OutOfMemory;
+        try list.append(alloc, value);
+        return i;
+    }
+    const i = free.*;
+    const old = list.items[i].slot;
+    free.* = old.next_free;
+    list.items[i] = value;
+    list.items[i].slot.generation = old.generation + 1;
+    return (@as(u64, old.generation + 1) << 32) | i;
+}
+
+fn recycle(slot: *Slot, id: u64, free: *u32) void {
+    std.debug.assert(!slot.alive and slot.generation == id >> 32);
+    // Retire an exhausted slot rather than allowing an ancient handle to alias.
+    if (slot.generation == std.math.maxInt(u32)) return;
+    slot.next_free = free.*;
+    free.* = index(id);
+}
 
 pub const CleanupFn = struct {
     ptr: *anyopaque,
@@ -28,7 +73,7 @@ const Observer = struct { effect: EffectId, dep: u32 };
 const Dependency = struct { signal: SignalId, observer: u32 };
 
 const SignalSlot = struct {
-    alive: bool = true,
+    slot: Slot = .{},
     value_ptr: *anyopaque,
     deinit_fn: *const fn (ptr: *anyopaque, alloc: std.mem.Allocator) void,
     producer: ?EffectId = null,
@@ -36,7 +81,7 @@ const SignalSlot = struct {
 };
 
 const EffectSlot = struct {
-    alive: bool = true,
+    slot: Slot = .{},
     owner: OwnerId,
     ctx: *anyopaque,
     run_fn: EffectFn,
@@ -44,15 +89,18 @@ const EffectSlot = struct {
     deps: std.ArrayList(Dependency) = .empty,
     cleanups: std.ArrayList(CleanupFn) = .empty,
     scheduled: bool = false,
+    running: bool = false,
     computed: bool = false,
     checking: bool = false,
     checked_at: u64 = 0,
 };
 
 const OwnerSlot = struct {
-    alive: bool = true,
+    slot: Slot = .{},
     parent: ?OwnerId = null,
-    children: std.ArrayList(OwnerId) = .empty,
+    last_child: ?OwnerId = null,
+    previous: ?OwnerId = null,
+    next: ?OwnerId = null,
     effects: std.ArrayList(EffectId) = .empty,
     signals: std.ArrayList(SignalId) = .empty,
     cleanups: std.ArrayList(CleanupFn) = .empty,
@@ -66,7 +114,7 @@ pub fn Signal(comptime T: type) type {
         const Self = @This();
 
         pub fn alive(self: Self) bool {
-            return self.graph.signals.items[self.id].alive;
+            return live(self.graph.signals.items, self.id);
         }
 
         pub fn get(self: Self) T {
@@ -75,15 +123,15 @@ pub fn Signal(comptime T: type) type {
         }
 
         pub fn getUntracked(self: Self) T {
-            const slot = &self.graph.signals.items[self.id];
-            std.debug.assert(slot.alive);
+            if (!self.alive()) @panic("read of disposed signal");
+            const slot = &self.graph.signals.items[index(self.id)];
             const ptr: *const T = @ptrCast(@alignCast(slot.value_ptr));
             return ptr.*;
         }
 
         pub fn set(self: Self, next: T) void {
-            const slot = &self.graph.signals.items[self.id];
-            if (!slot.alive) return;
+            if (!self.alive()) return;
+            const slot = &self.graph.signals.items[index(self.id)];
             const ptr: *T = @ptrCast(@alignCast(slot.value_ptr));
             if (eqlValue(T, ptr.*, next)) return;
             ptr.* = next;
@@ -91,7 +139,7 @@ pub fn Signal(comptime T: type) type {
         }
 
         pub fn update(self: Self, comptime func: fn (T) T) void {
-            self.set(func(self.getUntracked()));
+            if (self.alive()) self.set(func(self.getUntracked()));
         }
     };
 }
@@ -122,6 +170,9 @@ pub const Graph = struct {
     effects: std.ArrayList(EffectSlot) = .empty,
     owners: std.ArrayList(OwnerSlot) = .empty,
 
+    free_signal: u32 = none,
+    free_effect: u32 = none,
+    free_owner: u32 = none,
     current_owner: OwnerId = 0,
     current_effect: ?EffectId = null,
     batch_depth: u32 = 0,
@@ -139,62 +190,23 @@ pub const Graph = struct {
     }
 
     pub fn deinit(self: *Graph) void {
-        // Dispose root owner first so user cleanups run cleanly.
-        if (self.owners.items.len > 0 and self.owners.items[0].alive) {
-            self.disposeOwner(0);
-        }
-        for (self.signals.items) |*s| {
-            if (s.alive) {
-                s.deinit_fn(s.value_ptr, self.alloc);
-            }
-            s.subscribers.deinit(self.alloc);
-        }
+        self.disposeOwner(0);
         self.signals.deinit(self.alloc);
-
-        for (self.effects.items) |*e| {
-            e.deps.deinit(self.alloc);
-            e.cleanups.deinit(self.alloc);
-        }
         self.effects.deinit(self.alloc);
-
-        for (self.owners.items) |*o| {
-            o.children.deinit(self.alloc);
-            o.effects.deinit(self.alloc);
-            o.signals.deinit(self.alloc);
-            o.cleanups.deinit(self.alloc);
-        }
         self.owners.deinit(self.alloc);
         self.pending_computeds.deinit(self.alloc);
         self.pending_effects.deinit(self.alloc);
     }
 
     pub fn resetRoot(self: *Graph) !void {
-        if (self.owners.items.len > 0 and self.owners.items[0].alive) {
-            self.disposeOwner(0);
-        }
-        for (self.signals.items) |*s| {
-            if (s.alive) s.deinit_fn(s.value_ptr, self.alloc);
-            s.subscribers.deinit(self.alloc);
-        }
-        self.signals.clearRetainingCapacity();
-        for (self.effects.items) |*e| {
-            e.deps.deinit(self.alloc);
-            e.cleanups.deinit(self.alloc);
-        }
-        self.effects.clearRetainingCapacity();
-        for (self.owners.items) |*o| {
-            o.children.deinit(self.alloc);
-            o.effects.deinit(self.alloc);
-            o.signals.deinit(self.alloc);
-            o.cleanups.deinit(self.alloc);
-        }
-        self.owners.clearRetainingCapacity();
+        self.disposeOwner(0);
+        // Keep generations across reloads. Only the root is a stable sentinel.
+        self.owners.items[0] = .{};
         self.pending_computeds.clearRetainingCapacity();
         self.pending_effects.clearRetainingCapacity();
         self.current_owner = 0;
         self.current_effect = null;
         self.batch_depth = 0;
-        try self.owners.append(self.alloc, .{});
     }
 
     pub fn rootOwner(self: *const Graph) OwnerId {
@@ -202,13 +214,31 @@ pub const Graph = struct {
         return 0;
     }
 
+    pub fn ownerAlive(self: *const Graph, id: OwnerId) bool {
+        return live(self.owners.items, id);
+    }
+
+    pub fn effectOwner(self: *const Graph, id: EffectId) ?OwnerId {
+        return if (live(self.effects.items, id)) self.effects.items[index(id)].owner else null;
+    }
+
+    pub fn lastChild(self: *const Graph, id: OwnerId) ?OwnerId {
+        if (!self.ownerAlive(id)) return null;
+        return self.owners.items[index(id)].last_child;
+    }
+
+    pub fn previousSibling(self: *const Graph, id: OwnerId) ?OwnerId {
+        if (!self.ownerAlive(id)) return null;
+        return self.owners.items[index(id)].previous;
+    }
+
     pub fn createOwner(self: *Graph, parent: ?OwnerId) !OwnerId {
         const p = parent orelse self.current_owner;
-        const id: OwnerId = @intCast(self.owners.items.len);
-        try self.owners.append(self.alloc, .{ .parent = p });
-        if (p < self.owners.items.len and self.owners.items[p].alive) {
-            try self.owners.items[p].children.append(self.alloc, id);
-        }
+        if (!self.ownerAlive(p)) return error.DisposedOwner;
+        const previous = self.owners.items[index(p)].last_child;
+        const id = try insertSlot(OwnerSlot, &self.owners, &self.free_owner, self.alloc, .{ .parent = p, .previous = previous });
+        if (previous) |sibling| self.owners.items[index(sibling)].next = id;
+        self.owners.items[index(p)].last_child = id;
         return id;
     }
 
@@ -225,13 +255,13 @@ pub const Graph = struct {
     pub fn onCleanup(self: *Graph, ptr: *anyopaque, call: *const fn (*anyopaque, std.mem.Allocator) void) !void {
         const item = CleanupFn{ .ptr = ptr, .call = call };
         if (self.current_effect) |eid| {
-            if (self.effects.items[eid].alive and self.effects.items[eid].owner == self.current_owner) {
-                try self.effects.items[eid].cleanups.append(self.alloc, item);
+            if (self.effectOwner(eid) == self.current_owner) {
+                try self.effects.items[index(eid)].cleanups.append(self.alloc, item);
                 return;
             }
         }
-        if (self.current_owner < self.owners.items.len and self.owners.items[self.current_owner].alive) {
-            try self.owners.items[self.current_owner].cleanups.append(self.alloc, item);
+        if (self.ownerAlive(self.current_owner)) {
+            try self.owners.items[index(self.current_owner)].cleanups.append(self.alloc, item);
         } else {
             call(ptr, self.alloc);
         }
@@ -240,7 +270,12 @@ pub const Graph = struct {
     /// Forget a completed native operation without running its cancellation
     /// hook. Preserve LIFO order for the owner's remaining effects/resources.
     pub fn removeCleanup(self: *Graph, owner: OwnerId, effect: ?EffectId, ptr: *anyopaque) void {
-        const list = if (effect) |eid| &self.effects.items[eid].cleanups else &self.owners.items[owner].cleanups;
+        // A sibling cleanup may finish the operation during disposal.
+        if (!matches(self.owners.items, owner)) return;
+        if (effect) |eid| {
+            if (!matches(self.effects.items, eid) or self.effects.items[index(eid)].owner != owner) return;
+        }
+        const list = if (effect) |eid| &self.effects.items[index(eid)].cleanups else &self.owners.items[index(owner)].cleanups;
         var i = list.items.len;
         while (i > 0) {
             i -= 1;
@@ -252,82 +287,76 @@ pub const Graph = struct {
     }
 
     pub fn disposeOwner(self: *Graph, id: OwnerId) void {
-        if (id >= self.owners.items.len) return;
-        if (!self.owners.items[id].alive) return;
-        self.owners.items[id].alive = false;
-        // Cleanup writes must not rerun effects on a partially disposed subtree.
+        if (!self.ownerAlive(id)) return;
+        const i = index(id);
+        const owner = &self.owners.items[i];
+        owner.slot.alive = false;
+        // Intrusive sibling links keep LIFO teardown even when an arbitrary
+        // keyed row disappears. Unlink before calling reentrant cleanups.
+        if (owner.previous) |prev| self.owners.items[index(prev)].next = owner.next;
+        if (owner.next) |next| {
+            self.owners.items[index(next)].previous = owner.previous;
+        } else if (owner.parent) |p| {
+            self.owners.items[index(p)].last_child = owner.previous;
+        }
         self.beginBatch();
         defer self.endBatch();
-
-        // Dispose children first (LIFO).
-        const children = self.owners.items[id].children.items;
-        var ci = children.len;
-        while (ci > 0) {
-            ci -= 1;
-            self.disposeOwner(children[ci]);
+        // Never keep a slot pointer or cleanup slice across a callback. It
+        // may grow the arena, dispose a sibling or unregister another hook.
+        while (self.owners.items[i].last_child) |child| self.disposeOwner(child);
+        for (self.owners.items[i].effects.items) |eid| self.disposeEffect(eid);
+        while (self.owners.items[i].cleanups.pop()) |item| self.runCleanup(item);
+        for (self.owners.items[i].signals.items) |sid| {
+            const s = &self.signals.items[index(sid)];
+            s.slot.alive = false;
+            self.clearSignalObservers(sid);
+            s.deinit_fn(s.value_ptr, self.alloc);
+            s.subscribers.clearAndFree(self.alloc);
+            recycle(&s.slot, sid, &self.free_signal);
         }
-
-        // Dispose effects owned by this owner.
-        const effs = self.owners.items[id].effects.items;
-        for (effs) |eid| {
-            self.disposeEffect(eid);
-        }
-
-        // Run owner cleanups in LIFO order.
-        const cleanups = self.owners.items[id].cleanups.items;
-        var ki = cleanups.len;
-        while (ki > 0) {
-            ki -= 1;
-            self.runCleanup(cleanups[ki]);
-        }
-        self.owners.items[id].cleanups.clearRetainingCapacity();
-
-        // Dispose signals owned by this owner.
-        const sigs = self.owners.items[id].signals.items;
-        for (sigs) |sid| {
-            const s = &self.signals.items[sid];
-            if (s.alive) {
-                s.alive = false;
-                s.deinit_fn(s.value_ptr, self.alloc);
-                self.clearSignalObservers(sid);
-            }
-        }
+        const dead = &self.owners.items[i];
+        dead.effects.clearAndFree(self.alloc);
+        dead.signals.clearAndFree(self.alloc);
+        dead.cleanups.clearAndFree(self.alloc);
+        if (id != 0) recycle(&dead.slot, id, &self.free_owner);
     }
 
     fn disposeEffect(self: *Graph, eid: EffectId) void {
-        if (eid >= self.effects.items.len) return;
-        const eff = self.effects.items[eid];
-        if (!eff.alive) return;
-        self.effects.items[eid].alive = false;
-        self.effects.items[eid].scheduled = false;
-
+        if (!live(self.effects.items, eid)) return;
+        const i = index(eid);
+        self.effects.items[i].slot.alive = false;
+        self.effects.items[i].scheduled = false;
         self.clearEffectDeps(eid);
-        self.runEffectCleanups(eid);
+        while (self.effects.items[i].cleanups.pop()) |item| self.runCleanup(item);
+        if (!self.effects.items[i].running) self.releaseEffect(eid);
+    }
 
-        if (eff.ctx_deinit) |df| {
-            df(eff.ctx, self.alloc);
-        }
+    fn releaseEffect(self: *Graph, eid: EffectId) void {
+        const i = index(eid);
+        const effect = &self.effects.items[i];
+        effect.deps.clearAndFree(self.alloc);
+        effect.cleanups.clearAndFree(self.alloc);
+        if (effect.ctx_deinit) |df| df(effect.ctx, self.alloc);
+        recycle(&self.effects.items[i].slot, eid, &self.free_effect);
     }
 
     pub fn createSignal(self: *Graph, comptime T: type, initial: T) !Signal(T) {
+        if (!self.ownerAlive(self.current_owner)) return error.DisposedOwner;
+        const owned = &self.owners.items[index(self.current_owner)].signals;
+        try owned.ensureUnusedCapacity(self.alloc, 1);
         const box = try self.alloc.create(T);
+        errdefer self.alloc.destroy(box);
         box.* = initial;
-        const id: SignalId = @intCast(self.signals.items.len);
-        const deinit_fn = struct {
-            fn call(p: *anyopaque, a: std.mem.Allocator) void {
-                const typed: *T = @ptrCast(@alignCast(p));
-                a.destroy(typed);
-            }
-        }.call;
-
-        try self.signals.append(self.alloc, .{
-            .alive = true,
+        const id = try insertSlot(SignalSlot, &self.signals, &self.free_signal, self.alloc, .{
             .value_ptr = box,
-            .deinit_fn = deinit_fn,
+            .deinit_fn = struct {
+                fn call(p: *anyopaque, a: std.mem.Allocator) void {
+                    const typed: *T = @ptrCast(@alignCast(p));
+                    a.destroy(typed);
+                }
+            }.call,
         });
-        if (self.current_owner < self.owners.items.len and self.owners.items[self.current_owner].alive) {
-            try self.owners.items[self.current_owner].signals.append(self.alloc, id);
-        }
+        owned.appendAssumeCapacity(id);
         return .{ .id = id, .graph = self };
     }
 
@@ -337,17 +366,16 @@ pub const Graph = struct {
         run_fn: EffectFn,
         ctx_deinit: ?*const fn (*anyopaque, std.mem.Allocator) void,
     ) !EffectId {
-        const eid: EffectId = @intCast(self.effects.items.len);
-        try self.effects.append(self.alloc, .{
-            .alive = true,
+        if (!self.ownerAlive(self.current_owner)) return error.DisposedOwner;
+        const owned = &self.owners.items[index(self.current_owner)].effects;
+        try owned.ensureUnusedCapacity(self.alloc, 1);
+        const eid = try insertSlot(EffectSlot, &self.effects, &self.free_effect, self.alloc, .{
             .owner = self.current_owner,
             .ctx = ctx,
             .run_fn = run_fn,
             .ctx_deinit = ctx_deinit,
         });
-        if (self.current_owner < self.owners.items.len and self.owners.items[self.current_owner].alive) {
-            try self.owners.items[self.current_owner].effects.append(self.alloc, eid);
-        }
+        owned.appendAssumeCapacity(eid);
         self.runEffect(eid);
         return eid;
     }
@@ -379,8 +407,9 @@ pub const Graph = struct {
     /// Link a derived signal to its producing effect. Readers inside a batch
     /// can now pull pending dependencies before the ordinary effects flush.
     pub fn linkComputed(self: *Graph, sid: SignalId, eid: EffectId) void {
-        self.effects.items[eid].computed = true;
-        self.signals.items[sid].producer = eid;
+        if (!live(self.signals.items, sid) or !live(self.effects.items, eid)) return;
+        self.effects.items[index(eid)].computed = true;
+        self.signals.items[index(sid)].producer = eid;
     }
 
     pub fn setTracking(self: *Graph, enabled: bool) bool {
@@ -390,15 +419,18 @@ pub const Graph = struct {
     }
 
     fn track(self: *Graph, sid: SignalId) void {
+        if (!live(self.signals.items, sid)) return;
         if (self.pending_computeds.items.len != 0) {
-            if (self.signals.items[sid].producer) |producer| self.refresh(producer);
+            if (self.signals.items[index(sid)].producer) |producer| {
+                self.refresh(producer);
+                if (!live(self.signals.items, sid)) return;
+            }
         }
         if (!self.tracking) return;
         const eid = self.current_effect orelse return;
-        const eff = &self.effects.items[eid];
-        if (!eff.alive) return;
-        const sig = &self.signals.items[sid];
-        if (!sig.alive) return;
+        if (!live(self.effects.items, eid)) return;
+        const eff = &self.effects.items[index(eid)];
+        const sig = &self.signals.items[index(sid)];
 
         // A typical list binding reads a handful of signals while the
         // shared source can have thousands of readers. Search the smaller side.
@@ -416,14 +448,13 @@ pub const Graph = struct {
     }
 
     fn notify(self: *Graph, sid: SignalId) void {
-        const sig = &self.signals.items[sid];
-        if (!sig.alive) return;
+        const sig = &self.signals.items[index(sid)];
 
         self.revision +%= 1;
         for (sig.subscribers.items) |sub| {
             const eid = sub.effect;
-            const eff = &self.effects.items[eid];
-            if (eff.alive and !eff.scheduled) {
+            const eff = &self.effects.items[index(eid)];
+            if (eff.slot.alive and !eff.scheduled) {
                 const queue = if (eff.computed) &self.pending_computeds else &self.pending_effects;
                 queue.append(self.alloc, eid) catch continue;
                 eff.scheduled = true;
@@ -435,20 +466,29 @@ pub const Graph = struct {
     }
 
     fn refresh(self: *Graph, eid: EffectId) void {
-        const effect = self.effects.items[eid];
-        if (!effect.alive or effect.checking or effect.checked_at == self.revision) return;
-        self.effects.items[eid].checking = true;
-        defer {
-            self.effects.items[eid].checking = false;
-            if (!self.effects.items[eid].scheduled) self.effects.items[eid].checked_at = self.revision;
+        if (!live(self.effects.items, eid)) return;
+        const i = index(eid);
+        const effect = &self.effects.items[i];
+        if (effect.checking or effect.checked_at == self.revision) return;
+        effect.checking = true;
+        defer if (live(self.effects.items, eid)) {
+            self.effects.items[i].checking = false;
+            if (!self.effects.items[i].scheduled) self.effects.items[i].checked_at = self.revision;
+        };
+        var n: usize = 0;
+        while (n < self.effects.items[i].deps.items.len) {
+            const sid = self.effects.items[i].deps.items[n].signal;
+            if (self.signals.items[index(sid)].producer) |producer| {
+                self.refresh(producer);
+                if (!live(self.effects.items, eid)) return;
+                // A dependency may have been swap-removed by the producer.
+                const deps = self.effects.items[i].deps.items;
+                if (n >= deps.len or deps[n].signal != sid) continue;
+            }
+            n += 1;
         }
-        // Refresh the previous dependencies first. Computing a changed value
-        // schedules its readers, including this effect if it needs to rerun.
-        for (self.effects.items[eid].deps.items) |dep| {
-            if (self.signals.items[dep.signal].producer) |producer| self.refresh(producer);
-        }
-        if (self.effects.items[eid].scheduled) {
-            self.effects.items[eid].scheduled = false;
+        if (self.effects.items[i].scheduled) {
+            self.effects.items[i].scheduled = false;
             self.runEffect(eid);
         }
     }
@@ -462,14 +502,14 @@ pub const Graph = struct {
             var i: usize = 0;
             while (i < self.pending_computeds.items.len) : (i += 1) {
                 const eid = self.pending_computeds.items[i];
-                if (self.effects.items[eid].scheduled) self.refresh(eid);
+                if (live(self.effects.items, eid) and self.effects.items[index(eid)].scheduled) self.refresh(eid);
             }
             self.pending_computeds.clearRetainingCapacity();
             if (idx >= self.pending_effects.items.len) break;
             const eid = self.pending_effects.items[idx];
             idx += 1;
-            if (self.effects.items[eid].alive) {
-                self.effects.items[eid].scheduled = false;
+            if (live(self.effects.items, eid) and self.effects.items[index(eid)].scheduled) {
+                self.effects.items[index(eid)].scheduled = false;
                 self.runEffect(eid);
             }
         }
@@ -477,47 +517,55 @@ pub const Graph = struct {
     }
 
     fn runEffect(self: *Graph, eid: EffectId) void {
-        if (eid >= self.effects.items.len) return;
-        if (!self.effects.items[eid].alive) return;
-
+        if (!live(self.effects.items, eid)) return;
+        const i = index(eid);
+        const was_running = self.effects.items[i].running;
+        self.effects.items[i].running = true;
+        defer {
+            self.effects.items[i].running = was_running;
+            if (!was_running and !self.effects.items[i].slot.alive) self.releaseEffect(eid);
+        }
         self.clearEffectDeps(eid);
-        self.runEffectCleanups(eid);
+        while (self.effects.items[i].cleanups.pop()) |item| {
+            self.runCleanup(item);
+            if (!self.effects.items[i].slot.alive) return;
+        }
 
         const tracked = self.setTracking(true);
         defer _ = self.setTracking(tracked);
         const prev_effect = self.current_effect;
         const prev_owner = self.current_owner;
         self.current_effect = eid;
-        self.current_owner = self.effects.items[eid].owner;
+        self.current_owner = self.effects.items[index(eid)].owner;
         defer {
             self.current_effect = prev_effect;
             self.current_owner = prev_owner;
         }
 
-        const eff = self.effects.items[eid];
+        const eff = self.effects.items[index(eid)];
         eff.run_fn(eff.ctx, self);
     }
 
     fn clearEffectDeps(self: *Graph, eid: EffectId) void {
-        const deps = &self.effects.items[eid].deps;
+        const deps = &self.effects.items[index(eid)].deps;
         while (deps.pop()) |dep| {
-            const subs = &self.signals.items[dep.signal].subscribers;
+            const subs = &self.signals.items[index(dep.signal)].subscribers;
             _ = subs.swapRemove(dep.observer);
             if (dep.observer < subs.items.len) {
                 const moved = subs.items[dep.observer];
-                self.effects.items[moved.effect].deps.items[moved.dep].observer = dep.observer;
+                self.effects.items[index(moved.effect)].deps.items[moved.dep].observer = dep.observer;
             }
         }
     }
 
     fn clearSignalObservers(self: *Graph, sid: SignalId) void {
-        const subs = &self.signals.items[sid].subscribers;
+        const subs = &self.signals.items[index(sid)].subscribers;
         while (subs.pop()) |sub| {
-            const deps = &self.effects.items[sub.effect].deps;
+            const deps = &self.effects.items[index(sub.effect)].deps;
             _ = deps.swapRemove(sub.dep);
             if (sub.dep < deps.items.len) {
                 const moved = deps.items[sub.dep];
-                self.signals.items[moved.signal].subscribers.items[moved.observer].dep = sub.dep;
+                self.signals.items[index(moved.signal)].subscribers.items[moved.observer].dep = sub.dep;
             }
         }
     }
@@ -527,14 +575,128 @@ pub const Graph = struct {
         defer _ = self.setTracking(tracked);
         item.call(item.ptr, self.alloc);
     }
-
-    fn runEffectCleanups(self: *Graph, eid: EffectId) void {
-        const cleanups = self.effects.items[eid].cleanups.items;
-        var i = cleanups.len;
-        while (i > 0) {
-            i -= 1;
-            self.runCleanup(cleanups[i]);
-        }
-        self.effects.items[eid].cleanups.clearRetainingCapacity();
-    }
 };
+
+test "disposed graph slots release their buffers and stale handles cannot target replacements" {
+    const t = std.testing;
+    var g = try Graph.init(t.allocator);
+    defer g.deinit();
+    const State = struct {
+        signal: Signal(u32) = undefined,
+        runs: usize = 0,
+        cleanups: usize = 0,
+
+        fn run(ptr: *anyopaque, graph: *Graph) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            _ = self.signal.get();
+            self.runs += 1;
+            graph.onCleanup(self, clean) catch unreachable;
+        }
+        fn clean(ptr: *anyopaque, _: std.mem.Allocator) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.cleanups += 1;
+        }
+    };
+    var state = State{};
+    var old_owner = INVALID_OWNER;
+    var old_effect: EffectId = std.math.maxInt(EffectId);
+    var old_signal: ?Signal(u32) = null;
+    for (0..2048) |n| {
+        if (n == 1024) try g.resetRoot();
+        const owner = try g.createOwner(null);
+        const saved = g.enterOwner(owner);
+        state.signal = try g.createSignal(u32, 1);
+        try g.onCleanup(&state, State.clean);
+        const eid = try g.createEffect(&state, State.run, null);
+        g.leaveOwner(saved);
+        if (old_signal) |stale| {
+            try t.expect(!stale.alive());
+            stale.set(7);
+            try t.expectEqual(1, state.signal.get());
+            try t.expectError(error.DisposedOwner, g.createOwner(old_owner));
+            g.disposeOwner(old_owner);
+            g.removeCleanup(owner, old_effect, &state);
+            g.removeCleanup(old_owner, null, &state);
+            g.linkComputed(state.signal.id, old_effect);
+            try t.expect(g.signals.items[0].producer == null);
+            g.endBatch();
+            try t.expectEqual(n + 1, state.runs);
+        }
+        g.beginBatch();
+        state.signal.set(2);
+        old_signal = state.signal;
+        old_owner = owner;
+        old_effect = eid;
+        g.disposeOwner(owner);
+        try t.expectEqual(null, g.lastChild(0));
+        try t.expectEqual(2 * (n + 1), state.cleanups);
+        try t.expectEqual(0, g.effects.items[0].deps.capacity + g.effects.items[0].cleanups.capacity);
+        try t.expectEqual(0, g.signals.items[0].subscribers.capacity);
+        const dead = g.owners.items[1];
+        try t.expectEqual(0, dead.signals.capacity + dead.effects.capacity + dead.cleanups.capacity);
+    }
+    g.endBatch();
+    try t.expectEqual(2, g.owners.items.len);
+    try t.expectEqual(1, g.signals.items.len);
+    try t.expectEqual(1, g.effects.items.len);
+}
+
+test "owner disposal handles sibling removal and arena growth during LIFO cleanup" {
+    const t = std.testing;
+    var g = try Graph.init(t.allocator);
+    defer g.deinit();
+    const State = struct {
+        graph: *Graph,
+        digit: u32,
+        log: *u32,
+        sibling: ?OwnerId = null,
+
+        fn clean(ptr: *anyopaque, _: std.mem.Allocator) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.log.* = self.log.* * 10 + self.digit;
+            if (self.sibling) |id| {
+                for (0..64) |_| _ = self.graph.createOwner(0) catch unreachable;
+                self.graph.disposeOwner(id);
+            }
+        }
+    };
+    const parent = try g.createOwner(null);
+    var log: u32 = 0;
+    var states: [5]State = undefined;
+    var ids: [5]OwnerId = undefined;
+    for (&states, 0..) |*state, i| {
+        state.* = .{ .graph = &g, .log = &log, .digit = @intCast(i + 1) };
+        ids[i] = try g.createOwner(parent);
+        const saved = g.enterOwner(ids[i]);
+        try g.onCleanup(state, State.clean);
+        g.leaveOwner(saved);
+    }
+    states[4].sibling = ids[1];
+    g.disposeOwner(ids[2]);
+    g.disposeOwner(parent);
+    try t.expectEqual(35241, log);
+}
+
+test "disposing the currently executing effect defers context destruction" {
+    var g = try Graph.init(std.testing.allocator);
+    defer g.deinit();
+    const State = struct {
+        freed: bool = false,
+
+        fn run(ptr: *anyopaque, graph: *Graph) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            graph.disposeOwner(graph.current_owner);
+            std.debug.assert(!self.freed);
+        }
+        fn destroy(ptr: *anyopaque, _: std.mem.Allocator) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.freed = true;
+        }
+    };
+    var state = State{};
+    const saved = g.enterOwner(try g.createOwner(null));
+    const eid = try g.createEffect(&state, State.run, State.destroy);
+    g.leaveOwner(saved);
+    try std.testing.expect(state.freed);
+    try std.testing.expectEqual(null, g.effectOwner(eid));
+}

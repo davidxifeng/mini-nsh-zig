@@ -58,8 +58,8 @@ static int each_lookup_init(JSContext* ctx, EachLookup* lookup, JSValue old, uin
 static void dispose_each_entry(JSContext* ctx, NshQjsRuntime* rt, JSValue entries, uint32_t index) {
     JSValue entry = JS_GetPropertyUint32(ctx, entries, index);
     JSValue owner = JS_GetPropertyStr(ctx, entry, "owner");
-    uint32_t id = 0;
-    JS_ToUint32(ctx, &id, owner);
+    uint64_t id = 0;
+    if (JS_IsBigInt(owner)) JS_ToBigUint64(ctx, &id, owner);
     JS_FreeValue(ctx, owner);
     JS_FreeValue(ctx, entry);
     if (id) rt->cbs.owner_dispose(rt->userdata, id);
@@ -67,8 +67,9 @@ static void dispose_each_entry(JSContext* ctx, NshQjsRuntime* rt, JSValue entrie
 
 static JSValue create_each_entry(JSContext* ctx, NshQjsRuntime* rt, JSValue key, JSValue render,
                                  JSValue item, JSValue index, int accessors) {
-    uint32_t owner = rt->cbs.owner_create(rt->userdata);
-    uint32_t prior = rt->cbs.owner_enter(rt->userdata, owner);
+    uint64_t owner = rt->cbs.owner_create(rt->userdata);
+    if (!owner) return JS_ThrowOutOfMemory(ctx);
+    uint64_t prior = rt->cbs.owner_enter(rt->userdata, owner);
     uint8_t tracking = rt->cbs.set_tracking(rt->userdata, 0);
     JSValue args[] = {item, index};
     JSValue entry = JS_NewObjectProto(ctx, JS_NULL);
@@ -87,7 +88,7 @@ static JSValue create_each_entry(JSContext* ctx, NshQjsRuntime* rt, JSValue key,
         return JS_EXCEPTION;
     }
     JS_SetPropertyStr(ctx, entry, "key", JS_DupValue(ctx, key));
-    JS_SetPropertyStr(ctx, entry, "owner", JS_NewUint32(ctx, owner));
+    JS_SetPropertyStr(ctx, entry, "owner", JS_NewBigUint64(ctx, owner));
     JS_SetPropertyStr(ctx, entry, "node", nodes);
     return entry;
 }

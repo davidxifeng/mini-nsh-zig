@@ -2486,7 +2486,7 @@ test "reactive: swapped dependencies survive fan-out, nested ownership and dynam
         }
     };
     var state = State{ .shared = shared, .toggle = toggle, .transient = transient };
-    var owners: [512]u32 = undefined;
+    var owners: [512]reactive.OwnerId = undefined;
     for (&owners) |*id| {
         id.* = try g.createOwner(null);
         const saved = g.enterOwner(id.*);
@@ -2497,10 +2497,10 @@ test "reactive: swapped dependencies survive fan-out, nested ownership and dynam
         g.disposeOwner(id);
     };
     g.disposeOwner(owner);
-    try testing.expectEqual(256, g.signals.items[toggle.id].subscribers.items.len);
+    try testing.expectEqual(256, g.signals.items[@as(u32, @truncate(toggle.id))].subscribers.items.len);
     shared.set(1);
     toggle.set(false);
-    try testing.expectEqual(0, g.signals.items[shared.id].subscribers.items.len);
+    try testing.expectEqual(0, g.signals.items[@as(u32, @truncate(shared.id))].subscribers.items.len);
     shared.set(2);
     toggle.set(true);
     shared.set(3);

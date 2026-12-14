@@ -242,11 +242,11 @@ typedef struct NshJsHostCallbacks {
     void (*batch_begin)(void* userdata);
     void (*batch_end)(void* userdata);
 
-    uint32_t (*owner_create)(void* userdata);
-    uint32_t (*owner_enter)(void* userdata, uint32_t oid);
-    void (*owner_leave)(void* userdata, uint32_t prev_oid);
+    uint64_t (*owner_create)(void* userdata);
+    uint64_t (*owner_enter)(void* userdata, uint64_t oid);
+    void (*owner_leave)(void* userdata, uint64_t prev_oid);
     void (*report_error)(void* userdata, const char* kind, const char* text);
-    void (*owner_dispose)(void* userdata, uint32_t oid);
+    void (*owner_dispose)(void* userdata, uint64_t oid);
 } NshJsHostCallbacks;
 
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes);
