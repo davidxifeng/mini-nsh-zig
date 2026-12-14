@@ -1053,6 +1053,9 @@ export function HoverCard(props) {
 
 export function Popover(props) { return anchored(props,false); }
 export function Menu(props) { return anchored(props,true); }
+// On macOS the application menu belongs to the system bar (nsh-base/menu_bar.rs).
+export function MenuBar() { return null; }
+
 export function MenuButton(props) {
   const bar = bars();
   const node = root(props,null,null,null,null,bar);

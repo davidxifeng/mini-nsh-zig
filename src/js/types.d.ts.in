@@ -3122,6 +3122,15 @@ declare module "nsh/base" {
     inline?: boolean;
     singleSelection?: boolean;
   }
+  export interface MenuBarProps {
+    titleClass?: string;
+    popupClass?: string;
+    itemClass?: string;
+    shortcutClass?: string;
+    checkClass?: string;
+    separatorClass?: string;
+  }
+  export function MenuBar(props:MenuBarProps): JSX.Element;
   export interface MenuButtonProps extends ControlProps {
     items?: readonly MenuButtonItem[];
     title?: string;

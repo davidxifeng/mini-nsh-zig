@@ -1051,7 +1051,7 @@ run_case tests/compat/StandardMenu.tsx \
   --expect-menu '{"standard":true,"path":[0,0],"role":"about"}' \
   --expect-menu '{"standard":true,"path":[1,0],"role":"undo","key":"z","mods":8}' \
   --expect-menu '{"standard":true,"path":[2,2],"role":"toggleFullScreen","key":"f","mods":9}' \
-  --press Publish --expect-menu '{"path":[0,8],"role":"quit","key":"q","mods":8}' \
+  --press Publish --expect-absent File --expect-absent Tools --expect-menu '{"path":[0,8],"role":"quit","key":"q","mods":8}' \
   --expect-menu '{"path":["File"],"count":1}' --expect-menu '{"path":[2,3],"role":"cut"}' \
   --expect-menu '{"path":[4,0],"role":"minimize","key":"m","mods":8}' \
   --choose-menu '{"path":[3,"Inspect"]}' --expect-text Inspect --press Custom \

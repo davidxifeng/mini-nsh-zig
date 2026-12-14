@@ -1,4 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
+import { MenuBar } from "nsh/base";
 import { Menu } from "nsh/desktop";
 
 const selected = signal("Ready");
@@ -18,6 +19,7 @@ function custom() {
   ]);
 }
 mount(() => <View>
+  <MenuBar titleClass="text-red-500" />
   <Text onPress={publish}>Publish</Text>
   <Text onPress={custom}>Custom</Text>
   <Text onPress={() => Menu.setApplicationMenu([])}>Empty</Text>
