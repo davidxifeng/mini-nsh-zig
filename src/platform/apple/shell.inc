@@ -2,7 +2,25 @@
 // detached controls and has no application delegate or global resources.
 @class NshScene, NshNotifications;
 typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitSystem };
+// AppKit delivers the launching Apple event before the first engine
+// batch. Own only URLs here, with no reference to a VM or surface.
+@interface NshLaunchOpens : NSObject <NSApplicationDelegate>
+@property(nonatomic,strong) NSMutableArray<NSURL *> *urls;
+@end
+@implementation NshLaunchOpens
+- (void)application:(NSApplication *)sender openURLs:(NSArray<NSURL *> *)urls {
+    if (!_urls) _urls = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        if (_urls.count == 64) [_urls removeObjectAtIndex:0];
+        [_urls addObject:url];
+    }
+}
+@end
+
 @interface NshShell : NSObject <NSApplicationDelegate>
+@property(nonatomic) BOOL documents;
+@property(nonatomic,strong) NSMutableArray<NSString *> *pendingFiles;
+@property(nonatomic,strong) NSArray<NSURL *> *launchURLs;
 @property(nonatomic) NshMacRequest context;
 @property(nonatomic) NshMacAnswer answer;
 @property(nonatomic,weak) NSWindow *window;
@@ -198,18 +216,32 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     return YES;
 }
 
+- (void)receiveFiles:(NSArray<NSString *> *)paths {
+    if (_closed || !_documents || !paths.count) return;
+    if ([_listeners containsObject:@"openFiles"]) {
+        [self emit:@{@"event":@"openFiles",@"paths":paths}];
+        return;
+    }
+    // Like NSH, keep only the newest 64 files until the next listener.
+    if (!_pendingFiles) _pendingFiles = [NSMutableArray array];
+    for (NSString *path in paths) {
+        if (_pendingFiles.count == 64) [_pendingFiles removeObjectAtIndex:0];
+        [_pendingFiles addObject:path];
+    }
+}
+
 - (void)application:(NSApplication *)sender openURLs:(NSArray<NSURL *> *)urls {
     // AppKit can use openURLs for documents once this delegate implements
     // it. Retain the existing batched file delivery for those URLs.
     NSMutableArray *paths = nil;
     for (NSURL *url in urls) {
         if (!url.isFileURL) [self receiveLink:url.absoluteString];
-        else if (url.path && [_listeners containsObject:@"openFiles"]) {
+        else if (_documents && url.path) {
             if (!paths) paths = [NSMutableArray array];
             [paths addObject:url.path];
         }
     }
-    if (paths.count) [self emit:@{@"event":@"openFiles",@"paths":paths}];
+    if (paths.count) [self receiveFiles:paths];
 }
 
 - (BOOL)application:(NSApplication *)sender continueUserActivity:(NSUserActivity *)activity
@@ -218,8 +250,8 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
 }
 
 - (void)application:(NSApplication *)sender openFiles:(NSArray<NSString *> *)paths {
-    BOOL handled = [_listeners containsObject:@"openFiles"];
-    if (handled) [self emit:@{@"event":@"openFiles",@"paths":paths}];
+    BOOL handled = _documents && !_closed;
+    if (handled) [self receiveFiles:paths];
     if (!_offscreen) [sender replyToOpenOrPrint:handled ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
 }
 
@@ -285,13 +317,21 @@ static NshShell *ensure_shell(void **owner, NshMacSurface *s, const NshMacReques
         shell.listeners = [NSMutableSet set];
         shell.scenes = [NSMutableDictionary new];
         if (!s->offscreen && !s->childClose) {
-            shell.originalDelegate = NSApp.delegate;
+            if ([NSApp.delegate isKindOfClass:NshLaunchOpens.class]) {
+                NshLaunchOpens *launch = (NshLaunchOpens *)NSApp.delegate;
+                shell.launchURLs = launch.urls;
+                launch.urls = nil;
+            } else shell.originalDelegate = NSApp.delegate;
             NSApp.delegate = shell;
         }
         s->shell = shell;
         *owner = (__bridge_retained void *)shell;
     }
     return shell;
+}
+
+void macos_shell_links(void **owner, NshMacSurface *s, const NshMacRequest *ctx, NshMacAnswer answer, bool documents) {
+    ensure_shell(owner,s,ctx,answer).documents = documents;
 }
 
 #include "notifications.inc"
@@ -353,6 +393,18 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
 void macos_shell_flush(void *owner) {
     NshShell *shell = (__bridge NshShell *)owner;
     shell.applying = NO;
+    // Resolve listeners after the entire batch, including unsubscribe and
+    // resubscribe in the same turn. Consume the startup event only once.
+    if (shell.launchURLs) {
+        NSArray *urls = shell.launchURLs;
+        shell.launchURLs = nil;
+        [shell application:NSApp openURLs:urls];
+    }
+    if (shell.pendingFiles.count && [shell.listeners containsObject:@"openFiles"]) {
+        NSArray *files = shell.pendingFiles;
+        shell.pendingFiles = nil;
+        [shell receiveFiles:files];
+    }
     if (shell.pendingLastClose) {
         BOOL main = shell.pendingMainClose;
         shell.pendingLastClose = NO;

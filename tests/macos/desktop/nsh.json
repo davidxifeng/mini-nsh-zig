@@ -1,0 +1,9 @@
+{
+  "name": "NSH Desktop Probe",
+  "id": "org.mini-nsh.macos.desktop-probe",
+  "entry": "App.tsx",
+  "fileTypes": [
+    { "name": "NSH Probe", "extensions": ["nshm5probe"], "role": "editor" }
+  ],
+  "capabilities": { "application": true }
+}

@@ -17,6 +17,7 @@ export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u
 extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch, application: bool) void;
 extern fn macos_notifications_install(session: *?*anyopaque, surface: *anyopaque, ctx: *const Context, answer: Answer) void;
 extern fn macos_notification(session: ?*anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer) void;
+extern fn macos_shell_links(session: *?*anyopaque, surface: *anyopaque, ctx: *const Context, answer: Answer, documents: bool) void;
 extern fn macos_shell_flush(session: *anyopaque) void;
 extern fn macos_shell_close(session: *anyopaque) void;
 extern fn macos_shell_test(session: *?*anyopaque, surface: ?*anyopaque, ctx: *const Context, answer: Answer, data: [*]const u8, len: usize, emit: bool) u8;
@@ -167,10 +168,13 @@ pub const Service = struct {
             }
             if (self.surface) |surface| if (batch.assets) |assets| if (assets.quit_mode != null or assets.links != null) {
                 const ctx = Context{ .engine = engine, .generation = batch.generation, .id = 0 };
-                const launch: []const u8 = if (assets.quit_mode) |mode| switch (mode) {
-                    inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
-                } else "{\"op\":\"listen\",\"name\":\"url\",\"enabled\":true}";
-                macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch, true);
+                if (assets.links) |links| macos_shell_links(&self.shell, surface, &ctx, Context.reply, links.value.documents);
+                if (assets.quit_mode) |mode| {
+                    const launch: []const u8 = switch (mode) {
+                        inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
+                    };
+                    macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch, true);
+                }
                 applied_shell = true;
             };
         }

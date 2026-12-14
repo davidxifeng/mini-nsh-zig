@@ -227,6 +227,7 @@ const Graph = struct {
             build: std.json.Value = .null,
             locales: ?[]const []const u8 = null,
             timeZones: []const []const u8 = &.{},
+            fileTypes: std.json.Value = .null,
             schemes: []const []const u8 = &.{},
             links: []const @import("../core/links.zig").Web = &.{},
             statusBar: std.json.Value = .null,
@@ -240,8 +241,9 @@ const Graph = struct {
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, manifestBytes(raw), .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
         try self.packLocales(config.locales, config.timeZones);
-        if (config.schemes.len != 0 or config.links.len != 0) {
-            const claims = @import("../core/links.zig").Claims{ .schemes = config.schemes, .links = config.links };
+        const documents = (try @import("../core/file_types.zig").parse(self.arena, config.fileTypes)).len != 0;
+        if (documents or config.schemes.len != 0 or config.links.len != 0) {
+            const claims = @import("../core/links.zig").Claims{ .documents = documents, .schemes = config.schemes, .links = config.links };
             try claims.validate();
             const data = try std.json.Stringify.valueAlloc(self.arena, claims, .{});
             try self.files.put(self.arena, "nsh:links", data);

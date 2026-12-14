@@ -1,0 +1,4 @@
+{
+  "fileTypes": [{"name":"Notes","extensions":["md"]}],
+  "capabilities": {"application":true}
+}

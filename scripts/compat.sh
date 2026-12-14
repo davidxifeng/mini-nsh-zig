@@ -1093,7 +1093,13 @@ run_case tests/compat/Links/App.tsx "${links[@]}" --press Listen \
   --press Stop --desktop-event '{"event":"openURL","url":"studio://order/18"}' \
   --press Read --expect-text 'Seen 19 studio://order/2 at studio://order/18' \
   --press Listen --expect-text 'Seen 20 studio://order/2 studio://order/18'
-run_case tests/compat/Application.tsx \
+run_case tests/compat/Application/Late.tsx \
+  --desktop-event '{"event":"openFiles","paths":["old"]}' \
+  --desktop-event "$(python3 -c 'import json; print(json.dumps(dict(event="openFiles", paths=list(map(str, range(65))))))')" \
+  --expect-text pending --press Listen --await-text "1000 pending/64:1:64" \
+  --press Stop --desktop-event '{"event":"openFiles","paths":["桜","two"]}' \
+  --press Listen --await-text "1000 pending/64:1:64/2:桜:two" --press Listen --expect-desktop '{"quit":false}' --expect-text "pending/64:1:64/2:桜:two"
+run_case tests/compat/Application/App.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \
   --desktop-event '{"event":"reopen"}' --expect-desktop '{"hidden":false}' --expect-text "app closed reopen" \

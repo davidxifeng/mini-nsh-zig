@@ -5,6 +5,7 @@ const checkAddress = @import("desktop.zig").checkAddress;
 const Bytes = []const u8;
 
 pub const Claims = struct {
+    documents: bool = false,
     schemes: []const Bytes = &.{},
     links: []const Web = &.{},
 

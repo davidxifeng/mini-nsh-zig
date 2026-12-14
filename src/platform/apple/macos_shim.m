@@ -3385,7 +3385,13 @@ void macos_run_loop(NshMacSurface* surface, NshMacMainFn before_termination, voi
     if (!surface || surface->offscreen) return;
     surface->beforeTermination = before_termination;
     surface->terminationContext = ctx;
+    NshLaunchOpens *launch = nil;
+    if (!NSApp.delegate && !surface->childClose) {
+        launch = [NshLaunchOpens new];
+        NSApp.delegate = launch;
+    }
     [NSApp run];
+    if (launch && NSApp.delegate == launch) NSApp.delegate = nil;
     surface->beforeTermination = NULL;
     surface->terminationContext = NULL;
 }
