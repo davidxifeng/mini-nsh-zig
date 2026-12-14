@@ -32,6 +32,7 @@ Each fraction counts shared names over the reference set within that row. The li
 
 ### Absent live names
 
+All probed names are present. Member coverage and behavior still need separate checks.
 
 ## Declaration members
 

@@ -233,6 +233,8 @@ if (args.markdown) {
   for (const [k,row] of Object.entries(runtime)) {
     if (row.missing.length) sections.push("- **"+k+"** — "+names(row.missing));
   }
+  if (Object.values(runtime).every(row => !row.missing.length))
+    sections.push("All probed names are present. Member coverage and behavior still need separate checks.");
   sections.push("", "## Declaration members", "",
     "Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. "+
       "Methods include callable members of exported values, constructed instances and `*Ref` types. Component props "+
