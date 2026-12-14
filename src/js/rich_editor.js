@@ -356,11 +356,13 @@ function richHistoryChange(session,cmd,from,to,head) {
   const time = Date.now(), composition = cmd.meta?.composition;
   const steps = cmd.steps;
   if (steps?.length) {
-    const first = steps[0], last = steps.at(-1), s = last.slice;
+    const first = steps[0], last = steps.findLast(s=>s.stepType==="replace" || s.stepType==="replaceAround");
+    if (!last) return {time,composition,before:[],after:[],ops:cmd.historyOps};
+    const s = last.slice;
     let end = last.from-(s?.openStart ?? 0)-(s?.openEnd ?? 0);
     for (const n of s?.content ?? []) end += richNodeSize(n,session.atomTypes);
     const before = first.stepType === "replaceAround" ?
-      [first.from,first.gapFrom,first.gapTo,first.to] : [first.from,first.to];
+      [first.from,first.gapFrom,first.gapTo,first.to] : first.stepType==="replace" ? [first.from,first.to] : [];
     const after = [last.from,end];
     if (last.stepType === "replaceAround") {
       const gap = last.gapTo-last.gapFrom;
@@ -585,9 +587,11 @@ export class RichEditorSession {
     }
     // Consumed and evicted ids are ordinary transaction JSON again.
     const parts = (tr.steps ?? []).map(step => {
-      if (step.stepType !== "replace" && step.stepType !== "replaceAround")
-        throw Error("Unsupported rich transaction step "+step.stepType);
-      return {type:"replaceStep",step};
+      if (step.stepType === "replace" || step.stepType === "replaceAround")
+        return {type:"replaceStep",step};
+      if (["addMark","removeMark","addNodeMark","removeNodeMark","attr","docAttr"].includes(step.stepType))
+        return {type:"formatStep",step:JSON.parse(JSON.stringify(step))};
+      throw Error("Unsupported rich transaction step "+step.stepType);
     });
     if (tr.selection) {
       const s = tr.selection;
@@ -870,15 +874,18 @@ export class RichEditorSession {
         suggestions:this.suggestions && new Map([...this.suggestions].map(([k,e])=>[k,{...e,capture:signal(0)}])),
         plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false,group:{}
       });
-      const historyOps = this.depth && cmd.steps?.length > 1 && cmd.meta?.addToHistory !== false &&
-        cmd.steps.every(s=>s.stepType==="replace") ? [] : null;
+      const historyOps = this.depth && cmd.meta?.addToHistory !== false && cmd.steps?.length &&
+        (cmd.steps.length>1 || cmd.steps[0].stepType!=="replace") &&
+        !cmd.steps.some(s=>s.stepType==="replaceAround") ? [] : null;
       for (const part of cmd.commands) {
         const before = draft._doc, size = draft.index.size;
         if (!draft.run(part)) {
           if (cmd.strict) throw Error("Cannot apply rich transaction");
           return false;
         }
-        if (historyOps && part.step) {
+        if (historyOps && part.type==="formatStep") {
+          historyOps.push({doc:before,format:part.step,inverse:draft.group.inverse});
+        } else if (historyOps && part.step) {
           const {from,to} = part.step;
           historyOps.push({doc:before,from,to,end:to+draft.index.size-size});
         }
@@ -891,6 +898,10 @@ export class RichEditorSession {
       doc = draft._doc;
       selection = draft.selection;
       stored = cmd.storedMarks === undefined ? draft.storedMarks : cmd.storedMarks;
+    } else if (type === "formatStep") {
+      const result = richFormatStep(this,cmd.step);
+      doc = result.doc;
+      this.group.inverse = result.inverse;
     } else if (type === "replaceStep") {
       ({doc,selection,prepared} = richReplaceStep(this,cmd.step));
     } else if (type === "insertContent" || type === "replace") {

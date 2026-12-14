@@ -22,10 +22,10 @@ function richHistoryRecord(frame,doc,change) {
 // A skipped step never owns a document. Mirror distances link a local map
 // to its inverse even when the pair moves down to an older undo group.
 function richHistoryMap(maps,start,pos,assoc) {
-  let across = false;
+  let across = false, deleted = false;
   for (let i=start; i<maps.length; ++i) {
     const {from,to,end,mirror} = maps[i];
-    if (pos < from) continue;
+    if (from===undefined || pos < from) continue;
     if (pos > to) { pos += end-to; continue; }
     if (mirror && pos !== (assoc < 0 ? from : to)) {
       i += mirror;
@@ -33,15 +33,17 @@ function richHistoryMap(maps,start,pos,assoc) {
       continue;
     }
     if (pos > from && pos < to) across = true;
+    if (pos !== (assoc < 0 ? from : to)) deleted = true;
     const right = from===to ? assoc>0 : pos===from ? false : pos===to || assoc>0;
     pos = right ? end : from;
   }
-  return {pos,across};
+  return {pos,across,deleted};
 }
 
 function richHistorySkip(session,steps) {
   const maps = [];
   for (const step of steps ?? []) {
+    if (step.stepType!=="replace" && step.stepType!=="replaceAround") continue;
     const {from,to,slice} = step;
     let size = -(slice?.openStart ?? 0)-(slice?.openEnd ?? 0);
     for (const node of slice?.content ?? []) size += richNodeSize(node,session.atomTypes);
@@ -108,8 +110,8 @@ function richRestore(session,frame) {
   if (!frame.mapped || frame.opaque) {
     reverse.opaque = frame.opaque;
     if (!frame.opaque) for (let i=ops.length-1; i>=0; --i) {
-      const {from,to,end} = ops[i];
-      reverse.ops.push({doc:ops[i+1]?.doc ?? session._doc,from,to:end,end:to});
+      const {from,to,end,format,inverse} = ops[i], doc = ops[i+1]?.doc ?? session._doc;
+      reverse.ops.push(format ? {doc,format:inverse,inverse:format} : {doc,from,to:end,end:to});
     }
     return {doc:frame.doc,selection,reverse};
   }
@@ -122,6 +124,24 @@ function richRestore(session,frame) {
   for (let i=ops.length-1; i>=0; --i) {
     const op = ops[i];
     if (!op.doc) continue;
+    if (op.format) {
+      const step = {...op.inverse};
+      if (step.from!==undefined) {
+        const a=richHistoryMap(maps,i+1,step.from,1), b=richHistoryMap(maps,i+1,step.to,-1);
+        if (a.deleted && b.deleted || a.pos>=b.pos) continue;
+        step.from=a.pos;
+        step.to=b.pos;
+      } else if (step.pos!==undefined) {
+        const point=richHistoryMap(maps,i+1,step.pos,1);
+        if (point.deleted) continue;
+        step.pos=point.pos;
+      }
+      const {doc,inverse} = richFormatStep(draft,step);
+      reverse.ops.push({doc:draft._doc,format:step,inverse});
+      draft._doc=doc;
+      draft.index=richIndex(doc,draft);
+      continue;
+    }
     const left = richHistoryMap(maps,i+1,op.from,1);
     const right = richHistoryMap(maps,i+1,op.end,-1);
     if (left.across && right.across) continue;

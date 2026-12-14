@@ -41,7 +41,7 @@ export class RichSchema {
     return this.normalize(doc);
   }
   // A slice can leave its two boundary paths incomplete until the join.
-  normalize(node,openStart=0,openEnd=0,retained) {
+  normalize(node,openStart=0,openEnd=0,retained,asMark=false) {
     const normalize = (n,start,end,mark=false) => {
       if (retained?.has(n) && !start && !end) return n;
       const specs = mark ? this.spec.marks : this.spec.nodes;
@@ -68,7 +68,7 @@ export class RichSchema {
       if (n.marks?.length) out.marks = n.marks.map(m => normalize(m,0,0,true));
       return out;
     };
-    return normalize(node,openStart,openEnd);
+    return normalize(node,openStart,openEnd,asMark);
   }
   checkContent(type,children) {
     if (!this.fits(type,children) || this.spec.nodes[type].marks === "" && children.some(c => c.marks?.length))
@@ -131,7 +131,7 @@ export function starterSchema() {
       hardBreak:{group:"inline",inline:true},horizontalRule:{group:"block"},
       image:{group:"inline",inline:true,attrs:{src:{},...attrs({title:null,alt:null})}}
     },
-    marks:{bold:{},italic:{},strike:{},code:{},underline:{},link:{inclusive:false,attrs:{href:{},title:{default:null}}},
+    marks:{link:{inclusive:false,attrs:{href:{},title:{default:null}}},italic:{},bold:{},strike:{},underline:{},code:{excludes:"_"},
       highlight:{attrs:attrs({color:null})},subscript:{},superscript:{},textStyle:{attrs:attrs({color:null,fontSize:null,fontFamily:null})}}
   });
 }

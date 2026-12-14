@@ -2145,9 +2145,8 @@ declare module "nsh/base" {
   export interface RichTransaction { meta?:Record<string,unknown>; doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
   export interface RichChange extends RichTransaction { revision: number; origin: string }
   export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
-  export type RichStepJSON = {from:number; to:number; slice?:RichSliceJSON; structure?:boolean} & (
-    {stepType:"replace"} | {stepType:"replaceAround"; gapFrom:number; gapTo:number; insert:number}
-  );
+  /** Serialized transform step. The active editor schema validates its payload at dispatch. */
+  export interface RichStepJSON { stepType:string; [key:string]:unknown }
   export interface RichTransactionJSON {
     id?:number;
     time?:number;

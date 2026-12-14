@@ -33,6 +33,10 @@ export function replacement(session: RichEditorSession, slice: RichSliceJSON) {
   session.dispatch({steps:[step]});
   session.applyTransaction({steps:[{stepType:"replace", from:2, to:2,
     slice:{content:[{type:"paragraph"}], openStart:1, openEnd:1}}]});
+  session.dispatch({steps:[
+    {stepType:"addMark",from:1,to:2,mark:{type:"bold"}},
+    {stepType:"attr",pos:0,attr:"level",value:2}
+  ]});
   // @ts-expect-error both SDKs require a discriminator
   const missing: RichStepJSON = {from:1, to:1};
 }
