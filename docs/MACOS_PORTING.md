@@ -4,7 +4,67 @@ The [roadmap](ROADMAP.md) sets the order. Use the same application input and use
 
 ## M5 initial qualification
 
-**In progress, 2026-12-14.** One Mac15,3 running macOS 27.0.1 (26A434), arm64, Zig 0.17.1. Reference Native Shell `d9266d3fc`. The tests used real AppKit controls and Metal on this Mac with prohibited activation and hidden windows. Keyboard input and composition were driven through the test harness. Physical input, VoiceOver speech and on-screen frames still need observation.
+**In progress, 2026-12-14.** One Mac15,3 running macOS 27.0.1 (26A434), arm64, Zig 0.17.1. Reference Native Shell `d9266d3fc`. CI uses real AppKit controls and Metal with hidden windows and prohibited activation. The separately authorized foreground session used dedicated test windows on this Mac. Physical input, VoiceOver speech and on-screen frames still need observation.
+
+### Active window checks
+
+These are opt-in tests for a supervised session. They launch temporary foreground windows, post keys only to the test process, abort on loss of application activation and check the previous foreground process after exit. CI continues to use hidden windows. See the [interaction checklist](../tests/macos/interaction/README.md) for manual checks.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- zig build embed -Doptimize=ReleaseFast
+mise exec -- python3 scripts/check_macos_live.py --activate
+mise exec -- python3 scripts/check_macos_live.py --activate --embed
+# Run only with Pinyin already selected. Exit 77 means the control also failed to compose.
+mise exec -- python3 scripts/check_macos_live.py --activate --pinyin
+```
+
+- **Focus and confirmation, `0215791`.** After Tab, `NshFieldEditor` was first responder while JS still showed an unfocused field. AppKit can wait until the first change to send the delegate's begin-editing notification. Following `nsh-platform-macos/src/text_input.rs`, plain and secure fields now also observe responder entry and end editing. The existing per-field state suppresses duplicates. The original two-window TSX sample passed Tab, programmatically marked text, a screen-space insertion anchor inside the field, AXConfirm, Return, local ⌘K, and panel close and reopen. The first ⇧⌘P shows a nonactivating panel. The second requests focus explicitly. The hidden restart recovered just the two submissions.
+- **Embedded events, `2a5e77a` and `62580e3`.** The external host's plain `NSWindow` omitted the standalone window's event routing. With the right field focused, the left view initially missed the wheel and subsequently pinch events. The responder chain now uses the same wheel and transform handlers, with no global monitor. Compare upstream `view.rs` and `input.rs`, particularly `transform_at`. The [active host](../tests/macos/embed/Live.m) moved Tab focus from AppKit through both engines and back, including a field visit without an edit. Each visit produced one focus and one blur. Local responder events delivered one wheel, a 1.25× pinch and a 15° rotation to the left side, even with the transform updates outside the starting pad. The right side retained focus and its shortcut still worked after stopping the left engine.
+- **IME control, `7d8c611`.** The selected `app.qingjian.inputmethod` produced literal `nihao` in both the framework and an ordinary `NSTextField`. The probe returned 77. One interrupted attempt stopped on deactivation. Actual input-method composition, the visible candidate panel and candidate selection remain unverified. VoiceOver and full keyboard access were off. The probes left both settings untouched. No global input was posted.
+
+**Display instrumentation, `2ec4950`.** During the two-window interaction the runtime trace recorded 12 display ticks with a median 5.99 ms since the latest mount and 16 Core Animation completions with a median 0.48 ms since transaction start. The 120 Hz display also delivered 36 host display-link callbacks while two embedded roots each completed 30 animation updates. Intervals averaged 9.53 ms with a maximum of 28.46 ms in that run. Builds were running concurrently. These callbacks check the scheduling paths. They cannot establish frame presentation times, dropped frames or parity with upstream.
+
+### Clean local builds
+
+The [release check](../scripts/check_macos_release.py) copies the tracked build inputs to empty directories, runs Cargo offline against `vendor/taffy_ffi/Cargo.lock`, then builds the CLI and AppKit library using private Zig local and global caches. It requires the locked Cargo sources to be present locally. Use the same toolchain for both runs.
+
+```sh
+RUSTUP_AUTO_INSTALL=0 RUSTUP_TOOLCHAIN=stable mise exec -- python3 scripts/check_macos_release.py --twice
+```
+
+**Framework.** The initial archives contained the generated `html5ever` source path, including the random build directory. The check normalizes that root with Rust's `--remap-path-prefix`. It also bypasses shared Cargo target wrappers and rejects reused compiler artifacts. These settings apply to the verification subprocess. Ordinary development builds keep their configured caches.
+
+With runtime sources at `62580e3` and Cargo and rustc 1.100.1, each of two clean runs rebuilt 191 Cargo targets against lock SHA-256 `793eab6ae48c`. All four outputs matched byte for byte between directories. The CLI and library both reported `minos 14.0` and passed local `codesign --verify --strict`. The headless Counter advanced from 0 to 1. The clean-build SHA-256 prefixes were `f0cbc888c278` (Taffy archive), `4e91d824b705` (CLI), `61c8a50e7bd3` (library) and `d8c7ef407594` (header).
+
+**Application adapters.** For each [trusted native extension](../README.md#native-macos-extensions), start with its generated `.cache/native/<package>/Cargo.toml` and `Cargo.lock`. These manifests refer to the local sources by absolute path. Copy only those two files into an empty temporary workspace, set `CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` to its private target directory and set `MACOSX_DEPLOYMENT_TARGET=14.0.0`, `RUSTUP_TOOLCHAIN=stable` and `RUSTUP_AUTO_INSTALL=0`. Run `"$(rustup which cargo)" rustc --locked --offline --lib --message-format=json-render-diagnostics` under `mise exec --` with the profile options below. Reject any fresh artifact from the first pass. Use the `mini_nsh_requires_module_cx` probe from [build_native.py](../scripts/build_native.py) to select the optional second pass, and supply the resulting libraries to the [bundle checks](MACOS_PARITY.md#development-bundles).
+
+| Adapter | Lock SHA-256 prefix | First-pass targets | Profile | Dylib SHA-256 prefix |
+| --- | --- | ---: | --- | --- |
+| nsh-zig | `087a513509dc` | 187 | dev | `1c55ddbf8864` |
+| sakura-native | `6d9596fb994d` | 202 | dev | `d1f042d9ce83` |
+| livliv-nsh-native | `aee44f3a33a9` | 277 | dev | `fd92c898116e` |
+| nsh-app-stoatmd | `fca908811cf3` | 581 | release, opt-level s | `8e17af85eae4` |
+
+The dev builds used `-- -Cstrip=none`. Disk pressure interrupted the initial StoatMD experiments. The successful build used `--release` with `CARGO_PROFILE_RELEASE_OPT_LEVEL=s` and `CARGO_PROFILE_RELEASE_STRIP=symbols`. All four builds used private target directories and locked sources. The first StoatMD attempt triggered a Rustup auto-install of 1.85.0. That temporary installation was removed and subsequent builds pinned the existing stable toolchain.
+
+**Sakura bridge.** The unmodified native build still produced `minos 27.0.1` with `MACOSX_DEPLOYMENT_TARGET=14.0.0`. With `-Dtarget=aarch64-macos.14.0` and `--sysroot` alone it failed to find SQLite, AudioToolbox and CoreAudio. The [temporary SDK search paths](#application-and-performance-evidence) produced `877eaf76b3ec` in a clean ReleaseFast build. This remains an application build prerequisite. No application checkout was edited.
+
+**Relocated bundles.** The original TSX revisions below passed again with the four rebuilt adapters and the temporary Sakura bridge. All three plists and all nine Mach-O files reported 14.0. Each relocated bundle passed deep strict local signature verification. Sakura passed desktop, loopback chat, avatar and VRM probes. LivLiv passed 34 steps and StoatMD passed 29 plus 11 after restart. These app builds were checked once. The two-build hash comparison covers the framework only.
+
+**Regression checks, `101af22`.** The default build and Zig test step passed (cached, 218 tests in the last uncached run). `NSH_ROOT=../native-shell mise exec -- scripts/ci.sh` passed all 437 compatibility invocations. The four reports used CLI `bbe6f034b12c` against `d9266d3fc`. TSX and bytecode each passed 252 scripts and nine complete galleries with 4,651 assertions per loader. The separate import audit linked 256/256 samples. The moved, locally signed Counter also passed with embedded library `c9668928b822`. These runs used normal build caches.
+
+One CI run had failed in [the loopback server](../scripts/http_checks.py). The second stream pull issues `/api/seen` while URLSession is sending a chunk. The server observed the GET before the POST, even though the bytes, cancellation and cleanup checks passed. The fixture now accepts either arrival order within each pair, keeps the two phases ordered and signals only the first chunk of each upload. Normal and deliberately reversed arrival orders passed through both loaders. Production HTTP code is unchanged.
+
+Threaded first offscreen mount, median milliseconds for five fresh pairs per app after warmup, repeating with the build order reversed. Both versions used the same earlier archives and adapters. Run the comparison commands below with `--runs 5` and `b800663` as the baseline.
+
+| App | Items | `b800663` → `101af22` | Repeat, baseline → current |
+| --- | ---: | ---: | ---: |
+| Sakura | 1,514 | 49.38 → 49.50 | 57.97 → 53.20 |
+| LivLiv Studio | 2,393 | 43.84 → 46.60 | 53.57 → 50.87 |
+| StoatMD | 296 | 26.80 → 24.13 | 25.25 → 26.65 |
+
+The item counts matched. Timing differences changed direction across runs. These short samples do not establish a speedup or an upstream comparison.
 
 ### Deployment and interaction
 
@@ -17,7 +77,7 @@ Zig 0.17.1 failed to build libtsan for an explicit deployment target because the
 
 ### Application and performance evidence
 
-The original TSX checkouts were Sakura `ddbbf23`, LivLiv Studio `fe8fed4` and mymd `8a6f431`. The [bundle workflow](MACOS_PARITY.md#development-bundles) used ad-hoc signatures, temporary homes and private test data. Each relocated app passed `codesign --verify --deep --strict` and reported minimum 14.0. The four cached Rust adapters had minimum 11.0. Their SHA-256 prefixes were `8765e860ee37` (nsh-zig), `9c72444a4578` (Sakura), `713eb545bbcc` (LivLiv) and `5be31be94445` (StoatMD). For Sakura, a temporary copy of `native-zig/build.zig` added macOS SDK search paths for translation, headers, libraries and frameworks with `-Dtarget=aarch64-macos.14.0 -Doptimize=ReleaseFast`. This produced bridge `bb78c5a5fbf2`. The app repositories were unchanged. Clean native dependency builds remain open.
+The original TSX checkouts were Sakura `ddbbf23`, LivLiv Studio `fe8fed4` and mymd `8a6f431`. The [bundle workflow](MACOS_PARITY.md#development-bundles) used ad-hoc signatures, temporary homes and private test data. Each relocated app passed `codesign --verify --deep --strict` and reported minimum 14.0. The four cached Rust adapters had minimum 11.0. Their SHA-256 prefixes were `8765e860ee37` (nsh-zig), `9c72444a4578` (Sakura), `713eb545bbcc` (LivLiv) and `5be31be94445` (StoatMD). For Sakura, a temporary copy of `native-zig/build.zig` added macOS SDK search paths for translation, headers, libraries and frameworks with `-Dtarget=aarch64-macos.14.0 -Doptimize=ReleaseFast`. This produced bridge `bb78c5a5fbf2`. The app repositories were unchanged. See the later [clean dependency checks](#clean-local-builds) for the separate rebuilt artifacts.
 
 - Sakura passed desktop and private tray actions, loopback chat and history, plus sampled avatar, pet and VRM framing, orbit, reset and wave checks.
 - LivLiv Studio passed 34 steps with Metal. StoatMD passed 29 then 11 steps with two engines, including a temporary vault write and restart.
@@ -88,7 +148,7 @@ mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$befor
 mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
 ```
 
-**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify keyboard and gesture routing in a visible external host and clean local builds. The current scope defers the second Mac, actual installation on macOS 14, Developer ID signing, notarization and Gatekeeper distribution. Local signature and deployment metadata checks remain in scope.
+**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify actual IME candidates, VoiceOver navigation, physical gestures and display presentation. The active probes use local synthetic events. Stock Sakura still needs SDK search paths for a 14.0 bridge. The current scope defers the second Mac, actual installation on macOS 14, Developer ID signing, notarization and Gatekeeper distribution. Local signature and deployment metadata checks remain in scope.
 
 ## CLI phase 1 acceptance
 
