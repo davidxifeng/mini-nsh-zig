@@ -60,7 +60,8 @@ static void startProbe(void (*advance)(void)) {
         unsigned before = step;
         advance();
         if (step != before) {
-            fprintf(stderr, "[live] step=%u complete\n", before);
+            if (step > before) fprintf(stderr, "[live] step=%u complete\n", before);
+            else fprintf(stderr, "[live] retry on a native control\n");
             deadline = NSProcessInfo.processInfo.systemUptime + 2;
         }
     }];

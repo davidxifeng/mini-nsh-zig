@@ -29,6 +29,19 @@ mise exec -- python3 scripts/check_macos_live.py --activate
 
 探测使用原版 `App.tsx` 和临时存储。检查 Tab 聚焦、标记文本的插入点坐标、原生确认动作、提交和窗口级快捷键，再退出并离屏复查累计次数。它不会切换输入法、启用 VoiceOver 或发送全局按键。系统候选窗和实际朗读仍需人工观察。
 
+如果当前输入法已处于拼音模式，可单独探测 `nihao` 和空格选词。若输入框只收到拉丁字母，会在同一窗口的原生 `NSTextField` 中复试。两者都未进入组合时以 77 退出，表示未验证。若只有原生对照组能组合则报告失败。
+
+```sh
+mise exec -- python3 scripts/check_macos_live.py --activate --pinyin
+```
+
+在源仓库中也可以独立测试双视图嵌入。此项会激活临时 AppKit 宿主，验证键盘焦点、快捷键、滚动路由和两个引擎的并发动画。
+
+```sh
+mise exec -- zig build embed -Doptimize=ReleaseFast
+mise exec -- python3 scripts/check_macos_live.py --activate --embed
+```
+
 ## 人工交互
 
 以下操作会改变前台焦点，请在单独安排的测试时段手动打开应用。记录当前 Mac 的结果。若系统阻止打开，记录提示并停止本项测试。

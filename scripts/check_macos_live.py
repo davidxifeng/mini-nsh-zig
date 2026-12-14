@@ -20,9 +20,13 @@ def foreground_pid():
         text=True, timeout=5).strip()
 
 
-def run_host(args, home):
+def run_host(args, home, *, pinyin=False):
     previous = foreground_pid()
-    result = subprocess.run(args, cwd=home, env=dict(os.environ, HOME=str(home), NSH_TEST_ACTIVE_WINDOW="1"),
+    env = dict(os.environ, HOME=str(home), NSH_TEST_ACTIVE_WINDOW="1")
+    env.pop("NSH_TEST_PINYIN", None)
+    if pinyin:
+        env["NSH_TEST_PINYIN"] = "1"
+    result = subprocess.run(args, cwd=home, env=env,
                             text=True, capture_output=True, timeout=20)
     print(result.stderr, end="", flush=True)
     for _ in range(8):
@@ -32,11 +36,13 @@ def run_host(args, home):
         time.sleep(0.08)
     else:
         raise RuntimeError("Foreground changed. Leaving the selected application alone")
+    if not result.returncode and pinyin and "[live] step=6 blocked:" in result.stderr:
+        raise SystemExit(77)  # Unavailable input method, never a passing assertion.
     if result.returncode or not re.search(r"^\[live\] step=\d+ passed$", result.stderr, re.M):
         raise RuntimeError(f"Interaction probe failed, exit {result.returncode}")
 
 
-def interaction(home):
+def interaction(home, *, pinyin=False):
     plugin = home / "interaction.dylib"
     subprocess.run(["xcrun", "clang", "-mmacosx-version-min=14.0", "-fobjc-arc", "-fblocks",
                     "-dynamiclib", "-framework", "AppKit", "-framework", "QuartzCore",
@@ -45,10 +51,11 @@ def interaction(home):
     data = home / "data"
     data.mkdir()
     args = [cli, "--home-dir", home, "--data-dir", data, "--tsx", source / "App.tsx"]
-    run_host([cli, "--native", plugin, *args[1:]], home)
-    if json.loads((data / "storage.json").read_text()) != {"submits": "2"}:
+    run_host([cli, "--native", plugin, *args[1:]], home, pinyin=pinyin)
+    count = "1" if pinyin else "2"
+    if json.loads((data / "storage.json").read_text()) != {"submits": count}:
         raise RuntimeError("Unexpected storage after shutdown")
-    subprocess.run([*args, "--headless", "--expect-text", "累计提交 2 次，仅保存次数",
+    subprocess.run([*args, "--headless", "--expect-text", f"累计提交 {count} 次，仅保存次数",
                     "--expect-text", "主窗口提交 0 次 · 快捷键 0 次"], check=True, cwd=home,
                    env=dict(os.environ, HOME=str(home)), timeout=15)
 
@@ -68,7 +75,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--activate", action="store_true", required=True,
                         help="allow a brief foreground test in this session")
-    parser.add_argument("--embed", action="store_true", help="use an external two-view AppKit host")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pinyin", action="store_true", help="use the already selected Pinyin input method")
+    mode.add_argument("--embed", action="store_true", help="use an external two-view AppKit host")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        (embedded if args.embed else interaction)(Path(tmp).resolve())
+        home = Path(tmp).resolve()
+        if args.embed:
+            embedded(home)
+        else:
+            interaction(home, pinyin=args.pinyin)
