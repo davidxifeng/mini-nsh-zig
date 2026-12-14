@@ -211,7 +211,8 @@ pub fn build(b: *std.Build) void {
     if (!skip_cargo) {
         exe.step.dependOn(&cargo_taffy.step);
     }
-    if (strip_opt and target.result.os.tag == .macos and @import("builtin").os.tag == .macos) {
+    // Apple's strip rejects the __LLVM layout of Zig's debug linker.
+    if (release_default_strip and strip_opt and target.result.os.tag == .macos and @import("builtin").os.tag == .macos) {
         // Zig suppresses DWARF but retains Mach-O local symbols. Strip a copy
         // for distribution, leaving the linker output and public exports intact.
         const strip = b.addSystemCommand(&.{ "xcrun", "strip", "-x", "-o" });
