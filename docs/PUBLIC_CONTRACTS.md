@@ -16,7 +16,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
 | `console` | 1/1 | 0 | 1/1 | — |
 | `nsh` | 84/84 | 22 | 84/84 | 184/304 |
-| `nsh/base` | 221/221 | 11 | 221/221 | 277/371 |
+| `nsh/base` | 221/221 | 11 | 221/221 | 279/371 |
 | `nsh/base/plot` | 17/17 | 0 | 17/17 | 33/37 |
 | `nsh/desktop` | 12/12 | 4 | 12/12 | 27/44 |
 | `nsh/mobile` | 7/7 | 0 | 7/7 | 11/12 |
@@ -40,8 +40,8 @@ Count by public owner and member name, including inherited fields, aliases and p
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
-| methods | 1004/1187 | `net.Socket#dispose`, `nsh.CanvasRenderingContext2D#createConicGradient`, `nsh.CanvasRenderingContext2D#drawImage` |
-| ↳ excluding `nsh/test` | 1004/1076 | `net.Socket#dispose`, `nsh.CanvasRenderingContext2D#createConicGradient`, `nsh.CanvasRenderingContext2D#drawImage` |
+| methods | 1076/1187 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
+| ↳ excluding `nsh/test` | 1076/1076 | — |
 | ↳ `nsh/test` | 0/111 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
 | props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
