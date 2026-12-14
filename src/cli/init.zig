@@ -79,7 +79,7 @@ pub fn run(init: std.process.Init, args: []const Str) !void {
     try create(io, dir, "App.tsx", if (mixed) mixed_app else app);
     try create(io, dir, ".gitignore", ".nsh/\n.zig-cache/\nzig-out/\n");
     if (mixed) _ = try @import("zig_extension.zig").prepare(init, try @import("entry.zig").resolve(init, root, false), false, false);
-    try @import("project_types.zig").generate(io, root, if (mixed) .registered else .preserve);
+    try @import("project_types.zig").generate(io, root, &.{}, if (mixed) .registered else .preserve);
     std.debug.print("[init] {s}\n", .{root});
 }
 

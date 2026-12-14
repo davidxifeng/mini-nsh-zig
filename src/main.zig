@@ -167,20 +167,13 @@ fn startHost(init: std.process.Init) !void {
         return @import("cli/build.zig").run(init, args[2..], std.mem.eql(u8, args[1], "package"));
     if (args.len > 1 and std.mem.eql(u8, args[1], "init")) return @import("cli/init.zig").run(init, args[2..]);
     if (args.len > 1 and std.mem.eql(u8, args[1], "check")) {
-        const status = try @import("cli/check.zig").run(init, args[2..]);
+        const status = try @import("cli/check.zig").run(init, args[2..], .check);
         if (status != 0) std.process.exit(status);
         return;
     }
 
     if (args.len > 1 and std.mem.eql(u8, args[1], "types")) {
-        if (args.len > 3 or (args.len == 3 and std.mem.startsWith(u8, args[2], "-"))) {
-            std.debug.print("mini-nsh-zig types [directory]\n", .{});
-            if (args.len == 3 and std.mem.eql(u8, args[2], "--help")) return;
-            return error.InvalidArguments;
-        }
-        const app = try @import("cli/entry.zig").resolve(init, if (args.len == 3) args[2] else ".", true);
-        _ = try @import("cli/zig_extension.zig").prepare(init, app, false, false);
-        try @import("cli/project_types.zig").generate(init.io, app.root, .registered);
+        _ = try @import("cli/check.zig").run(init, args[2..], .types);
         return;
     }
 
@@ -411,7 +404,7 @@ fn startHost(init: std.process.Init) !void {
                 title = try init.arena.allocator().dupeSentinel(u8, name, 0);
             };
             if (cmd == .dev) {
-                try @import("cli/project_types.zig").generate(init.io, app.root, .registered);
+                try @import("cli/project_types.zig").generate(init.io, app.root, dependency_roots.items, .registered);
                 watch_mode = !plan.enabled() or watch_editor != null or child_timeout != null;
             }
         }

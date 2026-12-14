@@ -175,3 +175,34 @@ if os.environ.get("MINI_NSH_TEST_INSTALL") == "1":
         assert len(packages) == 1 and (packages[0] / "lib/tsc").is_file()
         # Force a failing proxy for curl. A cached check must not need the network.
         check(root, env=dict(env, https_proxy="http://127.0.0.1:1", no_proxy="", NO_PROXY=""))
+
+# A local package and a separately authorized sibling share the loader's
+# export names. Never make a missing package root or a wildcard into a path.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "app"
+    local, sibling = root / "ext", root.parent / "other lib"
+    local.mkdir(parents=True)
+    sibling.mkdir()
+    (root / "nsh.json").write_text(json.dumps({"dependencies": {
+        "local": {"path": "ext"}, "@org/ui": {"path": "../other lib"}}}))
+    (local / "nsh.json").write_text(json.dumps({"exports": {
+        "local/text": "label.ts", "local/*": "label.ts", "foreign/component": "label.ts"}}))
+    (local / "label.ts").write_text('export const label = "value";')
+    (sibling / "nsh.json").write_text(json.dumps({"exports": {"@org/ui/card": "card.tsx"}}))
+    (sibling / "card.tsx").write_text('import {Text} from "nsh"; export default (s: string) => <Text>{s}</Text>;')
+    (root / "App.tsx").write_text('''
+import { label } from "local/text";
+import card from "@org/ui/card";
+card(label);
+// @ts-expect-error exact dependency signatures flow through the generated paths
+card(123);
+''')
+    config = root / ".nsh/tsconfig.json"
+    flags = ["--dependency-root", sibling]
+    check(root, *flags)
+    paths = json.loads(config.read_text())["compilerOptions"]["paths"]
+    assert set(paths) == {"nsh", "nsh/jsx-runtime", "local/text", "@org/ui/card"}
+    assert check(root, ok=False)[0]["code"] == "TS2307"
+    assert "@org/ui/card" not in json.loads(config.read_text())["compilerOptions"]["paths"]
+    subprocess.run([app, "types", root, *flags], check=True)
+    assert json.loads(config.read_text())["compilerOptions"]["paths"] == paths

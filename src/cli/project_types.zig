@@ -20,6 +20,8 @@ const base =
     \\    "paths": {
     \\      "nsh": ["./types/nsh/index.d.ts"],
     \\      "nsh/jsx-runtime": ["./types/nsh/jsx-runtime.d.ts"]
+;
+const base_end =
     \\    }
     \\  },
     \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/native.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts", "./types/nsh/translations.d.ts"]
@@ -53,10 +55,10 @@ pub fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
 
 extern fn qjs_plugin_declarations(index: usize, specifier: *[*:0]const u8) ?[*:0]const u8;
 
-pub fn generate(io: std.Io, path: []const u8, native_mode: enum { registered, preserve }) !void {
+pub fn generate(io: std.Io, path: []const u8, roots: []const []const u8, native_mode: enum { registered, preserve }) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    const project = try @import("mini_nsh").js.project.projectDeclarations(arena.allocator(), io, path);
+    const project = try @import("mini_nsh").js.project.projectDeclarations(arena.allocator(), io, path, roots);
     const root = try Dir.cwd().openDir(io, path, .{});
     defer root.close(io);
     const nsh = try subdir(io, root, ".nsh");
@@ -96,7 +98,14 @@ pub fn generate(io: std.Io, path: []const u8, native_mode: enum { registered, pr
     try update(io, module, "translations.d.ts", project.translations);
     try update(io, module, "jsx-runtime.d.ts", "export type { JSX } from \"nsh\";\n");
     try update(io, module, "globals.d.ts", "type BlobPart = NshBlobPart;\n");
-    try update(io, nsh, "tsconfig.json", base);
+    var config: std.ArrayList(u8) = .empty;
+    const alloc = arena.allocator();
+    try config.appendSlice(alloc, base);
+    for (project.exports) |entry| {
+        try config.print(alloc, ",\n      {f}: [{f}]", .{ std.json.fmt(entry.specifier, .{}), std.json.fmt(entry.file, .{}) });
+    }
+    try config.appendSlice(alloc, "\n" ++ base_end);
+    try update(io, nsh, "tsconfig.json", config.items);
 
     root.access(io, "tsconfig.json", .{}) catch |err| {
         if (err != error.FileNotFound) return err;

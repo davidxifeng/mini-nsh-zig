@@ -82,9 +82,10 @@ const Report = struct {
     }
 };
 
-const usage = "mini-nsh-zig check [entry|directory] [--tsc path] [--format human|json] [-- tsc-options...]";
+const usage = "mini-nsh-zig check [entry|directory] [--dependency-root dir] [--tsc path] [--format human|json] [-- tsc-options...]";
 
-pub fn run(init: std.process.Init, args: []const Str) !u8 {
+pub fn run(init: std.process.Init, args: []const Str, comptime mode: enum { check, types }) !u8 {
+    var roots: std.ArrayList(Str) = .empty;
     var dir: ?Str = null;
     var override: ?Str = null;
     var json = false;
@@ -93,12 +94,16 @@ pub fn run(init: std.process.Init, args: []const Str) !u8 {
     while (i < args.len) : (i += 1) {
         const arg = args[i];
         if (mem.eql(u8, arg, "--help") or mem.eql(u8, arg, "-h")) {
-            std.debug.print("{s}\n", .{usage});
+            std.debug.print("{s}\n", .{if (mode == .types) "mini-nsh-zig types [directory] [--dependency-root dir]" else usage});
             return 0;
-        } else if (mem.eql(u8, arg, "--")) {
+        } else if (mode == .check and mem.eql(u8, arg, "--")) {
             extra = args[i + 1 ..];
             break;
-        } else if (mem.eql(u8, arg, "--tsc") or mem.eql(u8, arg, "--format")) {
+        } else if (mem.eql(u8, arg, "--dependency-root")) {
+            i += 1;
+            if (i == args.len) return error.MissingCheckOption;
+            try roots.append(init.arena.allocator(), args[i]);
+        } else if (mode == .check and (mem.eql(u8, arg, "--tsc") or mem.eql(u8, arg, "--format"))) {
             i += 1;
             if (i == args.len) return error.MissingCheckOption;
             if (mem.eql(u8, arg, "--tsc")) {
@@ -112,7 +117,8 @@ pub fn run(init: std.process.Init, args: []const Str) !u8 {
         } else return error.InvalidCheckOption;
     }
     var report = Report{ .arena = init.arena.allocator() };
-    execute(init, &report, dir orelse ".", override, extra, json) catch |err| {
+    execute(init, &report, dir orelse ".", roots.items, override, extra, json, mode == .types) catch |err| {
+        if (mode == .types) return err;
         const message = try std.fmt.allocPrint(report.arena, "check {s} failed ({s})", .{ dir orelse ".", @errorName(err) });
         try report.add(.{ .source = "nsh", .code = "nsh-error", .message = message });
         if (!json) std.debug.print("{s}\n", .{message});
@@ -121,14 +127,16 @@ pub fn run(init: std.process.Init, args: []const Str) !u8 {
     return if (report.errors == 0) 0 else 1;
 }
 
-fn execute(init: std.process.Init, report: *Report, path: Str, override: ?Str, extra: []const Str, json: bool) !void {
+fn execute(init: std.process.Init, report: *Report, path: Str, roots: []Str, override: ?Str, extra: []const Str, json: bool, comptime types_only: bool) !void {
     const a = report.arena;
     const root = try std.Io.Dir.cwd().realPathFileAlloc(init.io, path, a);
     report.root = root;
     const entry = try @import("entry.zig").resolve(init, path, true);
     report.root = entry.root;
+    for (roots) |*dir| dir.* = try std.Io.Dir.cwd().realPathFileAlloc(init.io, dir.*, a);
     _ = try @import("zig_extension.zig").prepare(init, entry, false, false);
-    try @import("project_types.zig").generate(init.io, entry.root, .registered);
+    try @import("project_types.zig").generate(init.io, entry.root, roots, .registered);
+    if (types_only) return;
     const tsc = try typescript.resolve(init, override);
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(a, &.{ tsc, "-p", "." });

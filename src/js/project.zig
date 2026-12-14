@@ -370,6 +370,15 @@ const Graph = struct {
         return key;
     }
 
+    fn packageName(request: []const u8) []const u8 {
+        const slash = std.mem.indexOfScalar(u8, request, '/') orelse request.len;
+        const end = if (slash < request.len and request[0] == '@')
+            std.mem.indexOfScalarPos(u8, request, slash + 1, '/') orelse request.len
+        else
+            slash;
+        return request[0..end];
+    }
+
     // Only read a package manifest when an import names that dependency.
     // Native modules need host registration. Never infer one from a Cargo
     // project or expose files that the package did not explicitly export.
@@ -380,12 +389,7 @@ const Graph = struct {
         }
         const deps = self.dependencies orelse return error.UnsupportedModule;
         if (deps != .object) return error.InvalidDependencies;
-        const slash = std.mem.indexOfScalar(u8, request, '/') orelse request.len;
-        const end = if (slash < request.len and request[0] == '@')
-            std.mem.indexOfScalarPos(u8, request, slash + 1, '/') orelse request.len
-        else
-            slash;
-        const dep = deps.object.get(request[0..end]) orelse return error.UnsupportedModule;
+        const dep = deps.object.get(packageName(request)) orelse return error.UnsupportedModule;
         if (dep != .object) return error.UnsupportedModule;
         const dir = dep.object.get("path") orelse return error.UnsupportedModule;
         if (dir != .string or dir.string.len == 0) return error.InvalidDependencies;
@@ -394,15 +398,18 @@ const Graph = struct {
         const root = try self.packageRoot(dir.string);
         const entries = try self.loadExports(root);
         const entry = entries.object.get(request) orelse return error.UnsupportedModule;
-        if (entry != .string or entry.string.len == 0) return error.InvalidExports;
-        const file = try path.resolveAllocPosix(self.arena, &.{entry.string});
-        if (outside(file)) return error.OutsideProject;
-        const name = try path.join(self.arena, &.{ root, file });
-        const target = try self.local(name);
+        const target = try self.local(try self.exportName(root, entry));
         self.asset_bytes += 8 + key.len + target.len;
         if (self.asset_bytes > max_bytes) return error.ProjectTooLarge;
         try self.files.put(self.arena, key, target);
         return target;
+    }
+
+    fn exportName(self: *Graph, root: []const u8, entry: std.json.Value) ![]const u8 {
+        if (entry != .string or entry.string.len == 0) return error.InvalidExports;
+        const file = try path.resolveAllocPosix(self.arena, &.{entry.string});
+        if (outside(file)) return error.OutsideProject;
+        return path.join(self.arena, &.{ root, file });
     }
 
     fn loadExports(self: *Graph, root: []const u8) !std.json.Value {
@@ -611,13 +618,55 @@ pub const Options = struct {
     }
 };
 
+const TypeExport = struct { specifier: []const u8, file: []const u8 };
+
+// An editor needs all declared exports before the first import. Reuse the
+// loader's mount and symlink checks, without compiling dependency sources.
+// Missing native-only packages have no TSX entry to declare.
+fn typeExports(graph: *Graph, dependencies: ?std.json.Value) ![]const TypeExport {
+    const deps = dependencies orelse return &.{};
+    if (deps != .object) return &.{};
+    var result: std.ArrayList(TypeExport) = .empty;
+    var iter = deps.object.iterator();
+    while (iter.next()) |dep| {
+        if (dep.value_ptr.* != .object or std.mem.eql(u8, dep.key_ptr.*, "nsh")) continue;
+        const dir = dep.value_ptr.object.get("path") orelse continue;
+        if (dir != .string or dir.string.len == 0) continue;
+        const root = graph.packageRoot(dir.string) catch |err| switch (err) {
+            error.OutsideProject, error.FileNotFound => continue,
+            else => return err,
+        };
+        const entries = graph.loadExports(root) catch |err| switch (err) {
+            error.UnsupportedModule, error.InvalidExports, error.OutsideProject, error.NotDir => continue,
+            else => return err,
+        };
+        var exports = entries.object.iterator();
+        while (exports.next()) |entry| {
+            const spec = entry.key_ptr.*;
+            if (!std.mem.eql(u8, Graph.packageName(spec), dep.key_ptr.*) or
+                std.mem.indexOfScalar(u8, spec, '*') != null) continue;
+            const name = graph.exportName(root, entry.value_ptr.*) catch |err| switch (err) {
+                error.InvalidExports, error.OutsideProject => continue,
+                else => return err,
+            };
+            if (!std.mem.endsWith(u8, name, ".tsx") and !std.mem.endsWith(u8, name, ".ts")) continue;
+            const real = graph.resolveFile(graph.source.?, name) catch |err| switch (err) {
+                error.FileNotFound, error.OutsideProject => continue,
+                else => return err,
+            };
+            try result.append(graph.arena, .{ .specifier = spec, .file = real });
+        }
+    }
+    return result.items;
+}
+
 /// Use the bundler's bounded reads without linking or executing the project.
-pub fn projectDeclarations(arena: Allocator, io: std.Io, dir: []const u8) !struct { tokens: []const u8, translations: []const u8 } {
+pub fn projectDeclarations(arena: Allocator, io: std.Io, dir: []const u8, roots: []const []const u8) !struct { tokens: []const u8, translations: []const u8, exports: []const TypeExport } {
     var report = diag.Report{};
     var graph = Graph{ .arena = arena, .source = .{
         .io = io,
         .root = try cwd().realPathFileAlloc(io, dir, arena),
-        .dependency_roots = &.{},
+        .dependency_roots = roots,
         .watch = null,
         .alloc = arena,
         .report = &report,
@@ -629,7 +678,7 @@ pub fn projectDeclarations(arena: Allocator, io: std.Io, dir: []const u8) !struc
         error.FileNotFound => "{}",
         else => return err,
     };
-    const config = try std.json.parseFromSliceLeaky(struct { theme: ?std.json.Value = null }, arena, manifestBytes(raw), .{ .ignore_unknown_fields = true });
+    const config = try std.json.parseFromSliceLeaky(struct { theme: ?std.json.Value = null, dependencies: ?std.json.Value = null }, arena, manifestBytes(raw), .{ .ignore_unknown_fields = true });
     if (config.theme) |value| {
         const bytes = try graph.readTheme(value);
         var bad: []const u8 = "";
@@ -641,6 +690,7 @@ pub fn projectDeclarations(arena: Allocator, io: std.Io, dir: []const u8) !struc
         else => return err,
     };
     return .{
+        .exports = try typeExports(&graph, config.dependencies),
         .tokens = try palette.declarations(arena),
         .translations = try @import("translations.zig").declarations(arena, graph.files.get("nsh:i18n")),
     };
