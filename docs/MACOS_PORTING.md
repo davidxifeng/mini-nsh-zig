@@ -4,7 +4,42 @@ The [roadmap](ROADMAP.md) sets the order. Use the same application input and use
 
 ## M5 initial qualification
 
-**In progress, 2026-12-14.** One Mac15,3 running macOS 27.0.1 (26A434), arm64, Zig 0.17.1. Reference Native Shell `d9266d3fc`. CI uses real AppKit controls and Metal with hidden windows and prohibited activation. The separately authorized foreground session used dedicated test windows on this Mac. Physical input, VoiceOver speech and on-screen frames still need observation.
+**In progress, 2026-12-15.** One Mac15,3 running macOS 27.0.1 (26A434), arm64, Zig 0.17.1. Reference Native Shell `d9266d3fc`. CI uses real AppKit controls and Metal with hidden windows and prohibited activation. The separately authorized foreground session used dedicated test windows on this Mac. Physical input, VoiceOver speech and on-screen frames still need observation.
+
+### Deployment and desktop follow-up
+
+**2026-12-15, macOS 27.0.1 arm64, SDK 27, Zig 0.17.1.** We recommend keeping the macOS 14.0 build target used by `nsh-cli/src/apple.rs` for the view display link. Prioritize the two newest major releases for interactive qualification (currently 26 and 27). Keep 14 and 15 compatible where practical. No Mac running 14, 15 or 26 was used for this report. A deployment target or a weak import alone cannot establish runtime compatibility.
+
+- Both 14.0 and an experimental 26.0 target built and passed the 218 Zig tests on this host. The 26.0 build also passed CLI, embedding and relocated sample checks. The framework and Sakura bridge retain the original floor. A project can [require a newer system](CLI.md#shipping-the-result) when essential functionality cannot fall back. Review this choice if the toolchain drops the floor or if a core feature would require two implementations.
+- At the 14.0 target Clang found two unguarded uses of `NSAccessibilityHeadingRole`, a macOS 26 global. The executable contained a weak import. As in `nsh-platform-macos/src/access.rs`, both paths use the name `AXHeading` in `738f661`. The build treats unguarded availability diagnostics as errors across all six Objective-C sources. The 18-step accessibility case passed in both TSX and NSHB. This check cannot validate runtime selector strings or third-party binaries.
+- Newer features stay available on capable hosts. The cursor path branches on macOS 15. Glass checks the class and interactive setter independently. An app needing a fallback should supply blur or a suitable background. The [AppKit menu change in macOS 27](https://developer.apple.com/documentation/macos-release-notes/macos-27-release-notes) required an explicit image preference. The original item had an image but used automatic visibility. `81586cc` follows `chrome.rs` and sets the preference only when supported, during menu construction.
+
+Run the dedicated foreground probe separately from CI.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- python3 scripts/check_macos_desktop.py --activate
+```
+
+- `48fff9d` and `99af177` fixed missing document types and lost cold opens before subscription. `0c5e465` verifies the archive document flag independently of URL schemes. The probe used a unique bundle ID and test extension without changing a default handler. A bundle in the system temporary directory received explicit opens but was absent from the system handler list. `f9370d0` uses a disposable directory inside the checkout cache and verifies the bundle appears in the results from `NSWorkspace`.
+- Launch Services delivered a cold document to a listener installed 100 ms late, then two more paths in order to the same window. The active app passed a disabled shortcut, a nested shortcut, native submenu keyboard selection, hiding the last window, a Launch Services reopen, and cancelling ⌘Q. The previous foreground process was restored. Earlier trials without a key window timed out. The final probe waits for the native highlighted item before Return. These observations cover the callbacks used by Finder and the Dock. Physical clicks, drag-to-Dock and visual inspection of Finder's menu remain open.
+
+### Three application development trials
+
+Sakura `021759b`, LivLiv Studio `fe8fed4` and mymd `8a6f431` used staged projects with unchanged application TSX. The four trusted adapters from the [clean local builds](#clean-local-builds) remain necessary. In a temporary copy, list their local dylib paths in [the `zig` section](CLI.md#zig-extensions) and mark Sakura's additional library as a bridge. Pass `--dependency-root ../livliv-nsh/ext/livliv-nsh-native` for Sakura. Use the settings window descriptor for mymd from the [bundle instructions](MACOS_PARITY.md#development-bundles).
+
+| Staged project | App source diagnostics before → after | Remaining full-project diagnostics in tests |
+| --- | ---: | ---: |
+| Sakura | 11 → 0 | 91 |
+| LivLiv Studio | 21 → 0 | 5 |
+| mymd | 3 → 0 | 35 |
+
+- `fc9ca00` matches upstream's dynamic node attributes for custom image views. `b9e067e` resolves declared TSX exports for editor commands. Compare `check --format json` with the original project configuration and a temporary configuration extending `./.nsh/tsconfig.json` that includes `App.tsx`, `src/**/*.ts` and `src/**/*.tsx` and excludes `**/*.test.*` and `**/tests/*`. Keep upstream tests on the original toolchain. Remaining issues include the deferred `nsh/test` driver, missing contextual types and Sakura request fixtures.
+- All three passed `build --release` and a `dev --headless --watch-editor` cycle in temporary homes. An invalid dependency edit retained generation 0 with an error overlay and repair mounted generation 1 with the overlay cleared. Sakura used a loopback gateway, mymd a temporary notebook. No app data was migrated.
+- Sakura's build now supplies SDK paths for explicit targets. Default and explicit arm64 macOS 14 ReleaseFast bridges matched (`5f226bf1193e`), passed local signature checks and the bridge suite passed 26 tests. A separate upstream `nsh check` ran out of disk space building the Cargo dependency descriptions. The full original Sakura verification loop remains unverified. The Zig packages used prebuilt native adapters.
+- With `738f661`, the ReleaseFast CLI (`0686e0d1cde6`) and host library (`99db77bc5fac`) passed strict local signature checks, had no import of the heading constant and reported `minos 14.0`. The three relocated packages passed deep signature checks and all three plists and nine Mach-O images recorded 14.0. The loopback chat, VRM and avatar probes passed. LivLiv passed 34 steps and mymd passed 29 plus 11 after restart.
+
+**Verification boundary.** Upstream-enabled CI built the runtime at `0c5e465` and passed 438 compatibility cases, 252 upstream scripts and nine galleries through both loaders. The availability fix landed during this run. At `738f661` the default build, 218/218 tests, ReleaseFast build, both loader accessibility checks, both embedding orders, signed embedded Counter, relocated interaction probe and the three app bundles passed separately. The full CI suite was not repeated at that revision.
 
 ### Active window checks
 
@@ -48,7 +83,7 @@ With runtime sources at `62580e3` and Cargo and rustc 1.100.1, each of two clean
 
 The dev builds used `-- -Cstrip=none`. Disk pressure interrupted the initial StoatMD experiments. The successful build used `--release` with `CARGO_PROFILE_RELEASE_OPT_LEVEL=s` and `CARGO_PROFILE_RELEASE_STRIP=symbols`. All four builds used private target directories and locked sources. The first StoatMD attempt triggered a Rustup auto-install of 1.85.0. That temporary installation was removed and subsequent builds pinned the existing stable toolchain.
 
-**Sakura bridge.** The unmodified native build still produced `minos 27.0.1` with `MACOSX_DEPLOYMENT_TARGET=14.0.0`. With `-Dtarget=aarch64-macos.14.0` and `--sysroot` alone it failed to find SQLite, AudioToolbox and CoreAudio. The [temporary SDK search paths](#application-and-performance-evidence) produced `877eaf76b3ec` in a clean ReleaseFast build. This remains an application build prerequisite. No application checkout was edited.
+**Sakura bridge.** The unmodified native build still produced `minos 27.0.1` with `MACOSX_DEPLOYMENT_TARGET=14.0.0`. With `-Dtarget=aarch64-macos.14.0` and `--sysroot` alone it failed to find SQLite, AudioToolbox and CoreAudio. The [temporary SDK search paths](#application-and-performance-evidence) produced `877eaf76b3ec` in a clean ReleaseFast build. This first pass used temporary changes. The [follow-up](#three-application-development-trials) verifies the committed Sakura build fix.
 
 **Relocated bundles.** The original TSX revisions below passed again with the four rebuilt adapters and the temporary Sakura bridge. All three plists and all nine Mach-O files reported 14.0. Each relocated bundle passed deep strict local signature verification. Sakura passed desktop, loopback chat, avatar and VRM probes. LivLiv passed 34 steps and StoatMD passed 29 plus 11 after restart. These app builds were checked once. The two-build hash comparison covers the framework only.
 
@@ -148,7 +183,7 @@ mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$befor
 mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
 ```
 
-**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify actual IME candidates, VoiceOver navigation, physical gestures and display presentation. The active probes use local synthetic events. Stock Sakura still needs SDK search paths for a 14.0 bridge. The current scope defers the second Mac, actual installation on macOS 14, Developer ID signing, notarization and Gatekeeper distribution. Local signature and deployment metadata checks remain in scope.
+**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify actual IME candidates, VoiceOver navigation, physical gestures and display presentation. The active probes use local synthetic events. The current scope defers the second Mac, actual installation on macOS 14, Developer ID signing, notarization and Gatekeeper distribution. Local signature and deployment metadata checks remain in scope.
 
 ## CLI phase 1 acceptance
 
