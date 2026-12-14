@@ -3017,7 +3017,14 @@ test "external TSX exports require an exact grant and stay isolated in source an
     try tmp.dir.writeFile(io, .{ .sub_path = "kit/ui/view.tsx", .data = "import '../../app/App';" });
     try testing.expectError(error.OutsideProject, opts.compile(alloc, io, entry, true, null));
     try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data = "import 'kit/title';" });
-    try testing.expectError(error.UnsupportedModule, opts.compile(alloc, io, entry, true, null));
+    var report = core.diagnostic.Report{};
+    try testing.expectError(error.UnsupportedModule, opts.build(alloc, io, entry, true, null, null, &report));
+    try testing.expect(std.mem.indexOf(u8, report.text(), "--native") == null);
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data = "import 'kit';" });
+    report = .{};
+    try testing.expectError(error.UnsupportedModule, opts.build(alloc, io, entry, true, null, null, &report));
+    try testing.expect(std.mem.indexOf(u8, report.text(), "--native") != null);
+    try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:1:9") != null);
     try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data = "import './nsh-dep:0/title';" });
     try testing.expectError(error.OutsideProject, opts.compile(alloc, io, entry, true, null));
     try tmp.dir.deleteTree(io, "kit");

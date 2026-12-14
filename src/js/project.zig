@@ -505,6 +505,12 @@ const Graph = struct {
                     if (self.modules.get(from)) |parent| {
                         if (tsx.importOffset(parent.raw, specifier)) |offset| {
                             src.report.append("Cannot resolve '{s}' from '{s}'\n", .{ specifier, from });
+                            if (err == error.UnsupportedModule and packageName(specifier).len == specifier.len) {
+                                if (self.dependencies) |deps| {
+                                    if (deps == .object and deps.object.contains(specifier))
+                                        src.report.append("Check the dependency's nsh.json exports. For a native module, load its adapter with --native <library> or the app's \"zig\" field.\n", .{});
+                                }
+                            }
                             src.report.syntax(from, parent.raw, offset, err);
                         }
                     }

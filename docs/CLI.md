@@ -104,6 +104,30 @@ The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions import
 
 `dev` watches the configured Zig sources at startup. For a project tree it records existing Zig, ZON, C, Objective-C and header files, skipping hidden folders, `node_modules` and `zig-out`. A native edit triggers an isolated build and import check. A failed check reports the error in the terminal and leaves the old app running. On success the host shuts down the engines, watchers and native contexts, then replaces its process image with the original command. This resets in-memory state. Restart `dev` manually when adding the first native extension or changing files outside the watch set.
 
+### Running LivLiv Studio with a Rust adapter
+
+LivLiv Studio at `fe8fed4` exports `livliv-nsh-native/stage` and `livliv-nsh-native/views` as TSX. Rust provides the root import `livliv-nsh-native`. The `dependencies` path lets nz find the TSX exports. nz 0.1.0 does not build Cargo dependencies automatically.
+
+With sibling checkouts, run these commands from the mini-nsh-zig root. The [adapter build](../README.md#macos-application-checks) uses the app's `camera` feature. This first check leaves the application manifest unchanged.
+
+```sh
+lib=$(mise exec -- python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native --features camera)
+nz run ../livliv-nsh --native "$lib" --headless
+```
+
+For plain `nz run` inside LivLiv Studio, copy the adapter into the project and add `"zig": ".nsh/livliv-nsh-native.dylib"` at the top level of its `nsh.json`. Keep the existing `dependencies`. Use one registration method per run. Keep this setting local because the library is ignored by Git.
+
+```sh
+mkdir -p ../livliv-nsh/.nsh
+cp "$lib" ../livliv-nsh/.nsh/livliv-nsh-native.dylib.new
+mv ../livliv-nsh/.nsh/livliv-nsh-native.dylib.new ../livliv-nsh/.nsh/livliv-nsh-native.dylib
+(cd ../livliv-nsh && nz run --headless)
+```
+
+Repeat the build and copy after Rust or feature changes, or if you clear `.nsh/`. Restart nz to load the new library.
+
+On macOS, both headless checks passed with Homebrew nz 0.1.0 and nsh-core 0.8.1 (2,393 initial items). The original manifest alone reproduced `UnsupportedModule` at `src/avatar/state.ts:15:9`. These checks cover startup only. They do not exercise camera capture or window presentation.
+
 ## Shipping the result
 
 When `build` includes native code, move the archive **and its sibling `.nsh-libs/` directory**. The archive lists BLAKE3 digests. `run` verifies all matching libraries before loading them. A digest detects an inconsistent set of files. It does not establish authorship. Low-level `--bytecode` and embedded VM loads do not opt into this mechanism. Applications using those paths must register native code explicitly. The NSHB and upstream NSHC formats are independent.
