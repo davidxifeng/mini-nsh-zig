@@ -1,15 +1,25 @@
-# Deferred compatibility work
+# 待办事项与兼容性缺口
 
-These items do not block M4.1. P1 targets macOS correctness or product workflows. P2 covers lower-frequency compatibility and other platforms. Counts refer to the pinned Native Shell checkout in the [public contract report](PUBLIC_CONTRACTS.md).
+当前优先级由[路线图](ROADMAP.md)决定。下表用于挑选具体问题。数据安全、权限、崩溃、退出卡死和意外激活窗口的回归优先处理。
 
-| Priority | Work | Next comparison |
+## P1 · macOS 正确性与应用流程
+
+| 领域 | 已有依据 | 下一步验证 |
 | --- | --- | --- |
-| P1 | M5 rich text thread isolation | Keep TextKit 1 layout stacks local to each engine call with background layout disabled. Only immutable attributed strings and value geometry may cross to AppKit. Run Main Thread Checker and TSan during concurrent measure, reload and window close. Compare CoreText line and attachment geometry before moving off TextKit. |
-| P1 | RichEditor complex structural transactions | Cross-table and isolating edits, custom schema marks, collaborative rebase, composition and history for structural commands without step maps. |
-| P1 | Native transfer and editing | Embedded HTML, WebArchive and RTF images, file promises during reload, signed sandbox and real Finder, Safari and Mail input in M5. |
-| P1 | Streams edge cases | Both branches of `tee()` and cancellation or errors during `pipeThrough()`. |
-| P2 | Web Crypto | Remaining algorithms, invalid inputs and exception names. |
-| P2 | macOS properties | [24 low-frequency prop names](PUBLIC_CONTRACTS.md#macos-application-scope) across 88 component/prop pairs, to be prioritized from real application use. |
-| P2 | Non-macOS properties | 371 platform props. Revisit with the corresponding backend. |
-| P2 | `nsh/test` | 111 test driver methods. Track independently of application runtime behavior. |
-| P2 | Remaining parity research | Other method shapes, accessibility and style variants, archive interchange and idle compaction after exceptional memory bursts. |
+| 输入与无障碍 | [双窗口样例](../tests/macos/interaction/README.md)已覆盖程序设置的组合文本和确认顺序 | 实测输入法候选窗、选词、全键盘导航、VoiceOver 焦点与朗读 |
+| 原生呈现与桌面服务 | [M5 记录](MACOS_PORTING.md#m5-initial-qualification)已有显示回调、本地事件和 Launch Services 证据 | 物理手势、显示帧时间、窗口位置恢复、Finder 和 Dock 手势、托盘、全局快捷键冲突与登录项 |
+| 富文本线程 | 独立 TextKit 1 布局栈已关闭后台布局，选定负载通过 Xcode 诊断 | 扩大并发测量、重载和关闭范围。改用 CoreText 前对比行与附件几何 |
+| RichEditor | 已覆盖基础结构编辑、写作和历史记录 | 跨表格、隔离节点、自定义标记、协作变基、组合输入和缺少步骤映射时的撤销 |
+| 原生文件传递 | 已有离屏粘贴、拖放和文件承诺用例 | HTML、WebArchive、RTF 内嵌图片，重载中的文件承诺，签名沙盒及 Finder、Safari、Mail 的真实输入 |
+| 流与音频 | 已有回环网络、取消和静音时钟测试 | `tee()` 两条分支、`pipeThrough()` 中途取消或抛错，远程音频、真实设备和长会话 |
+| 应用和性能 | [三款应用](MACOS_PARITY.md)已有本地离屏结果 | 检查完整项目的测试诊断、相同负载下的上游对比、长时间资源回收和模型特定的表情变形 |
+
+## P2 · 其他接口和后续平台
+
+- [macOS 声明](PUBLIC_CONTRACTS.md#macos-application-scope)还缺 88 个组件与属性组合，涉及 24 个名字。按真实应用的使用情况排期。其余 371 个缺失属性属于其他平台。
+- `nsh/test` 的 111 个驱动方法独立统计。当前可使用[命令行测试步骤](TESTING.md)，项目级专用测试命令尚未交付。
+- 补充 Web Crypto 算法、非法输入、异常名、其他重载形式、样式和辅助功能变体。扩展 TSX 词法绑定和控制流属性的覆盖。
+- 继续评估横向虚拟列表、跨块文本选择、数学排版、动画颜色、长文初始布局和异常内存峰值后的回收。
+- NSHB 与上游 NSHC 互换需要单独设计和验证。iOS 保留 UIKit 模拟器原型，Web 后端和 iOS 产品化均暂缓。
+
+统计范围以[公开 API 对照](PUBLIC_CONTRACTS.md)记录的参考版本为准。未覆盖的行为需要先复现，再判断是实现差异、测试限制还是应用自身问题。

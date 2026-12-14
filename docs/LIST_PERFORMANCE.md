@@ -1,49 +1,56 @@
-# List scrolling and reactive updates
+# 列表滚动与响应式更新的性能
 
-## Scope
+这里记录的是引擎工作量与耗时。实际写法见[列表指南](TSX.md)。实验测量事件处理、JS、布局和提交，挂载批次在绘制前丢弃。屏幕刷新与交互帧率需另行测量。
 
-On 2026-12-12, the same Apple M3 ran the ReleaseFast CLI at `9f40209` and `fe8a231` with Zig 0.17.1. The driver alternates process order, drops two warmups per binary and reports the median of ten per-process results. Each scroll run injects 100 vertical offsets, advancing 50 points per step. The CLI times event handling, JS, layout and submission to a discard sink. Display refresh, presentation and interactive frame rate are outside this measurement.
+<a id="prepending-and-prefetching"></a>
 
-| Workload | Previous median | Current median | Previous p95 | Current p95 |
+## 先看做了多少工作
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- zig-out/bin/nz --headless --trace --tsx tests/compat/ListPaced.tsx \
+  --next-frame --scroll-id "feed 800" --next-frame
+mise exec -- python3 scripts/tsx/lists.py
+```
+
+[分帧用例](../tests/compat/ListPaced.tsx)的视口容纳 3 行，两侧各预留 6 行。按 `trigger` 查日志，`binds` 表示这次绑定了多少行，`deferred_rows` 表示仍待填充的行数。
+
+| 时机 | 本次绑定 | 待填充 |
+| --- | ---: | ---: |
+| 初次挂载 | 3 | 6 |
+| 首次模拟显示回调 | 4 | 2 |
+| 跳到偏移 800 点 | 3 | 12 |
+| 跳转后的下一帧 | 4 | 8 |
+
+交互模式优先绑定可见行。小幅滚动还可沿前进方向预先绑定最多两行，后台填充在所有列表间共享每帧 4 行的预算。显式初始位置和锚点校正会填满缓冲区。对比基准保持立即填充，避免把跨帧调度变化混入吞吐测量。
+
+### 如何复查旧版差异
+
+将基线版本的 ReleaseFast 可执行文件另存到其他目录，作为第一个参数传给脚本。省略路径则只测当前版本。报告写入 `.cache/list-scroll.json`。时间用于比较，断言以工作量和输出为准。
+
+```sh
+mise exec -- python3 scripts/tsx/lists.py /path/to/previous/nz
+NSH_ROOT=../native-shell mise exec -- scripts/compat.sh
+```
+
+## 历史对照
+
+2026-12-12，在同一台 Apple M3 上用 Zig 0.17.1 构建 `9f40209` 和 `fe8a231`。脚本交替启动两版进程，每版去掉两次预热，对 10 次独立进程结果取中位数。每轮注入 100 次纵向滚动，每次前进 50 点。表中时间单位为微秒。
+
+| 工作负载 | 旧版中位数 | 新版中位数 | 旧版 p95 | 新版 p95 |
 | --- | ---: | ---: | ---: | ---: |
-| 100,000 static rows, 400 visible | 118 µs | 22 µs | 129.5 µs | 25.5 µs |
-| Showcase, 10,000 data rows | 60 µs | 60 µs | 90 µs | 87.5 µs |
+| 100,000 行静态数据，400 行可见 | 118 | 22 | 129.5 | 25.5 |
+| Showcase 的 10,000 行数据 | 60 | 60 | 90 | 87.5 |
 
-The static stress case deliberately uses 1 pt rows. Each scroll replaces 50 positions. Across 100 scrolls, cell layouts fell from 5,000 to 2. Both runs added four nodes when the pool first grew and emitted 5,018 mount items. In a separate 6,000 pt row case the viewport stayed within one window and emitted zero items. Showcase still required 93 cell layouts and 186 text measurements across the run. Its median was unchanged.
+- **静态压力用例**刻意把行高设为 1 点，每步更换 50 个位置。100 次滚动中，单元格布局从 5,000 次降到 2 次。两版都只在池首次扩容时新增 4 个节点，输出 5,018 个挂载项。另一个 6,000 点行高的用例始终停在同一窗口，输出为零。
+- **Showcase** 仍需要 93 次单元格布局和 186 次文字测量，中位数没有变化。静态用例的收益不能直接套到这类复杂行上。
+- **共享信号**注册 1,024 个 effect，初次执行加 20 次写入合计 21,504 次访问。跟踪记录的派发中位数从 668.5 降到 44 微秒。普通按钮通常没有那么多订阅者。
 
-The shared-signal test registers 1,024 effects on one signal and checks all 21,504 visits, including the initial run. It measures dispatch on 20 writes per process using Trace. Median dispatch fell from 668.5 µs to 44 µs. The result describes a wide dependency graph. An ordinary button with a few subscribers has much less work to remove.
+后续关闭原生跟踪，对比 `075c709` 与截至 `ed950f2` 的改动。静态池中位数和 p95 维持 22、25 微秒。Showcase 中位数从 58.5 到 58，p95 从 84 到 84.5。布局、挂载项和分配次数一致，没有足够证据说明稳态延迟发生明显变化。M4 后续结果见[共享回归日志](history/SHARED_PORTING.md#shared-gate-and-further-public-checks)。
 
-## What changed
+## 为什么能减少重复布局
 
-- [Window and height index](../src/core/list.zig) follows the pool and sparse row-delta approach in NSH's `crates/nsh-core/src/core/list.rs`. A stationary window needs no reconciliation. On movement, returning rows claim their previous slots before spare slots are assigned to new rows. Fixed rows use arithmetic. Variable rows use a sparse Fenwick tree, with logarithmic offset lookup and updates. Unknown rows contribute their estimated size.
-- [Runtime bindings](../src/js/qjs_shim.c) share one computed source and create a per-cell computed accessor on first read. A replacement source can re-read the bound items. Strict equality suppresses subsequent binding updates when the item is unchanged. [ListUpdates](../tests/compat/ListUpdates.tsx) checks three indexed reads for three rows in a 100,000-item source, one binding update after a one-row change and cleanup on disposal.
-- [Reactive edges](../src/core/reactive.zig) store reciprocal indices as in NSH's `reactive.rs`. Removing an edge by swapping the last entry into its place repairs one reverse index. Each edge now carries two 32-bit indices on each side.
-- [Position tests](../tests/compat/ListPosition.tsx) cover fixed and measured heights, index and end positioning, user scroll, resize and shrink. The upstream `core-list-position` and `core-list-initial-end` scripts add empty, short and oversized rows. The fixtures use absolute vertical offsets. Horizontal lists remain open.
-
-## Prepending and prefetching
-
-The upstream `core-list-anchor` case checks that a plain list at offset zero shows a prepend immediately. A list with top pagination keeps the previous first row in place. For a reader partway through a row, Core carries the row index and the offset inside it through measurement. Array prepends check the previous sequence, which can take linear time. Indexed sources can supply a splice tuple to avoid reading every item.
-
-Interactive Apple backends request one display callback at a time. A jump binds visible rows first. Smaller scrolls may also bind up to two rows ahead. Background filling shares a four-row budget across lists per frame, prioritizing the scroll direction. Explicit initial positions and anchor corrections settle with the full buffer. The trace field `deferred_rows` reports the remaining work. The [paced fixture](../tests/compat/ListPaced.tsx) has three visible rows and six spare rows per side. Its first commit binds three rows and defers six. Jumping to offset 800 binds three and defers twelve. The next simulated frame binds four and leaves eight.
-
-```sh
-./zig-out/bin/nz --headless --trace --tsx tests/compat/ListPaced.tsx --next-frame --scroll-id "feed 800" --next-frame
-```
-
-The paired benchmark below keeps immediate overscan for consistent workloads across revisions. It does not exercise display scheduling.
-
-## Follow-up measurements
-
-A second paired ReleaseFast run compared `075c709` with the list changes through `ed950f2` and native tracing disabled. The static pool median and p95 stayed at 22 µs and 25 µs. Showcase went from 58.5 to 58 µs median and 84 to 84.5 µs p95. Both workloads retained their layout, mount item and allocation counts. This run gives no evidence of a meaningful change in steady scroll latency. The simulated frame test above measures distribution of work across frames separately.
-
-## Reproduce
-
-Save a ReleaseFast CLI from the baseline checkout, then run these commands in the current checkout. Without the optional path the script checks the current CLI only. Assertions use work counts and observable output. Timing numbers are informational.
-
-```sh
-zig build -Doptimize=ReleaseFast
-python3 scripts/tsx/lists.py /path/to/previous/nz
-NSH_ROOT=../native-shell ./scripts/compat.sh
-```
-
-The JSON report is written to `.cache/list-scroll.json`. All benchmarks run without an AppKit window.
+1. [列表窗口与高度索引](../src/core/list.zig)在可见窗口不变时跳过协调。移动时先让保留行认领原槽位，再把空余槽位分给新行。定高行用算术定位，变高行以稀疏树状数组记录与估计高度的差值，支持对数时间的查找和更新。
+2. [运行时绑定](../src/js/qjs_shim.c)共享计算后的数据源，每个单元格第一次读取时创建自己的派生访问器。数据源替换后，严格相等的元素可以跳过后续绑定。[单行更新](../tests/compat/ListUpdates.tsx)检查 10 万项中的按需读取和单行变动。
+3. [响应式依赖](../src/core/reactive.zig)在边的两端保存反向索引。移除时用末项填空，只需修复一个反向索引。每端用两个 32 位索引换取更少的遍历。
+4. [前插锚点](../tests/compat/ListAnchor.tsx)保留行号和行内偏移。普通列表停在顶部时直接显示新行，开启顶部分页时保持原首行位置。数组识别前插可能线性扫描，索引源可报告插入范围。更多边界见[初始位置与测量](../tests/compat/ListPosition.tsx)。

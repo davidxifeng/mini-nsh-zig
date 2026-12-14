@@ -1,6 +1,10 @@
-# macOS project CLI
+# nz 命令行与项目配置
 
-### Homebrew
+`nz` 是 mini-nsh-zig 的 macOS 命令行工具，内置 TSX 编译器、运行时、项目模板、类型声明和 Zig 扩展 SDK。构建完成后可以把可执行文件带出源码目录。旧脚本中指向 `zig-out/bin/mini-nsh-zig` 的路径要改成 `zig-out/bin/nz`。项目清单、导入名、应用数据和缓存位置不变。
+
+## 安装与升级
+
+预编译版面向 Apple Silicon，最低部署目标是 macOS 14.0，已在 27.0.1 上测试，使用本机临时签名。若机器上装过 IBM Netezza，先用 `type -a nz` 检查命令名冲突。
 
 ```sh
 brew install davidxifeng/tap/nz
@@ -8,53 +12,117 @@ nz --version
 brew test davidxifeng/tap/nz
 ```
 
-Use `nz dev` in an existing app or `nz init Demo` for a new project. Keep `nsh.json` and imports from `nsh`. The CLI name changed from `mini-nsh-zig` to `nz`. Application data and compiler caches retain their original locations. New source builds install `zig-out/bin/nz`. Update scripts pointing to an older executable.
+升级时先运行 `brew update`，再运行 `brew upgrade davidxifeng/tap/nz`。卸载用 `brew uninstall nz`。也可以按[源码构建说明](../README.md)生成本地版本。
 
-The first prebuilt release targets Apple Silicon and macOS 14.0 or later. It was tested on macOS 27.0.1. The archive contains a locally signed executable and dependency notices. Developer ID signing and notarization are outside this release. Use `brew update` and `brew upgrade davidxifeng/tap/nz` for new versions. Use `brew uninstall nz` to remove the command. Leave the tap installed if you use its other packages.
+**只运行可信项目和兼容的字节码。** 项目命令可能执行 Zig 构建脚本和加载动态库，即使只是生成类型。`capabilities` 约束 JS 应用对宿主服务的调用，原生代码拥有宿主进程的权限。
 
-### Source build
+## 从创建项目到打包
 
-Build once from the repository root with Zig 0.17.1. The executable contains the TSX compiler, runtime, templates, editor declarations and Zig extension SDK. It can run outside the checkout. Use a fresh folder for the example.
+选择一个新的工作目录。下列命令不显示窗口。需要交互开发时，在项目里运行 `nz dev`。
+
+```sh
+nz init Counter --name Counter --id com.example.counter
+cd Counter
+nz check
+nz run --headless --press Tap --expect-text 1
+nz build --release
+nz run .nsh/out/App.nshbc --headless --expect-text 0
+nz package --target macos -o ../Counter.app
+../Counter.app/Contents/MacOS/mini-nsh-app --headless --expect-text 0
+```
+
+最后两次启动分别从字节码和应用包读取程序。计数只存在组件内存里，因此新进程会从 0 开始。
+
+| 命令 | 用途 | 常用选择 |
+| --- | --- | --- |
+| `init [目录]` | 创建 `App.tsx`、`nsh.json`、忽略规则和编辑器配置 | 默认模板 `ts` 保留已有用户文件。`--template zig` 还会创建 `native.zig`，任一源文件或清单冲突就停止 |
+| `dev [入口]` | 刷新类型并监听依赖变化 | `--headless` 只执行一轮，离屏重载用 `--watch-editor` |
+| `run [入口]` | 运行目录、源文件或 `.nshbc` | `--name`、`--window-size 960x640`、`--fps`、`--trace`、`--headless` |
+| `types [入口]` | 仅刷新声明和编辑器文件 | 不调用 tsc |
+| `check [入口]` | 刷新声明后执行 TypeScript 检查 | `--format json`、`--tsc PATH`，`--` 后的选项转交 tsc |
+| `build [入口]` | 检查静态导入并写入 `.nsh/out/App.nshbc` | `-o DIR` 或 `-o FILE.nshbc`，只验导入用 `--check-imports` |
+| `package [入口]` | 生成并签名 `.nsh/out/<name>.app` | `-o DIR` 或 `-o PATH.app`，目标应用必须尚不存在 |
+
+`run`、`dev`、`build` 和 `package` 支持 `--target macos`。`check` 独立执行，启动、重载、构建和打包都不会自动跑 tsc。要让类型错误阻止出包，使用 `nz check && nz package`。
+
+### 从源码验证 Zig 模板
+
+若已按[构建指南](TESTING.md)准备好本地工具链，可在本仓库根目录创建一个临时项目。下例始终使用这次构建的 CLI，避免误用 PATH 中的另一个版本。
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
 app="$PWD/zig-out/bin/nz"
 work=$(mktemp -d)
-mise exec -- "$app" init "$work/Counter" --name Counter --template zig
+mise exec -- "$app" init "$work/Counter" --template zig
 mise exec -- "$app" check "$work/Counter"
 mise exec -- "$app" run "$work/Counter" --headless --press Tap --expect-text 1
 mise exec -- "$app" build "$work/Counter" --release
 mise exec -- "$app" run "$work/Counter/.nsh/out/App.nshbc" --headless --expect-text 0
-mise exec -- "$app" package "$work/Counter" --target macos -o "$work/Counter.app"
-"$work/Counter.app/Contents/MacOS/mini-nsh-app" --headless --expect-text 0
+mise exec -- "$app" package "$work/Counter" -o "$work/Counter.app"
+mise exec -- "$work/Counter.app/Contents/MacOS/mini-nsh-app" --headless --expect-text 0
 ```
 
-To edit interactively, run `mise exec -- "$app" dev "$work/Counter"`. This opens a normal window. The automated examples use `--headless`. For a TSX-only project omit `--template zig`.
+## 入口、依赖与资源
 
-## Project inputs
+默认使用当前目录下的 `App.tsx`。也可以在 `nsh.json` 里指定相对于项目根目录的入口。以下示例需要把入口放到 `src/Main.tsx`。
 
-`run`, `dev`, `check`, `build` and `package` accept a project directory or entry file. The default directory is the current one. Set `"entry": "src/Main.tsx"` in `nsh.json` for a nested entry. The default is `App.tsx`. Relative paths in the manifest, project permissions, `locales/` and `.nsh/` belong to the project root. A nested file passed directly can inherit an ancestor manifest when that manifest names the file as its entry. Absolute and parent-traversing manifest entries are rejected. External local packages require explicit `--dependency-root DIR` grants.
+```json
+{
+  "name": "Notes",
+  "id": "com.example.notes",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "src/Main.tsx"
+}
+```
 
-Use only trusted projects, native code and compatible bytecode. Project commands can execute Zig build scripts and load dynamic libraries with the privileges of the CLI, including when preparing type declarations. Application capability flags govern calls made by the JS application. They do not sandbox native code.
+- 清单入口必须是相对路径，且不能包含 `..` 路径段。直接传入嵌套入口时，若向上找到的第一份清单明确指定了这个文件，就以清单所在目录为项目根，解析权限、`locales/` 和 `.nsh/`。
+- `appInfo()` 读取 `id`、`name`、`version` 和 `build`，缺失字段为 `null`。源码运行和普通构建默认 `development: true`，`--release` 设为 `false`。字节码保留构建时的值。
+- 静态相对导入和再导出依次尝试 `.tsx`、`.ts`、`.js` 及相应目录的 `index` 文件。可显式写扩展名。编译器支持本地包，尚未实现通用 npm 解析或动态分包。
+- 本地依赖在主清单的 `dependencies` 中声明 `path`，包自己的 `nsh.json` 用 `"exports": {"kit/views": "tsx/views.tsx"}` 指定入口。只打包实际引用的导出。相对导入同一文件会共享模块状态。
+- 引用项目以外的包时，为每个包传一次 `--dependency-root DIR`，`types`、`check`、`dev` 和构建命令应保持一致。相对路径和符号链接受授权目录约束。这里的授权只用于构建期读源码。
+- JSON 用默认导入。图片导入含 `url`、以点为单位的 `size` 和可选的 `scales`。音视频和显式 `?url` 返回 `asset:/` URL。归档按 URL 保存一份资源，可用 `fetch` 发起 GET 或 HEAD，读取切片只复制请求的字节。
 
-| Command | Behavior |
+<a id="project-types"></a>
+
+## 类型检查与编辑器
+
+`nz init`、`nz types`、`nz dev` 和 `nz check` 都会准备 `.nsh/`，建议将它加入 `.gitignore`。`.nsh/types/nsh/` 包含公开模块、JSX、全局声明和扩展生成的 `native.d.ts`。`.nsh/tsconfig.json` 配置严格 JSX 推断和模块映射，默认不引入 DOM 和 Node 全局类型。
+
+已有 `tsconfig.json` 会保留。需要接入默认配置时，合并下面的 `extends`，检查已有的 `paths`、`files` 和 `include` 是否覆盖生成配置。缺少入口的纯 TypeScript 目录也能执行 `check`。
+
+```json
+{
+  "extends": "./.nsh/tsconfig.json",
+  "include": ["**/*.ts", "**/*.tsx"]
+}
+```
+
+首次检查会按架构下载 TypeScript 7.0.2，通过 SHA-512 校验后放入 `~/Library/Caches/mini-nsh-zig`。指定 `MINI_NSH_CACHE` 时使用该目录下的 `.mini-nsh-zig`。离线环境可设 `NSH_TSC` 或传 `--tsc /path/to/tsc`。增量信息默认写入 `.nsh/tsc.tsbuildinfo`，显式设置优先。
+
+```sh
+nz check --format json -- --skipLibCheck false
+```
+
+标准输出为版本 1 的 JSON，含 `ok`、项目根目录、错误和警告计数及诊断。文件路径相对于项目根，行列从 1 开始。检查失败时退出码非零。上游 `nsh/test` 驱动仍有[缺口](BACKLOG.md)，迁移时分别检查应用源码和完整测试项目。
+
+## 编辑和排错
+
+`nz dev` 使用本机文件监听器，监视入口、传递依赖和资源。替换的虚拟机完成链接、求值并准备好首个非空挂载批次后才接管界面。重载成功会重置组件状态。编译或挂载失败时旧界面仍在，修复后保存即可重试。已发生的存储写入和外部副作用无法回滚。
+
+| 现象 | 优先检查 |
 | --- | --- |
-| `init [dir]` | Create a TSX counter, `nsh.json`, `.gitignore`, editor files and a missing `tsconfig.json`. Set `--name` and `--id` to override defaults. The default TS template preserves existing user files and native declarations without running a native build. The native template refuses conflicts with its three source and manifest files. |
-| `dev [entry]` | Refresh declarations, start the app and watch source dependencies. A failed TSX edit keeps the previous tree and shows the error overlay. A successful edit replaces the tree and resets component state. Native edits have a separate restart path described below. |
-| `run [entry]` | Launch a source project or trusted `.nshbc`. Supports `--trace`, `--fps`, `--name`, `--window-size 960x640`, `--headless` and the existing UI steps. `--release` sets source `appInfo().development` to false. Archives retain their build settings. |
-| `check [entry]` | Refresh the SDK and extension declarations, then run TypeScript 7 with `--noEmit`. Supports `--format json`, `--tsc PATH` and extra compiler arguments after `--`. A directory without an entry can still be checked as a TS project. |
-| `build [entry]` | Validate named imports and serialize QuickJS bytecode in one module traversal. Defaults to `.nsh/out/App.nshbc`. Use `-o DIR` or `-o FILE.nshbc`, `--release`, `--trace` or `--check-imports` for validation alone. Publish the archive atomically. |
-| `package [entry]` | Create a signed macOS bundle at `.nsh/out/<name>.app` or `-o DIR` / `-o PATH.app`. Defaults to release app metadata and ad hoc signing. Use a new destination. |
+| `UnsupportedModule` | 核对包的 `exports` 和 `--dependency-root`。只有 TSX 子路径能导入时，检查根模块是否由原生库提供 |
+| 找不到或重复导出 | `nz build --check-imports` 检查具名导入、再导出、歧义和循环。模块解析失败会阻断后续检查 |
+| 类型检查通过但启动报错 | `nz --tsx App.tsx --dump-js` 查看入口降级结果。动态属性和回调仍需[运行测试](TESTING.md) |
+| 报错位置在生成代码里 | 源码模式会把 QuickJS 栈映射回 TSX。生成包装代码的位置可能是近似值，发布归档只保留 QuickJS 位置 |
+| 修改原生依赖后界面没变化 | 查看终端中的构建错误。首次添加扩展或修改监听集以外的文件时重启 `dev` |
 
-The project CLI accepts `--target macos` for run, development, build and packaging. `dev --headless` runs a single test pass. The `--watch-editor` test driver exercises reload inside the nonactivating AppKit host. Interactive development uses a local watcher, with no HTTP or LAN dev server. Native window tests, screenshots and the lower-level loader flags are described in the [README](../README.md).
+<a id="zig-extensions"></a>
 
-Type checking stays outside startup and hot reload. The checker defaults to `.nsh/tsc.tsbuildinfo` and respects an explicit incremental setting or build-info path. `types [entry]` regenerates editor files without invoking tsc. See [project types](../README.md#project-types) for compiler installation and custom configurations. For TSX dependencies, `check`, `types` and `dev` map explicit `.ts` and `.tsx` entries from the package’s `nsh.json` exports to their source files. Pass the same `--dependency-root DIR` to each command when the package is outside the project. This only updates the generated `.nsh/tsconfig.json`.
+## Zig 扩展
 
-For a release gate, run `check` first and continue only on success. `build` and `package` validate the runtime's named imports without invoking or downloading tsc. Upstream `nsh` additionally runs an advisory type check on configured projects. The `nsh/test` driver remains [deferred](BACKLOG.md), so upstream projects importing that driver may report type diagnostics.
-
-## Zig extensions
-
-`init --template zig` creates a mixed TSX/Zig project. `--template mixed` selects the same template. The manifest field is `"zig": "native.zig"`. Its [Zig entry](../src/cli/native.zig) exports functions directly through the existing [native ABI](../src/js/native.h).
+安装 Zig 0.17.1 和 macOS SDK 后，执行 `nz init NativeCounter --template zig`。`mixed` 是同一模板的别名。清单会包含 `"zig": "native.zig"`。打开[生成的 Zig 入口](../src/cli/native.zig)可以看到下面的注册代码。
 
 ```zig
 const nsh = @import("nsh");
@@ -68,6 +136,8 @@ comptime {
 }
 ```
 
+[SDK](../src/cli/sdk.zig) 从公开函数生成模块和 TypeScript 声明。TSX 可以直接导入函数，例如将默认模板里的 `count.update(c => c + 1)` 改成 `count.update(increment)`。
+
 ```tsx
 import { increment } from "app/native";
 import { mount, Text } from "nsh";
@@ -75,19 +145,19 @@ import { mount, Text } from "nsh";
 mount(() => <Text>{increment(41)}</Text>);
 ```
 
-The [SDK](../src/cli/sdk.zig) derives a flat module and TypeScript signatures from public functions. It supports `f64`, `bool`, `[]const u8` and `void` returns. Inputs use the first three types. Calls are synchronous on the engine thread. Strings are borrowed for the duration of the call. Keep expensive work off this path. Native classes, async operations and GPU providers can still use the full ABI and `--native LIB`. `init --template zig`, `dev`, `types` and `check` write the registered module declarations to `.nsh/types/nsh/native.d.ts`.
+参数支持 `f64`、`bool`、`[]const u8`，返回值还支持 `void`。调用在引擎线程同步执行，传入的字符串仅在调用期间有效。耗时操作、原生类和 GPU 提供方可接入[完整 ABI](NATIVE.md)。
 
-The `zig` field accepts one path, an object, or an array. Use paths relative to the project inside its root.
+`zig` 字段接受一个值或数组，所有路径都要位于项目内。
 
-| Value | How it is resolved |
+| 配置值 | 处理方式 |
 | --- | --- |
-| `"ext/native.zig"` | Build a dynamic library and supply `@import("nsh")`. Development uses ReleaseSafe, release uses ReleaseFast. |
-| `"ext/mylib"` or `"."` | Run `zig build` in the directory with `-Dtarget`, `-Doptimize` and an isolated install prefix under the app's `.nsh/zig/`. Install one dylib in `lib/`. See the [project build fixture](../tests/native/zig/build.zig) for importing the generated SDK from a root project. |
-| `{"path":"ext/mylib","library":"libsample.dylib"}` | Select a specific file relative to the project's installed `lib/` directory. |
-| `"ext/module.dylib"` | Load a prebuilt local module. |
-| `{"path":"native-zig","kind":"bridge","library":"libsakura_native.dylib"}` | Supply a single C-ABI bridge through `NSH_ZIG_LIB` for a separate adapter such as Sakura's `nsh-zig`. The adapter still needs to be loaded. |
+| `"ext/native.zig"` | 自动提供 `@import("nsh")`。开发使用 ReleaseSafe，发布使用 ReleaseFast |
+| `"ext/mylib"` 或 `"."` | 在该目录运行 Zig 项目构建，传入目标、优化模式和独立安装前缀。在 `lib/` 安装一份动态库，见[示例](../tests/native/zig/build.zig) |
+| `{"path":"ext/mylib","library":"libsample.dylib"}` | 从安装目录的 `lib/` 中选定具体文件 |
+| `"ext/module.dylib"` | 加载预编译模块 |
+| `{"path":"native-zig","kind":"bridge","library":"libsakura_native.dylib"}` | 通过 `NSH_ZIG_LIB` 向单独的适配器提供一份 C ABI 桥接库，仍需注册适配器 |
 
-To include a prebuilt adapter and its companion bridge in the same project, put both libraries inside the project and list the adapter as a module. The CLI takes TypeScript exports from the adapter descriptor, wraps them with its module name and supplies the bridge path at runtime.
+例如，预编译适配器提供模块描述和类型，桥接库提供它调用的本地实现。两者都放在项目内部。
 
 ```json
 {
@@ -100,53 +170,49 @@ To include a prebuilt adapter and its companion bridge in the same project, put 
 }
 ```
 
-The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions importing only `nsh`, `std` and `builtin` use a content key including the SDK, target architecture and deployment version, compiler version used to build the CLI, configured Zig command, mode, path and source. A cache hit skips the compiler process. For other imports, embedded files and directory projects, Zig checks the dependency graph. `--trace` shows single-file build and cache hits. The app owns `.nsh/`. It can be regenerated after changing toolchains.
+编译器由 `NSH_ZIG` 或 PATH 上的 `zig` 提供。只导入 `nsh`、`std`、`builtin` 的独立单文件可按内容复用编译结果。其他导入、嵌入文件和目录项目交给 Zig 检查依赖图。`--trace` 会显示单文件的构建和缓存命中情况。
 
-`dev` watches the configured Zig sources at startup. For a project tree it records existing Zig, ZON, C, Objective-C and header files, skipping hidden folders, `node_modules` and `zig-out`. A native edit triggers an isolated build and import check. A failed check reports the error in the terminal and leaves the old app running. On success the host shuts down the engines, watchers and native contexts, then replaces its process image with the original command. This resets in-memory state. Restart `dev` manually when adding the first native extension or changing files outside the watch set.
+`dev` 启动时记录已有的 Zig、ZON、C、Objective-C 和头文件，跳过隐藏目录、`node_modules` 和 `zig-out`。原生修改先在隔离目录构建并检查导入。失败时旧应用继续运行，成功后关闭引擎和原生上下文，以原命令替换进程，内存状态重置。
 
-### Running LivLiv Studio with a Rust adapter
+<a id="livliv"></a>
 
-LivLiv Studio at `fe8fed4` exports `livliv-nsh-native/stage` and `livliv-nsh-native/views` as TSX. Rust provides the root import `livliv-nsh-native`. The `dependencies` path lets nz find the TSX exports. nz 0.1.0 does not build Cargo dependencies automatically.
+## 在 LivLiv Studio 加载 Rust 适配器
 
-With sibling checkouts, run these commands from the mini-nsh-zig root. The [adapter build](../README.md#macos-application-checks) uses the app's `camera` feature. This first check leaves the application manifest unchanged.
+在 LivLiv Studio `fe8fed4`，`livliv-nsh-native/stage` 和 `livliv-nsh-native/views` 来自 TSX，根导入 `livliv-nsh-native` 由 Rust 提供。`nz 0.1.0` 不会自动构建 Cargo 依赖。只用原清单会在 `src/avatar/state.ts:15:9` 遇到 `UnsupportedModule`。
+
+假设仓库并排放置，从 mini-nsh-zig 根目录运行。下例使用应用需要的 `camera` 特性，保留原清单。
 
 ```sh
 lib=$(mise exec -- python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native --features camera)
-nz run ../livliv-nsh --native "$lib" --headless
+mise exec -- nz run ../livliv-nsh --native "$lib" --headless
 ```
 
-For plain `nz run` inside LivLiv Studio, copy the adapter into the project and add `"zig": ".nsh/livliv-nsh-native.dylib"` at the top level of its `nsh.json`. Keep the existing `dependencies`. Use one registration method per run. Keep this setting local because the library is ignored by Git.
+若希望在应用目录直接运行 `nz run`，可以在本地副本把库复制到 `.nsh/livliv-nsh-native.dylib`，再在清单顶层加入 `"zig": ".nsh/livliv-nsh-native.dylib"`。保留 `dependencies`，本次运行省去 `--native`。该文件通常被 Git 忽略，换机器、清理缓存或修改 Rust 源码和特性后要重新生成、复制并重启。
 
-```sh
-mkdir -p ../livliv-nsh/.nsh
-cp "$lib" ../livliv-nsh/.nsh/livliv-nsh-native.dylib.new
-mv ../livliv-nsh/.nsh/livliv-nsh-native.dylib.new ../livliv-nsh/.nsh/livliv-nsh-native.dylib
-(cd ../livliv-nsh && nz run --headless)
-```
+Homebrew `nz 0.1.0` 与 nsh-core 0.8.1 的两种启动检查均通过，初始挂载 2,393 项。摄像头采集和屏幕呈现另测。三款应用的其他依赖见[应用验证](MACOS_PARITY.md)。
 
-Repeat the build and copy after Rust or feature changes, or if you clear `.nsh/`. Restart nz to load the new library.
+<a id="shipping-the-result"></a>
 
-On macOS, both headless checks passed with Homebrew nz 0.1.0 and nsh-core 0.8.1 (2,393 initial items). The original manifest alone reproduced `UnsupportedModule` at `src/avatar/state.ts:15:9`. These checks cover startup only. They do not exercise camera capture or window presentation.
+## 字节码与 macOS 应用包
 
-## Shipping the result
+[归档实现](../src/js/project.zig)限制代码总量为 16 MiB，包含资源的完整归档最多 512 MiB。底层命令 `nz --compile App.tsx -o App.nshbc` 只打包入口可达的静态模块与资源。
 
-When `build` includes native code, move the archive **and its sibling `.nsh-libs/` directory**. The archive lists BLAKE3 digests. `run` verifies all matching libraries before loading them. A digest detects an inconsistent set of files. It does not establish authorship. Low-level `--bytecode` and embedded VM loads do not opt into this mechanism. Applications using those paths must register native code explicitly. The NSHB and upstream NSHC formats are independent.
+**移动字节码时**，将 `App.nshbc` 与同级 `.nsh-libs/` 一起复制。`nz run` 会先核对归档记录的 BLAKE3 摘要再加载配套的库。摘要只能检测文件是否配套，无法证明来源。底层 `--bytecode` 和嵌入式 VM 需要自行注册原生代码。Zig 的 NSHB 和上游 NSHC 格式独立。
 
-`package` copies the current executable, bytecode, URL schemes, locales, bundled notification sounds and required native libraries into a staging directory. It signs the library copies and app, verifies the result with `codesign --verify --deep --strict` and publishes it without replacing an existing bundle. No Python or source checkout is needed to package a project with the installed CLI. Use a ReleaseFast CLI for distribution measurements. `--release` controls project metadata and native compilation, and cannot change how the CLI itself was compiled.
+**生成应用包时**，`package` 暂存当前可执行文件、字节码、URL 方案、文档类型、语言资源、通知声音和必要的动态库，先签库再签应用，执行 `codesign --verify --deep --strict` 后发布到新路径。已安装的 CLI 可独立打包，无需 Python 和框架源码。测发布性能请用 ReleaseFast 构建的 CLI，`--release` 只影响应用元数据和原生扩展编译。
 
-The default macOS build targets the host architecture with a baseline CPU and a macOS 14.0 deployment target, matching Native Shell's display link requirement. Raise it with `{"macos":{"infoPlist":{"LSMinimumSystemVersion":"15.1"}}}` in `nsh.json`. The CLI passes the target to Zig source and directory builds. Directory projects should use `b.standardTargetOptions(.{})` and supply SDK search paths for C or Apple frameworks with explicit targets, as in [build.zig](../build.zig).
+- 用 `--name`、`--id`、`--app-version`、`--build` 覆盖元数据。测试包建议用独立 ID。`--development` 保留开发标志，`--sign` 选择本地签名身份，`--microphone` 提供麦克风用途说明，`--app-window` 配置[独立子引擎](MACOS.md#host-messages)。
+- 默认按主机架构和基线 CPU 构建，目标 macOS 14.0。可在清单设置 `{"macos":{"infoPlist":{"LSMinimumSystemVersion":"15.1"}}}`。目录型 Zig 项目需接收标准目标选项，并为显式目标提供 SDK 搜索路径，见 [build.zig](../build.zig)。
+- 打包器核对启动器和动态库的 Mach-O 架构切片，以最高系统要求写入 `Info.plist` 并提示版本变化。显式最低版本低于 14.0 或低于任一二进制要求时构建失败。要兼容更早的系统，需要重新编译要求过高的库并在目标系统实测。
+- 旧的 [Python 打包脚本](../scripts/package_macos.py)用于[开发包回归](MACOS_PARITY.md#development-bundles)，默认给标识符追加 `.mini-nsh-dev`。`nz package` 默认使用清单原 ID。
 
-Before signing, `package` checks the launcher and embedded dylibs for a matching macOS Mach-O slice. It records the highest required version in `Info.plist` and reports any increase. An explicit minimum below 14.0 or below a packaged binary's requirement fails the build. Rebuild a high-target prebuilt library to support older systems. This check does not exercise weak-linked APIs or certify a release on an older Mac.
+## 维护 Homebrew 发布包
 
-Use `--name`, `--id`, `--app-version` and `--build` to override manifest metadata, `--sign` for a local signing identity, `--microphone` for a usage description and `--app-window` for [a paired engine](../README.md#macos-host-messages). `--development` preserves development app metadata. Packaging uses the specified bundle identifier. Choose a distinct ID for a test install. Notarization, provisioning, store submission, a remote development server and non-macOS targets are outside this phase.
-
-## Preparing a Homebrew release
-
-From the repository root, populate Cargo's cache as described in the [build prerequisites](../README.md#run-on-macos). On an Apple Silicon Mac with Zig 0.17.1, Python 3.11+, Rust and the macOS SDK, run the following commands.
+先按[源码构建说明](../README.md)准备 Cargo 缓存。在 Apple Silicon Mac 上还需 Python 3.11+，部分依赖声明会从固定的上游地址下载并核对 SHA-256。
 
 ```sh
 mise exec -- python3 scripts/homebrew.py
 (cd dist && shasum -a 256 -c nz-*.tar.gz.sha256)
 ```
 
-The script rebuilds the CLI in a fresh workspace, checks deployment metadata and local signatures, runs a nonactivating Counter test and collects dependency notices. Several notices come from pinned upstream URLs with SHA-256 validation. The script only writes local output. Use the version in `build.zig.zon` for the GitHub release tag prefixed with `v`. Attach the tarball and checksum to that release. Copy the generated `dist/nz.rb` into `Formula/nz.rb` of [davidxifeng/homebrew-tap](https://github.com/davidxifeng/homebrew-tap) after verifying the published asset. Test the installed command with `brew test davidxifeng/tap/nz`.
+脚本在干净目录重建、核对部署信息和本地签名、执行无窗口 Counter 测试并收集依赖声明。它只写本地产物。发布时取 [build.zig.zon](../build.zig.zon) 的版本加 `v` 前缀创建标签，附上压缩包和校验文件。核实发布文件后，把 `dist/nz.rb` 放到 [Homebrew tap](https://github.com/davidxifeng/homebrew-tap) 的 `Formula/nz.rb` 并运行 `brew test davidxifeng/tap/nz`。
