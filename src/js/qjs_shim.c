@@ -3351,6 +3351,12 @@ typedef struct {
 void qjs_binding_run(void* ptr) {
     Binding* b = ptr;
     JSValue result = b->call(b->ctx, JS_UNDEFINED, 0, NULL, b->magic, b->data);
+    // The first run inherits the active scope without allocating call_scoped.
+    // Deliver failures to the same boundary as subsequent invocations.
+    if (JS_IsException(result)) {
+        JSValue scope = get_rt(b->ctx)->scope;
+        if (!JS_IsNull(scope)) result = catch_boundary(b->ctx, scope);
+    }
     if (JS_IsException(result)) report_callback_error(b->ctx, "effect");
     else JS_FreeValue(b->ctx, result);
 }

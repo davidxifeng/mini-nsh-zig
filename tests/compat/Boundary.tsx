@@ -28,6 +28,9 @@ function fallback(error: unknown, reset: () => void) {
 function Broken(): never { throw null; }
 mount(() => <View>
   <ErrorBoundary fallback={<Text>initial fallback</Text>}><Broken/></ErrorBoundary>
+  <ErrorBoundary fallback={(e) => <Text>first binding {String(e)}</Text>}>
+    <Text>{() => { throw "failed"; }}</Text>
+  </ErrorBoundary>
   <Text>cleaned {disposed()}</Text>
   <Text testID="binding" onPress={() => fail.set("binding")}>Fail binding</Text>
   <Text testID="effect" onPress={() => fail.set("effect")}>Fail effect</Text>

@@ -1636,7 +1636,7 @@ run_case tests/compat/Animated.tsx \
   --advance-ms 150 --press-id read --expect-text "10.00/0.00" --expect-text "done true"
 run_case tests/compat/Easing.tsx --expect-text "Easing passed"
 run_case tests/compat/Boundary.tsx \
-  --expect-text "initial fallback" --expect-text "inner attempt 1" --press-id binding --expect-text "outer caught Error: binding" \
+  --expect-text "first binding failed" --expect-text "initial fallback" --expect-text "inner attempt 1" --press-id binding --expect-text "outer caught Error: binding" \
   --expect-absent "inner attempt 1" --expect-text "cleaned 1" --press-id retry --expect-text "inner attempt 2" \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
