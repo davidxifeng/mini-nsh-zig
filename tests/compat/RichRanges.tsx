@@ -1,5 +1,5 @@
 import {mount,Text,View,signal} from "nsh";
-import {createRichEditor,history,undo,redo,insertText,setTextSelection,deleteRange,
+import {createRichEditor,history,undo,redo,insertText,insertContent,command,setTextSelection,deleteRange,
   type RichNodeJSON,type RichTransactionJSON,RichEditor,type RichEditorRef} from "nsh/base";
 
 const p=(text:string):RichNodeJSON=>({type:"paragraph",content:[{type:"text",text}]});
@@ -11,12 +11,12 @@ function shape(n:RichNodeJSON):string {
 }
 function check(ok:boolean,label:string) { if (!ok) throw Error(label); }
 function edit(content:RichNodeJSON[]) {return createRichEditor({content,plugins:[history({})]});}
-function range(doc:RichNodeJSON[],a:number,b:number,text:string,after:RichNodeJSON[],pos:number) {
+function range(doc:RichNodeJSON[],a:number,b:number,text:string,after:RichNodeJSON[],pos:number,blocks=false) {
   const e=edit(doc), old=shape(e.getJSON()), target=shape({type:"doc",content:after});
   e.run(setTextSelection(a,b));
   const tr:RichTransactionJSON[]=[];
   e.dispatchTransaction=t=>{tr.push(t);};
-  const cmd=insertText(text);
+  const cmd=blocks ? insertContent(text) : insertText(text);
   check(e.can(cmd) && !tr.length && e.run(cmd) && shape(e.getJSON())===old,"preview");
   check(tr.length===1 && tr[0].steps.length===1,"one step");
   e.dispatchTransaction=null;
@@ -45,6 +45,26 @@ range([quote(p("abc"),p("def"))],2,7,"",[quote(p("def"))],2);
 range([list("abc","def")],3,13,"",[{type:"paragraph"}],1);
 range([list("abc","def","ghi")],3,10,"",[list("def","ghi")],3);
 range([p("abc"),quote(p("def"),p("xyz"))],1,12,"",[quote(p("xyz"))],2);
+// Text commands keep literal UTF-16 units. A paste or insertContent fits
+// paragraphs instead, with two positions between the resulting textblocks.
+range([p("abc")],2,3,"x\ny",[p("ax\nyc")],5);
+range([p("abc")],2,3,"a\r\nb",[p("aa\r\nbc")],6);
+range(fromQuote,10,3,"x\ny",[quote(p("ax\nyf"))],6);
+range(toQuote,2,9,"x\ny",[p("ax\nyf")],5);
+range([list("abc","def","ghi")],4,12,"x\ny",[list("ax\nyf","ghi")],7);
+range(fromQuote,3,10,"x\ny",[quote(p("ax"),p("yf"))],7,true);
+range(toQuote,2,9,"x\ny",[p("ax"),p("yf")],6,true);
+range([quote(p("abc")),quote(p("def"))],3,10,"x\ny",[quote(p("ax"),p("yef"))],7,true);
+range([p("abc"),list("def","ghi")],2,10,"x\ny",[p("ax"),p("yf"),list("ghi")],6,true);
+range([p("abc")],2,3,"x\n\nz",[p("ax"),{type:"paragraph"},p("zc")],8,true);
+const multi=edit(fromQuote);
+multi.run(setTextSelection(3,10));
+check(multi.pasteText("x\ny") && shape(multi.doc)==="doc(blockquote(paragraph(ax),paragraph(yf)))" &&
+  multi.selection.head===7 && multi.run(undo()) && shape(multi.doc)===shape({type:"doc",content:fromQuote}),"paste");
+const split=edit([p("abc")]);
+split.run(setTextSelection(2,3));
+check(split.run(command("splitBlock")) && shape(split.doc)==="doc(paragraph(a),paragraph(c))" &&
+  split.selection.head===4,"split");
 const del=edit(fromQuote);
 check(del.run(deleteRange({from:3,to:10})) && del.getText()==="af" && del.selection.head===2,"delete command");
 del.dispose();

@@ -168,16 +168,17 @@ function richMapSelection(selection,index,map,deleted) {
   return richSelection(next ? next.from : near.to);
 }
 
-// Fit a single inline edit across ordinary textblocks. As in NSH's
+// Fit inline text or a plain-text paste across ordinary textblocks. As in NSH's
 // must_move_inline, keep the unselected last run as the gap. The common
 // same-block typing path does not build paths, slices or JSON steps.
-function richFitRange(session,a,b,from,to,text) {
+function richFitRange(session,a,b,from,to,text,multiline=false) {
   const first = [], last = [];
   const start = session.position(from,first), end = session.position(to,last);
   const usable = path => path.every(({parent}) =>
     !["table","tableRow","tableCell","tableHeader","details","detailsContent","detailsSummary"].includes(parent.type) &&
     !session.schema?.spec.nodes[parent.type]?.isolating);
-  if (!usable(first) || !usable(last) || text?.includes("\n")) return null;
+  if (a.parent!==b.parent && (!usable(first) || !usable(last))) return null;
+  let inserted = text?.length ?? 0;
   const slice = {content:[]};
   const step = {stepType:"replace",from,to};
   function wrap(path,d,base,content) {
@@ -224,15 +225,24 @@ function richFitRange(session,a,b,from,to,text) {
   } else {
     if (text) {
       const marks = session.storedMarks ?? richMarksAt(a,from,session,b,to);
-      slice.content.push(richTextNode(text,marks));
+      if (multiline) {
+        const lines = text.split("\n");
+        // A block boundary consumes two positions in the document.
+        inserted += lines.length-1;
+        slice.content = lines.map((line,i)=>richContainer(a.node.type,
+          line ? [richTextNode(line,marks)] : [],i ? undefined : a.node.attrs));
+        slice.openStart = slice.openEnd = 1;
+      } else slice.content.push(richTextNode(text,marks));
       step.slice = slice;
     }
     let depth = 0;
     while (depth+1 < start.depth && depth+1 < end.depth &&
            first[depth+1].parent.type === last[depth+1].parent.type) ++depth;
     if (start.depth !== depth+1 || end.depth !== depth+1) {
-      slice.content = wrap(first,start.depth,depth,slice.content);
+      // A multiline slice already contains the first textblock.
+      slice.content = wrap(first,start.depth-Number(multiline),depth,slice.content);
       slice.openStart = start.depth-depth;
+      delete slice.openEnd;
       // Close exhausted containers. Reopen only the ancestors that still
       // own following siblings (e.g. the rest of a list).
       let d = end.depth-1, until = b.to+1;
@@ -241,7 +251,7 @@ function richFitRange(session,a,b,from,to,text) {
         slice.content.push(...wrap(last,d,depth,[]));
         slice.openEnd = d-depth;
       }
-      Object.assign(step,{stepType:"replaceAround",gapFrom:to,gapTo:b.to,insert:text?.length ?? 0,to:until,slice});
+      Object.assign(step,{stepType:"replaceAround",gapFrom:to,gapTo:b.to,insert:inserted,to:until,slice});
     }
   }
   let result;
@@ -253,7 +263,7 @@ function richFitRange(session,a,b,from,to,text) {
     throw error;
   }
   if (text !== undefined) result.selection = all || both || prefix ?
-    richSelection(result.selection.from) : richSelection(from+text.length);
+    richSelection(result.selection.from) : richSelection(from+inserted);
   result.steps = [step];
   return result;
 }

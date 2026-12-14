@@ -264,7 +264,8 @@ export function command(name,args) {
     case "updateAttributes": return updateAttributes(args.name,args.attrs);
     case "resetAttributes": return resetAttributes(args.name,args.attrs);
   }
-  if (name === "splitBlock" || name === "newlineInCode") return insertText("\n");
+  if (name === "splitBlock") return {...insertText("\n"),split:true};
+  if (name === "newlineInCode") return insertText("\n");
   if (name === "toggleHeading") return toggleNode("heading","paragraph",args);
   if (name === "setHeading" || name === "setParagraph") return setBlockType(name.slice(3).toLowerCase(),args);
   const mark = /^(toggle|set|unset)(Bold|Italic|Strike|Code|Link|Underline)$/.exec(name);
@@ -315,7 +316,7 @@ let richTransactionId = 0;
 function richSteps(editor,cmd,tr) {
   if (tr.steps) return tr.steps;
   if (!tr.docChanged) return [];
-  if (cmd.type === "insertText" && !cmd.typing && typeof cmd.text === "string" && !/[\r\n]/.test(cmd.text) &&
+  if (cmd.type === "insertText" && !cmd.typing && typeof cmd.text === "string" && !cmd.split &&
       editor.selection.type === "text" && !cmd.range) {
     const {from,to} = editor.selection;
     const row = richRow(editor.index.rows,from);
@@ -906,7 +907,7 @@ export class RichEditorSession {
       ({doc,selection,prepared} = richReplaceStep(this,cmd.step));
     } else if (type === "insertContent" || type === "replace") {
       if (typeof cmd.content === "string" && !cmd.format)
-        return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin,updateSelection:cmd.updateSelection},commit);
+        return this.applyCommand({...insertText(cmd.content),blocks:true,range:cmd.range,origin:cmd.origin,updateSelection:cmd.updateSelection},commit);
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > size) return false;
       if (typeof cmd.content === "string" && cmd.format === "json") cmd = {...cmd,content:JSON.parse(cmd.content)};
       const tree = Array.isArray(cmd.content) && !cmd.content.length ?
@@ -1015,17 +1016,22 @@ export class RichEditorSession {
       const changes = new Map();
       const a = richRow(rows,from), b = richRow(rows,to);
       if (!a || a.atom || b.atom || from < a.from || from > a.to || to > b.to) return false;
-      if (type === "insertText" && (a.parent !== b.parent ||
-          (a !== b && !cmd.text && from === a.from && to === b.from))) {
-        const result = richFitRange(this,a,b,from,to,editorText(cmd.text));
+      // insertText is an inline command, including literal CR/LF. Pasting
+      // plain text and inserting content create a slice of textblocks.
+      const asBlocks = type==="insertText" && (cmd.blocks || cmd.origin==="paste");
+      const input = type==="insertText" ? (asBlocks ? editorText(cmd.text) : String(cmd.text ?? "")) : "";
+      const multiline = asBlocks && a.node.type!=="codeBlock" && input.includes("\n");
+      if (type === "insertText" && (a.parent !== b.parent || multiline ||
+          (a !== b && !input && from === a.from && to === b.from))) {
+        const result = richFitRange(this,a,b,from,to,input,multiline);
         if (!result) return false;
         ({selection,prepared} = result);
         cmd = {...cmd,steps:result.steps};
         changes.set(doc,result.doc);
       } else if (type === "insertText") {
-        const text = editorText(cmd.text);
+        const text = input;
         const marks = this.storedMarks ?? richMarksAt(a,from,this,b,to);
-        const lines = a.node.type === "codeBlock" ? [text] : text.split("\n");
+        const lines = cmd.split && a.node.type!=="codeBlock" ? text.split("\n") : [text];
         const blocks = [];
         for (let i=0; i<lines.length; i++) {
           const nodes = i ? [] : richSlice(a,a.from,from);
@@ -1533,7 +1539,7 @@ export function RichEditor(props) {
         if (host.buffer.value !== displayed().text) sync({docChanged:true});
         return;
       }
-      if (changes.length !== 1 || !session.run({...insertText(text),range,typing:true}))
+      if (changes.length !== 1 || !session.run({...insertText(text),range,typing:true,split:text==="\n"}))
         sync({docChanged:true});
     },
     select(a,b) {
