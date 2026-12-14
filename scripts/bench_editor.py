@@ -13,7 +13,7 @@ parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig
 parser.add_argument("--baseline", type=Path)
 parser.add_argument("--mymd", type=Path, help="measure decorated Markdown with the original mymd provider")
 parser.add_argument("--memory", action="store_true",
-                    help="include compiler, headless, first mount and bytecode process peaks for EditorLarge")
+                    help="include process peaks for the compiler, both loaders, first mount and minimal imports")
 parser.add_argument("--runs", type=int, default=7)
 args = parser.parse_args()
 if args.memory and args.mymd:
@@ -68,6 +68,19 @@ def timed(binary, command, expected):
     return int(rss[1]) / 1024**2, log
 
 
+def measure_imports(binary, directory, values):
+    # Identical UI with and without the base module. Keep these projects
+    # separate from the repository's manifest, resources and adapters.
+    page = 'import {mount,Text} from "nsh";mount(()=><Text>ok</Text>);'
+    source, archive = directory / "App.tsx", directory / "app.nshbc"
+    for name, prefix in (("nsh", ""), ("nsh/base", 'import "nsh/base";')):
+        source.write_text(prefix + page)
+        values[name + " compile MiB"] = timed(binary, ["--compile", source, "-o", archive], "[compile]")[0]
+        for loader, flag, file in (("TSX", "--tsx", source), ("NSHB", "--bytecode", archive)):
+            command = ["--headless", "--trace", flag, file, "--expect-text", "ok"]
+            values[f"{name} {loader} MiB"] = timed(binary, command, "[headless]")[0]
+
+
 def measure(binary):
     if args.mymd:
         return measure_markdown(binary)
@@ -88,6 +101,7 @@ def measure(binary):
                 values[name + " headless MiB"] = timed(binary, [*cmd, "--expect-id", "editor"], "[headless]")[0]
                 values[name + " mount MiB"] = timed(binary, [*cmd, "--editor", 'editor {"selection":[0,0]}'], "[offscreen]")[0]
             values["NSHB full MiB"] = timed(binary, [*common, "--bytecode", archive, *steps], "steps=7 passed")[0]
+            measure_imports(binary, Path(tmp), values)
     for label, (index, dispatch) in zip(("fold all", "repeat", "expand", "jump"), presses):
         values[label + " dispatch ms"] = int(dispatch) / 1000
         values[label + " mount ms"] = int(mounts[index]) / 1000
