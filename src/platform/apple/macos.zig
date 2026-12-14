@@ -1427,14 +1427,9 @@ pub const MacosBackend = struct {
         }
         return switch (macos_c.macos_test_touch(self.surface, root, &event, outside)) {
             1 => .{ .touch = event },
-            2 => .{ .press_outside = event.target },
+            2 => .{ .press = ops.Press.outside(event.target, x, y) },
             else => error.TouchNotCaptured,
         };
-    }
-
-    export fn nsh_macos_outside(userdata: ?*anyopaque, id: u32) void {
-        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
     }
 
     pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32, press: *ops.Press, duration: u32, hold: *ops.Press) u32 {

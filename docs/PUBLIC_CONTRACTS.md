@@ -45,7 +45,7 @@ Count by public owner and member name, including inherited fields, aliases and p
 | ↳ `nsh/test` | 0/111 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
 | props | 4908/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1844/1845 | `nsh/base.ContextMenu.onPreviewPress` |
-| payloads | 11590/11592 | `nsh.Overlay.onPressOutside.pagePosition`, `nsh/base.DataTable.onDoublePress.target` |
+| payloads | 11592/11592 | — |
 | styles | 411/572 | `nsh.ImageStyle.accentColor`, `nsh.ImageStyle.alignContent`, `nsh.ImageStyle.alignItems` |
 | assets | 20/20 | — |
 

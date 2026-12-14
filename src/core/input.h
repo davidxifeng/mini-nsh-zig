@@ -4,7 +4,7 @@
 // Private input messages. The id is the mounted cell, with no payload.
 enum { NshKeepCell = 253, NshReleaseCell = 254 };
 // Copied by value into the engine queue. Kind matches ops.Press.Kind.
-enum { NshActivate, NshDown, NshUp, NshHold };
+enum { NshActivate, NshDown, NshUp, NshHold, NshOutside };
 typedef struct {
     uint32_t id;
     float x, y, page_x, page_y;
@@ -44,6 +44,6 @@ enum {
     NshAxAction, NshPressActivate, NshPressDown, NshPressUp, NshPressLong, NshPrefetch,
     NshDragStart, NshDragEnd, NshMomentumStart, NshMomentumEnd, NshScrollEnd, NshRefresh,
     NshSelectionChange, NshKeyDown, NshKeyUp, NshKeyPress, NshCaretMove, NshTextLayout, NshPanStart, NshPanEnd, NshPinchStart, NshPinchEnd,
-    NshRotationStart, NshRotationEnd, NshPinch, NshFocusIn, NshFocusOut, NshInputEventEnd,
+    NshRotationStart, NshRotationEnd, NshPinch, NshFocusIn, NshFocusOut, NshPressOutside, NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

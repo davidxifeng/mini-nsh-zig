@@ -1525,7 +1525,7 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
         }
     }
     // Subtrees can finish mounting after their window-level children.
-    // Always keep page content below the first modal.
+    // Keep page content below the first modal, Overlay or anchored popup.
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
         if (before_view != nil && before_view.superview == targetParent) {
@@ -1536,9 +1536,11 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
     if ([targetParent isKindOfClass:NshHostView.class] &&
         (((NshHostView *)targetParent).activeDialog ||
           (surface->popupCount && (targetParent == targetParent.window.contentView || is_dialog(targetParent)))) &&
-        !is_dialog(child) && child.tagKind != 10) {
+        !is_dialog(child) && child.tagKind != 10 && child.tagKind != 5) {
         for (NSView *view in targetParent.subviews) {
-            if (is_dialog(view) || ([view isKindOfClass:NshHostView.class] && ((NshHostView *)view).tagKind == 10)) {
+            if (![view isKindOfClass:NshHostView.class]) continue;
+            NshHostView *sibling = (NshHostView *)view;
+            if (is_dialog(sibling) || sibling.tagKind == 10 || sibling.tagKind == 5) {
                 [targetParent addSubview:child positioned:NSWindowBelow relativeTo:view];
                 return;
             }

@@ -46,7 +46,6 @@ pub const UiEvent = union(enum) {
     gesture: @import("gesture.zig").Sample,
     key_transition: ops.KeyTransition,
     press: ops.Press,
-    press_outside: ops.NodeId,
     hint_press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
@@ -885,9 +884,6 @@ pub const Engine = struct {
             .slider => |event| self.core.sliderInput(event),
             .key_command => |event| if (self.core.key_command) |hook| hook.run(hook.ptr, event.id, event.key),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
-            .press_outside => |id| {
-                if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");
-            },
             .press => |event| {
                 if (event.clicks > 0) self.core.setModality(.pointer);
                 const id = event.id;
@@ -904,7 +900,7 @@ pub const Engine = struct {
                         self.core.setInteractionState(id, null, pressed, null);
                         if (!(if (pressed) node.actions.press_down else node.actions.press_up)) return;
                     },
-                    .long => {},
+                    .long, .outside => {},
                 }
                 if (self.script_press_fn) |f| f(self.script_ptr, event);
                 if (hook_script_ptr) |sp| {

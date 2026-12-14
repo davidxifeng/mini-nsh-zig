@@ -1447,7 +1447,7 @@ declare module "nsh" {
     offset?: number;
     margin?: number;
     onPosition?: (event: {placement: "top" | "bottom" | "left" | "right"; bounds: Measurement["bounds"]; available: Size}) => void;
-    onPressOutside?: () => void;
+    onPressOutside?: (event: {pagePosition: Point}) => void;
     onCancel?: () => void;
     children?: JSX.Element;
   }

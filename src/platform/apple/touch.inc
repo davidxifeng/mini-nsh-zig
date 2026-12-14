@@ -170,7 +170,6 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *content, NshHostVie
     }
     return 0;
 }
-extern void nsh_macos_outside(void *,uint32_t);
 
 uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link,uint32_t *hint,NshPress *press,uint32_t duration,NshPress *hold) {
     NshHostView *root = test_root(s,id);
@@ -418,7 +417,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
         NSPoint point = s->lastPointer;
         uint32_t outside = outside_popup(s, root, host_at_root(s,root,point));
         if (outside) {
-            nsh_macos_outside(s->userdata,outside);
+            s->on_press(s->userdata,&(NshPress){.id=outside,.kind=NshOutside,.page_x=point.x,.page_y=point.y});
             if (s->views[@(outside)].choice == 12 && (event.type == NSEventTypeRightMouseDown ||
                 (event.modifierFlags & NSEventModifierFlagControl))) return YES;
         }

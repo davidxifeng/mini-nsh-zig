@@ -1151,6 +1151,10 @@ run_case tests/compat/HitSlop.tsx --expect-frame 'target 30 30 50 20' --expect-h
 run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \
   --press-id go --expect-text '/route!/route!' \
   --hover 'go enter' --advance-ms 600 --expect-text More --press-id disable --expect-absent 'More'
+run_case tests/compat/OverlayOutside.tsx --viewport 200x160 \
+  --click '145 80' --expect-text '145/80 press' \
+  --touch 'start 135 110' --touch end --expect-text '135/110 touch' \
+  --expect-hit 'inside 60 40' --click '60 40' --expect-text '135/110 touch inside'
 run_case tests/compat/Overlay.tsx --viewport 200x150 --expect-text 'rejected 4' \
   --expect-frame 'outer 152 126 40 16' --expect-frame 'own 2 2 40 16' \
   --press-id edge --expect-frame 'outer 160 134 40 16' --press-id inset \

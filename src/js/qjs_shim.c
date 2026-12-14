@@ -20,7 +20,7 @@
 
 typedef struct {
     uint32_t node_id;
-    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur, slider, press_outside */
+    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur, slider, menu_hover, hint */
     JSValue fn;
 } NshHandlerEntry;
 
@@ -2557,7 +2557,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "__menuHover") && JS_IsFunction(ctx,val)) {
         register_handler(rt,id,8,val);
     } else if (!strcmp(name, "__outside") && JS_IsFunction(ctx,val)) {
-        register_handler(rt,id,7,val);
+        bind_indexed(ctx,&rt->input_events[NshPressOutside - NshFileEnter],id,val);
     } else if (!strcmp(name, "__onSplitter")) {
         bind_indexed(ctx, &rt->splitter_handlers, id, val);
     } else if (!strcmp(name, "__onSlider") && JS_IsFunction(ctx, val)) {
@@ -5183,21 +5183,25 @@ void qjs_rt_dispatch_key(NshQjsRuntime *rt, uint32_t id, const NshKeyTransition 
 }
 
 void qjs_rt_dispatch_press(NshQjsRuntime *rt, const NshPress *e) {
-    if (!rt || e->kind > NshHold) return;
+    if (!rt || e->kind > NshOutside) return;
     JSContext *ctx = rt->ctx;
-    JSValue table = rt->input_events[NshPressActivate - NshFileEnter + e->kind];
+    bool outside = e->kind == NshOutside;
+    int event = outside ? NshPressOutside : NshPressActivate + e->kind;
+    JSValue table = rt->input_events[event - NshFileEnter];
     if (JS_IsUndefined(table)) return;
     JSValue fn = JS_GetPropertyUint32(ctx,table,e->id);
     if (JS_IsUndefined(fn)) return;
-    JSValue arg = JS_NewObject(ctx), mods = event_modifiers(ctx,e->mods);
-    JS_SetPropertyStr(ctx,arg,"position",press_point(ctx,e->x,e->y));
+    JSValue arg = JS_NewObject(ctx);
+    if (!outside) JS_SetPropertyStr(ctx,arg,"position",press_point(ctx,e->x,e->y));
     JS_SetPropertyStr(ctx,arg,"pagePosition",press_point(ctx,e->page_x,e->page_y));
-    JS_SetPropertyStr(ctx,arg,"modifiers",mods);
-    JS_SetPropertyStr(ctx,arg,"clickCount",JS_NewUint32(ctx,e->clicks));
+    if (!outside) {
+        JS_SetPropertyStr(ctx,arg,"modifiers",event_modifiers(ctx,e->mods));
+        JS_SetPropertyStr(ctx,arg,"clickCount",JS_NewUint32(ctx,e->clicks));
+    }
     JSValue result = invoke_callback(ctx,fn,1,&arg);
     JS_FreeValue(ctx,fn);
     JS_FreeValue(ctx,arg);
-    if (JS_IsException(result)) report_callback_error(ctx,"press");
+    if (JS_IsException(result)) report_callback_error(ctx,outside ? "press outside" : "press");
     else JS_FreeValue(ctx,result);
     qjs_rt_drain_jobs(rt);
 }
@@ -5310,7 +5314,7 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
                 invoke_callback(rt->ctx, rt->handlers[i].fn, has_text || kind == 8 ? 1 : 0, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
-                report_callback_error(rt->ctx, kind == 7 ? "press outside" : kind == 8 ? "menu hover" : "input");
+                report_callback_error(rt->ctx, kind == 8 ? "menu hover" : "input");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }

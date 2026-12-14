@@ -1149,7 +1149,7 @@ pub const Plan = struct {
                 }
                 var outside: ops.NodeId = 0;
                 const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now(), named_target, tick, &outside);
-                if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
+                if (outside != 0) _ = try eng.stepEvent(.{ .press = ops.Press.outside(outside, x, y) });
                 _ = try eng.stepEvent(touch);
                 try drainSurfaceEvents(eng, surface, runtime);
                 if (runtime) |rt| try rt.checkCallbacks();
@@ -1266,7 +1266,7 @@ pub const Plan = struct {
                         std.debug.print("[test] click '{s}' at {d},{d} expected {d}, hit {d}\n", .{ label, x, y, wanted, target });
                         return error.HitMismatch;
                     };
-                    if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
+                    if (outside != 0) _ = try eng.stepEvent(.{ .press = ops.Press.outside(outside, x, y) });
                     if (hint != 0) _ = try eng.stepEvent(.{ .hint_press = hint });
                     if (target != 0 and eng.core.getNode(target) != null) {
                         if (link != 0) {

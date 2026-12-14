@@ -20,14 +20,14 @@ function __nsh_overlay(node, props) {
       ["start","center","end"].indexOf(props.align ?? "center"),props.offset ?? 0,props.margin,
       false,p?.x,p?.y,a?.size?.width,a?.size?.height);
   });
-  if (props.onPressOutside) __rt.prop(node,"__outside",()=>props.onPressOutside?.());
+  if ("onPressOutside" in props) __rt.prop(node,"__outside",event=>props.onPressOutside?.(event));
   if (props.onCancel) __overlayKeys.bind("escape",()=>props.onCancel?.(),{when:"always",overFocused:true});
-  if (props.onPressOutside || props.onCancel) __rt.prop(node,"__host",function(name) {
+  if (props.onPressOutside || props.onCancel) __rt.prop(node,"__host",function(name, payload) {
     if (name!=="onPressOutside" && name!=="onCancel") return;
     const fn=props[name];
     if (arguments.length===1) return typeof fn==="function";
     if (!fn) return false;
-    fn();
+    if (name==="onPressOutside") fn(payload); else fn();
     return true;
   });
 }
