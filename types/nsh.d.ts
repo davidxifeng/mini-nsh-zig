@@ -150,6 +150,39 @@ interface NshStreamSink<W> {
 declare var WritableStreamDefaultController: typeof globalThis extends {onmessage:any; WritableStreamDefaultController:infer T} ? T : {prototype:WritableStreamDefaultController; new(token:never):WritableStreamDefaultController};
 declare var WritableStreamDefaultWriter: typeof globalThis extends {onmessage:any; WritableStreamDefaultWriter:infer T} ? T : {prototype:WritableStreamDefaultWriter; new<W>(stream:WritableStream<W>):WritableStreamDefaultWriter<W>};
 declare var WritableStream: typeof globalThis extends {onmessage:any; WritableStream:infer T} ? T : {prototype:WritableStream; new<W=any>(sink?:NshStreamSink<W>,strategy?:NshStreamStrategy<W>):WritableStream<W>};
+interface NshPipeOptions { preventClose?:boolean; preventAbort?:boolean; preventCancel?:boolean; signal?:AbortSignal }
+interface TransformStreamDefaultController<O = any> {
+  readonly desiredSize:number|null;
+  enqueue(chunk?:O):void;
+  error(reason?:unknown):void;
+  terminate():void;
+}
+interface NshTransformer<I,O> {
+  start?(controller:TransformStreamDefaultController<O>):void|Promise<void>;
+  transform?(chunk:I, controller:TransformStreamDefaultController<O>):void|Promise<void>;
+  flush?(controller:TransformStreamDefaultController<O>):void|Promise<void>;
+  cancel?(reason:any):void|Promise<void>;
+}
+interface TransformStream<I = any, O = any> {
+  readonly readable:ReadableStream<O>;
+  readonly writable:WritableStream<I>;
+}
+interface TextEncoderStream {
+  readonly encoding:string;
+  readonly readable:ReadableStream<Uint8Array<ArrayBuffer>>;
+  readonly writable:WritableStream<string>;
+}
+interface TextDecoderStream {
+  readonly encoding:string;
+  readonly fatal:boolean;
+  readonly ignoreBOM:boolean;
+  readonly readable:ReadableStream<string>;
+  readonly writable:WritableStream<ArrayBuffer|ArrayBufferView<ArrayBuffer>>;
+}
+declare var TransformStream: typeof globalThis extends {onmessage:any; TransformStream:infer T} ? T : {prototype:TransformStream; new<I=any,O=any>(transformer?:NshTransformer<I,O>,writableStrategy?:NshStreamStrategy<I>,readableStrategy?:NshStreamStrategy<O>):TransformStream<I,O>};
+declare var TransformStreamDefaultController: typeof globalThis extends {onmessage:any; TransformStreamDefaultController:infer T} ? T : {prototype:TransformStreamDefaultController; new(token:never):TransformStreamDefaultController};
+declare var TextEncoderStream: typeof globalThis extends {onmessage:any; TextEncoderStream:infer T} ? T : {prototype:TextEncoderStream; new():TextEncoderStream};
+declare var TextDecoderStream: typeof globalThis extends {onmessage:any; TextDecoderStream:infer T} ? T : {prototype:TextDecoderStream; new(label?:string,options?:{fatal?:boolean;ignoreBOM?:boolean}):TextDecoderStream};
 interface EventInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }
 interface NshEventPhases {
   readonly NONE: 0;
@@ -307,6 +340,8 @@ interface ReadableStream<R = any> {
   getReader(): ReadableStreamDefaultReader<R>;
   getReader(options:{mode:"byob"}): ReadableStreamBYOBReader;
   tee(): [ReadableStream<R>, ReadableStream<R>];
+  pipeThrough<T>(pair:{readable:ReadableStream<T>;writable:WritableStream<R>},options?:NshPipeOptions): ReadableStream<T>;
+  pipeTo(destination:WritableStream<R>,options?:NshPipeOptions):Promise<void>;
   values(options?:{preventCancel?:boolean}): AsyncIterableIterator<R>;
   cancel(reason?: any): Promise<void>;
   [Symbol.asyncIterator](): AsyncIterableIterator<R>;

@@ -208,7 +208,8 @@ static void trace_http(NshQjsRuntime *rt) {
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
     static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule", "Event", "CustomEvent", "EventTarget",
         "ReadableStreamDefaultReader", "ReadableStreamDefaultController", "ReadableStreamBYOBReader", "ReadableStreamBYOBRequest", "ReadableByteStreamController", "CountQueuingStrategy", "ByteLengthQueuingStrategy",
-        "WritableStream", "WritableStreamDefaultController", "WritableStreamDefaultWriter"};
+        "WritableStream", "WritableStreamDefaultController", "WritableStreamDefaultWriter",
+        "TransformStream", "TransformStreamDefaultController", "TextEncoderStream", "TextDecoderStream"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->http_api)) {
         size_t len;
@@ -256,6 +257,10 @@ static const JSCFunctionListEntry http_globals[] = {
     JS_CGETSET_MAGIC_DEF("WritableStream", js_http_global, NULL, 23),
     JS_CGETSET_MAGIC_DEF("WritableStreamDefaultController", js_http_global, NULL, 24),
     JS_CGETSET_MAGIC_DEF("WritableStreamDefaultWriter", js_http_global, NULL, 25),
+    JS_CGETSET_MAGIC_DEF("TransformStream", js_http_global, NULL, 26),
+    JS_CGETSET_MAGIC_DEF("TransformStreamDefaultController", js_http_global, NULL, 27),
+    JS_CGETSET_MAGIC_DEF("TextEncoderStream", js_http_global, NULL, 28),
+    JS_CGETSET_MAGIC_DEF("TextDecoderStream", js_http_global, NULL, 29),
 };
 
 static JSValue js_socket_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

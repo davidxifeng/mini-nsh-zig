@@ -8,7 +8,7 @@ Each fraction counts shared names over the reference set within that row. The li
 
 | Scope | Live | Extra live | Declared values | Declared types |
 | --- | ---: | ---: | ---: | ---: |
-| `global` | 36/52 | 0 | 38/52 | 29/56 |
+| `global` | 50/52 | 0 | 52/52 | 42/56 |
 | `buffer` | 5/5 | 0 | 5/5 | 2/2 |
 | `crypto` | 18/18 | 0 | 18/18 | 8/8 |
 | `path` | 13/13 | 0 | 13/13 | 1/3 |
@@ -33,7 +33,7 @@ Each fraction counts shared names over the reference set within that row. The li
 ### Absent live names
 
 - **nsh/base** — `clearNodes`, `cut`, `deleteCurrentNode`, `deleteNode`, `deleteRange`, `extendMarkRange`, `focus`, `joinItemBackward`, `joinItemForward`, `resetAttributes`, `scrollIntoView`, `setMeta`, `setNode`, `toggleList`, `toggleWrap`, `unsetAllMarks`, `updateAttributes`
-- **global** — `ByteLengthQueuingStrategy`, `CountQueuingStrategy`, `Each`, `If`, `ReadableByteStreamController`, `ReadableStreamBYOBReader`, `ReadableStreamBYOBRequest`, `ReadableStreamDefaultController`, `ReadableStreamDefaultReader`, `TextDecoderStream`, `TextEncoderStream`, `TransformStream`, `TransformStreamDefaultController`, `WritableStream`, `WritableStreamDefaultController`, `WritableStreamDefaultWriter`
+- **global** — `Each`, `If`
 
 ## Declaration members
 
@@ -41,7 +41,7 @@ Count by public owner and member name, including inherited fields, aliases and p
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
-| methods | 967/1187 | `global.AbortSignal#addEventListener`, `global.AbortSignal#dispatchEvent`, `global.AbortSignal#onabort` |
+| methods | 999/1187 | `global.AbortSignal#addEventListener`, `global.AbortSignal#dispatchEvent`, `global.AbortSignal#onabort` |
 | props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
 | payloads | 10063/11592 | `nsh.Canvas.onWheel.delta`, `nsh.Canvas.onWheel.deltaMode`, `nsh.Canvas.onWheel.modifiers` |

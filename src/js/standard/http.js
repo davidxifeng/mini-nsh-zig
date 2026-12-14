@@ -225,7 +225,7 @@
     }
   }
 
-  const streams = createStreams(transport,forgotten,detach);
+  const streams = createStreams(transport,forgotten,detach,onAbort);
   const {ByteStream,ReadableStream,forkBody} = streams;
 
   function bodyFor(input, headers) {

@@ -12,6 +12,8 @@ CASES = (
     "readable_streams_iterate_tee_and_come_from_iterables",
     "byte_streams_fill_byob_reads",
     "writable_streams_queue_writes_with_backpressure",
+    "pipes_and_transforms_carry_chunks_and_errors",
+    "text_encoder_stream_preserves_surrogate_across_empty_chunks",
 )
 
 

@@ -1,6 +1,6 @@
 // NSH stream algorithms and the HTTP transport share one read queue.
 // Native payloads repay credit only as a reader drains the original or a clone.
-(function(transport, forgotten, detach) {
+(function(transport, forgotten, detach, onAbort) {
   "use strict";
   const native = Symbol();
   function deferred() {
@@ -356,6 +356,12 @@
     }
     [Symbol.asyncIterator]() { return this.values(); }
     tee() { return split(this, slot(this).bytes); }
+    async pipeTo(destination, options = {}) { return pipe(this,destination,options); }
+    pipeThrough(transform, options = {}) {
+      if (!(transform.readable instanceof ReadableStream)) throw TypeError("invalid transform");
+      pipe(this,transform.writable,options).catch(() => {});
+      return transform.readable;
+    }
   }
 
   // Host streams use the same reader and BYOB algorithms but obtain their
@@ -639,7 +645,201 @@
     }
   }
 
-  return {WritableStream, WritableStreamDefaultController, WritableStreamDefaultWriter,
+
+  function pipe(source, destination, options) {
+    const {preventClose, preventAbort, preventCancel, signal} = options;
+    if (source.locked || destination.locked || !(destination instanceof WritableStream))
+      throw TypeError("streams must be unlocked");
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw TypeError("invalid signal");
+    const reader = source.getReader(), writer = destination.getWriter();
+    const completion = Promise.withResolvers();
+    let stopping = false, remove;
+    // A single shutdown path owns both locks. Do not append another handler
+    // to a long-lived abort promise for every chunk.
+    async function finish(kind, reason) {
+      if (stopping) return;
+      stopping = true;
+      remove?.();
+      let failed = kind !== "close";
+      try {
+        if (!failed) {
+          if (!preventClose) await writer.close();
+        } else {
+          const cleanup = [];
+          if (!preventAbort && kind !== "sink") cleanup.push(writer.abort(reason));
+          if (!preventCancel && kind !== "source") cleanup.push(reader.cancel(reason));
+          await Promise.all(cleanup);
+        }
+      } catch (e) { failed = true; reason = e; }
+      reader.releaseLock();
+      writer.releaseLock();
+      if (failed) completion.reject(reason);
+      else completion.resolve();
+    }
+    reader.closed.catch(e => finish("source",e));
+    writer.closed.then(() => finish("sink",TypeError("destination closed")), e => finish("sink",e));
+    async function pump() {
+      let phase = "sink";
+      try {
+        while (!stopping) {
+          await writer.ready;
+          if (stopping) break;
+          phase = "source";
+          const {done,value} = await reader.read();
+          if (stopping) break;
+          if (done) return finish("close");
+          phase = "sink";
+          await writer.write(value);
+        }
+      } catch (e) { finish(phase,e); }
+    }
+    if (signal?.aborted) finish("abort",signal.reason);
+    else {
+      if (signal) remove = onAbort(signal,() => finish("abort",signal.reason));
+      pump();
+    }
+    return completion.promise;
+  }
+
+  class TransformStreamDefaultController {
+    constructor(token,state) {
+      if (token !== native) throw TypeError("Illegal constructor");
+      slots.set(this,state);
+    }
+    get desiredSize() { return slot(this).out.desiredSize; }
+    enqueue(chunk) {
+      const state = slot(this);
+      try { state.out.enqueue(chunk); }
+      catch (e) { this.error(e); throw e; }
+      if (state.out.desiredSize <= 0) state.block();
+    }
+    error(reason) { slot(this).fail(reason); }
+    terminate() {
+      const state = slot(this);
+      if (!state.ended) {
+        state.out.close();
+        state.fail(TypeError("transform terminated"),true);
+      }
+    }
+  }
+  class TransformStream {
+    constructor(transformer={}, writableStrategy={}, readableStrategy={}) {
+      if (transformer.readableType !== undefined || transformer.writableType !== undefined)
+        throw RangeError("invalid transform type");
+      const state = {
+        gate:deferred(),
+        block() {
+          if (this.gate || this.ended) return;
+          this.gate = deferred();
+          this.demand?.resolve();
+        },
+        unblock() {
+          this.gate?.resolve();
+          this.gate = null;
+        },
+        fail(reason,closed=false) {
+          if (this.ended) return;
+          this.ended = true;
+          this.reason = reason;
+          if (!closed) this.out.error(reason);
+          this.input.error(reason);
+          this.unblock();
+          this.demand?.resolve();
+        },
+        cancel(reason) {
+          if (this.ended) return;
+          this.fail(reason);
+          return transformer.cancel?.(reason);
+        }
+      };
+      const ctl = new TransformStreamDefaultController(native,state);
+      const start = Promise.withResolvers();
+      this.readable = new ReadableStream({
+        start(controller) { state.out = controller; return start.promise; },
+        pull() {
+          state.demand = deferred();
+          state.unblock();
+          return state.demand.promise;
+        },
+        cancel: reason => state.cancel(reason)
+      }, {highWaterMark:water(readableStrategy,0),size:readableStrategy.size});
+      this.writable = new WritableStream({
+        start(controller) {
+          state.input = controller;
+          onAbort(controller.signal, () => {
+            state.reason = controller.signal.reason;
+            state.unblock();
+          });
+          return start.promise;
+        },
+        async write(chunk) {
+          if (state.gate) await state.gate.promise;
+          if (state.ended || state.input.signal.aborted) throw state.reason;
+          try {
+            if (transformer.transform) await transformer.transform(chunk,ctl);
+            else ctl.enqueue(chunk);
+          } catch (e) { state.fail(e); throw e; }
+        },
+        async close() {
+          try {
+            await transformer.flush?.(ctl);
+            if (!state.ended) {
+              state.out.close();
+              state.ended = true;
+              state.demand?.resolve();
+            }
+          } catch (e) { state.fail(e); throw e; }
+        },
+        abort: reason => state.cancel(reason)
+      }, writableStrategy);
+      start.resolve(transformer.start?.(ctl));
+    }
+  }
+
+  class TextEncoderStream {
+    constructor() {
+      const encoder = new TextEncoder();
+      let lead = "";
+      this.encoding = encoder.encoding;
+      const stream = new TransformStream({
+        transform(value,ctl) {
+          let chunk = String(value);
+          if (!chunk) return;
+          chunk = lead + chunk;
+          const last = chunk.charCodeAt(chunk.length-1);
+          lead = last >= 0xd800 && last <= 0xdbff ? chunk.slice(-1) : "";
+          if (lead) chunk = chunk.slice(0,-1);
+          if (chunk) ctl.enqueue(encoder.encode(chunk));
+        },
+        flush(ctl) { if (lead) ctl.enqueue(encoder.encode(lead)); }
+      });
+      this.readable = stream.readable;
+      this.writable = stream.writable;
+    }
+  }
+  class TextDecoderStream {
+    constructor(label, options) {
+      const decoder = new TextDecoder(label,options);
+      this.encoding = decoder.encoding;
+      this.fatal = decoder.fatal;
+      this.ignoreBOM = decoder.ignoreBOM;
+      const stream = new TransformStream({
+        transform(value,ctl) {
+          const chunk = decoder.decode(value,{stream:true});
+          if (chunk) ctl.enqueue(chunk);
+        },
+        flush(ctl) {
+          const chunk = decoder.decode();
+          if (chunk) ctl.enqueue(chunk);
+        }
+      });
+      this.readable = stream.readable;
+      this.writable = stream.writable;
+    }
+  }
+
+  return {TransformStream, TransformStreamDefaultController, TextEncoderStream, TextDecoderStream,
+    WritableStream, WritableStreamDefaultController, WritableStreamDefaultWriter,
     ByteStream, forkBody, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController,
     ReadableStreamBYOBReader, ReadableStreamBYOBRequest, ReadableByteStreamController,
     CountQueuingStrategy, ByteLengthQueuingStrategy};
