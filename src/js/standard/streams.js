@@ -85,10 +85,10 @@
 
   function descriptor(view, min) {
     if (!ArrayBuffer.isView(view) || !view.byteLength) throw TypeError("expected a nonempty view");
-    const {constructor, byteOffset, byteLength, buffer} = view;
+    const {constructor, byteLength} = view;
     const unit = view.BYTES_PER_ELEMENT ?? 1;
     if (!Number.isInteger(min) || min <= 0 || min > byteLength/unit) throw RangeError("invalid minimum");
-    return {view:new Uint8Array(buffer.transfer(), byteOffset, byteLength), unit, min:min*unit,
+    return {view, unit, min:min*unit,
       filled:0, ctor:constructor};
   }
   function result(read) {
@@ -107,7 +107,7 @@
       else if (s.done && !s.queued) closed.resolve();
     }
     get closed() { return slot(this).closed.promise; }
-    read() { return read(this); }
+    async read() { return read(this); }
     async cancel(reason) {
       const {s} = slot(this);
       if (!s) throw TypeError("reader released");
@@ -117,7 +117,7 @@
       const data = slot(this), s = data.s;
       if (!s) return;
       const err = TypeError("reader released");
-      if (s.done || s.failed) data.closed = deferred();
+      if (s.done && !s.queued) data.closed = deferred();
       data.closed.reject(err);
       data.s = null;
       s.reader = null;
@@ -128,9 +128,8 @@
     }
   }
   class ReadableStreamBYOBReader extends ReadableStreamDefaultReader {
-    read(view, options) {
-      try { return read(this, descriptor(view, options?.min ?? 1)); }
-      catch (error) { return Promise.reject(error); }
+    async read(view, options) {
+      return read(this, descriptor(view, options?.min ?? 1));
     }
   }
   function read(reader, into) {
@@ -138,6 +137,11 @@
     if (!s) return Promise.reject(TypeError("reader released"));
     s.used = true;
     if (s.failed) return Promise.reject(s.error);
+    // Validate ownership and stream state before detaching a caller's buffer.
+    if (into) {
+      const {buffer,byteOffset,byteLength} = into.view;
+      into.view = new Uint8Array(buffer.transfer(),byteOffset,byteLength);
+    }
     if (!s.queued && s.done) return Promise.resolve({value:into && result(into), done:true});
     if (!into && s.queued) {
       const value = s.take();
@@ -248,12 +252,17 @@
         this.reads.shift();
       }
       if (this.handle && !this.reads.length) this.handle.waiting = null;
-      if (this.done && !this.queued) this.closed?.resolve();
+      if (this.done && !this.queued) {
+        this.oncancel = undefined;
+        this.closed?.resolve();
+      }
       this.requestPull();
     }
     end() {
       this.done = true;
-      this.pull = this.oncancel = undefined;
+      this.pull = this.measure = undefined;
+      // A requested close still allows cancellation until the queue drains.
+      if (!this.queued || this.failed) this.oncancel = undefined;
       if (this.handle) {
         this.handle.waiting = null;
         forgotten.unregister(this.handle);
@@ -279,12 +288,17 @@
     async cancel(reason) {
       this.used = true;
       if (this.failed) throw this.error;
+      if (this.done && !this.queued) return;
       const cancel = this.oncancel;
       this.offset = this.size = this.queue.length = 0;
       this.blob = this.request = null;
       if (this.entry) detach({id:this.entry.id, handle:this.handle});
       this.end();
-      this.drain();
+      // Cancellation closes pending reads without flushing a partially
+      // filled BYOB descriptor. The source cleanup settles independently.
+      this.closed?.resolve();
+      for (const r of this.reads) r.resolve({value:undefined, done:true});
+      this.reads.length = 0;
       await cancel?.(reason);
     }
   }
@@ -326,8 +340,8 @@
       if (options?.mode !== undefined) throw TypeError("invalid reader mode");
       return new ReadableStreamDefaultReader(this);
     }
-    cancel(reason) {
-      if (this.locked) return Promise.reject(TypeError("stream locked"));
+    async cancel(reason) {
+      if (this.locked) throw TypeError("stream locked");
       return slot(this).cancel(reason);
     }
     values({preventCancel = false} = {}) {
