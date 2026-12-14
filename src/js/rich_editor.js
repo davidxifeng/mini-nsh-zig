@@ -510,7 +510,7 @@ export class RichEditorSession {
     }
     // Consumed and evicted ids are ordinary transaction JSON again.
     const parts = (tr.steps ?? []).map(step => {
-      if (step.stepType !== "replace")
+      if (step.stepType !== "replace" && step.stepType !== "replaceAround")
         throw Error("Unsupported rich transaction step "+step.stepType);
       return {type:"replaceStep",step};
     });

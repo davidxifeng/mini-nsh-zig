@@ -40,8 +40,9 @@ export class RichSchema {
     return this.normalize(doc);
   }
   // A slice can leave its two boundary paths incomplete until the join.
-  normalize(node,openStart=0,openEnd=0) {
+  normalize(node,openStart=0,openEnd=0,retained) {
     const normalize = (n,start,end,mark=false) => {
+      if (retained?.has(n) && !start && !end) return n;
       const specs = mark ? this.spec.marks : this.spec.nodes;
       if (!specs || !Object.hasOwn(specs,n.type)) throw Error("Unknown rich type "+n.type);
       const spec = specs[n.type], out = {type:n.type};

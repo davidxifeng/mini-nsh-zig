@@ -1,6 +1,46 @@
+// A ReplaceAroundStep preserves a flat fragment of the old document. Insert
+// it into the detached slice before validating the new wrappers, since even
+// a required child (e.g. the first paragraph of a list item) can be the gap.
+function richInsertGap(session,nodes,offset,gap) {
+  const out = [];
+  let i = 0;
+  for (; i<nodes.length && offset; ++i) {
+    const node = nodes[i], size = richNodeSize(node,session.atomTypes);
+    if (offset >= size) {
+      out.push(node);
+      offset -= size;
+    } else if (node.type !== "text") {
+      node.content = richInsertGap(session,node.content ?? [],offset-1,gap);
+      return nodes;
+    } else {
+      out.push({...node,text:node.text.slice(0,offset)});
+      nodes[i] = {...node,text:node.text.slice(offset)};
+      offset = 0;
+      break;
+    }
+  }
+  if (offset) throw Error("Content does not fit in gap");
+  for (const n of gap) richAppend(out,n);
+  for (; i<nodes.length; ++i) richAppend(out,nodes[i]);
+  return out;
+}
+
+function richGuardStructure(schema,path,pos,from,to) {
+  let dist = to-from, depth = pos.depth, after = pos.index+Number(from !== pos.at);
+  while (dist && depth && after === (path[depth].parent.content?.length ?? 0)) {
+    after = path[--depth].index+1;
+    --dist;
+  }
+  let node = path[depth].parent.content?.[after];
+  while (dist-- > 0) {
+    if (!node || !schema.spec.nodes[node.type]?.content) throw Error("structure replace would overwrite content");
+    node = node.content?.[0];
+  }
+}
+
 // Strict JSON ReplaceStep. Unlike an insertion command this must not fit
 // invalid input by dropping a wrapper or inventing an empty paragraph.
-function richReplaceStep(session,{from,to,slice,structure}) {
+function richReplaceStep(session,{stepType,from,to,slice,structure,gapFrom,gapTo,insert}) {
   if (to < from) throw RangeError("Inverted replacement range");
   const a = [], b = [];
   const left = session.position(from,a);
@@ -12,26 +52,27 @@ function richReplaceStep(session,{from,to,slice,structure}) {
       (!content.length && (openStart || openEnd)))
     throw Error("Inconsistent open depths");
   const schema = richViewSchema(session);
-  // NSH content_between walks closing then opening tokens. A structural
-  // step may remove the gap between blocks, but must not consume content.
-  if (structure) {
-    let dist = to-from, depth = left.depth, after = left.index+Number(from !== left.at);
-    while (dist && depth && after === (a[depth].parent.content?.length ?? 0)) {
-      after = a[--depth].index+1;
-      --dist;
+  const around = stepType === "replaceAround";
+  let middle = [], retained;
+  let incoming = content.length ? JSON.parse(JSON.stringify(content)) : [];
+  if (around) {
+    if (!(from <= gapFrom && gapFrom <= gapTo && gapTo <= to) || !Number.isSafeInteger(insert) || insert < 0)
+      throw RangeError("Invalid replacement gap");
+    const path = [];
+    const start = session.position(gapFrom), end = session.position(gapTo,path);
+    if (start.parent !== end.parent) throw Error("Gap is not a flat range");
+    if (structure) {
+      richGuardStructure(schema,a,left,from,gapFrom);
+      richGuardStructure(schema,path,end,gapTo,to);
     }
-    let node = a[depth].parent.content?.[after];
-    while (dist-- > 0) {
-      if (!node || !schema.spec.nodes[node.type]?.content) throw Error("structure replace would overwrite content");
-      node = node.content?.[0];
-    }
-  }
-  // Detach only the incoming fragment. Preserve the identities of untouched
-  // nodes, including mounted atoms and the persistent history snapshots.
-  let middle = [];
-  const incoming = content.length ? JSON.parse(JSON.stringify(content)) : content;
+    const gap = richTextBlock(start.parent) ?
+      richSlice({node:start.parent,from:start.start},gapFrom,gapTo) :
+      (start.parent.content ?? []).slice(start.index,end.index);
+    retained = new Set(gap);
+    incoming = richInsertGap(session,incoming,insert+openStart,gap);
+  } else if (structure) richGuardStructure(schema,a,left,from,to);
   for (let i=0; i<incoming.length; ++i)
-    richAppend(middle,schema.normalize(incoming[i],i === 0 ? openStart : 0,i === incoming.length-1 ? openEnd : 0));
+    richAppend(middle,schema.normalize(incoming[i],i === 0 ? openStart : 0,i === incoming.length-1 ? openEnd : 0,retained));
   const inserted = middle.reduce((size,n) => size+richNodeSize(n,session.atomTypes),0)-openStart-openEnd;
   let shared = 0;
   while (shared < base && a[shared].index === b[shared].index) ++shared;
@@ -95,9 +136,14 @@ function richReplaceStep(session,{from,to,slice,structure}) {
   const prepared = richIndex(doc,session);
   // StepMap with positive association. A replacement keeps its left edge,
   // while an insertion moves an endpoint at that position past the new text.
-  const map = p => p < from || p === from && from < to ? p :
-    p < to ? from+inserted : p+inserted-(to-from);
-  const selection = richMapSelection(session.selection,prepared,map,p => p >= from && p < to);
+  const replace = (p,l,r,n) => p < l || p === l && l < r ? p : p < r ? l+n : p+n-(r-l);
+  const map = p => {
+    if (!around) return replace(p,from,to,inserted);
+    if (p <= gapFrom) return replace(p,from,gapFrom,insert);
+    return replace(p,gapTo,to,inserted-(gapTo-gapFrom)-insert)+from+insert-gapFrom;
+  };
+  const selection = richMapSelection(session.selection,prepared,map,
+    p => p >= from && p < to && (!around || p < gapFrom || p >= gapTo));
   return {doc,prepared,selection};
 }
 
