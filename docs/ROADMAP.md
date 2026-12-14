@@ -49,9 +49,11 @@ Preserve the [M3 gate](MACOS_PORTING.md#reproduce-m3) with both loaders. Every o
 
 ### M4.1 delivery order
 
-1. **Standard library.** Start with bounded Buffer operations, random data and typed views. Follow with remaining crypto and stream globals. Use the [public comparison](PUBLIC_CONTRACTS.md) to find omissions, then exercise the same small programs in Native Shell, Zig TSX and detached NSHB.
-2. **Editor and SDK.** Verify the 17 missing `nsh/base` editor exports against command state, selection and undo. Check signatures, events and payloads separately from namespace counts.
-3. **Resource costs.** Attribute the [M4 growth](MACOS_PORTING.md#m4-performance) in executable size and peak RSS to linked code, data and live allocations. Compare like builds, preserve list work and first-mount latency, and report any remaining tradeoffs before M5.
+The [second M4.1 comparison](MACOS_PORTING.md#m41-framework-contracts) found all 506 probed reference names across 19 modules and globals. It also separated the 111 missing `nsh/test` methods from application-facing methods. M4.1 remains open.
+
+1. **Standard library.** The Buffer, hash, HMAC and stream fixtures now run through both loaders. Web Crypto supports SHA and raw HMAC. Compare additional algorithms and key formats against the pinned provider before widening its declarations.
+2. **Editor and SDK.** The 17 editor command exports have focused comparisons. Next, verify `RichEditorRef` and `RichEditorSession` document, selection, focus and editability methods against NSH. Classify the 43 `dispose` differences by resource ownership. Check signatures, events and payloads separately from method names. Track the test driver independently.
+3. **Resource costs.** The [release measurements](MACOS_PORTING.md#m41-release-measurements) isolate savings from Mach-O local symbols and duplicated JS source. Continue profiling the remaining peak RSS increase over M3 while protecting scroll work and initial mount latency.
 
 ## Architecture commitments
 
