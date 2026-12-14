@@ -58,7 +58,10 @@ function richHTML(nodes,types) {
       const read = v => v && typeof v === "object" ? attrs[v.attr] : v;
       const values = Object.fromEntries(Object.entries(props).map(([k,v]) => [k,read(v)]));
       body = element(tag,values,children.map(v => richEscape(read(v) ?? "")).join(""));
-    } else if (type === "heading") body = element("h"+(attrs.level ?? 1),{},body);
+    } else if (type === "details") body = element("details",attrs.open === false ? {} : {open:""},body);
+    else if (type === "detailsSummary") body = element("summary",{},body);
+    else if (type === "detailsContent") body = element("div",{},body);
+    else if (type === "heading") body = element("h"+(attrs.level ?? 1),{},body);
     else if (type === "image") body = element("img",{src:attrs.src,alt:attrs.alt,title:attrs.title},"");
     else if (type === "codeBlock") body = element("pre",{},element("code",{},body));
     else if (Object.hasOwn(richTags,type))
@@ -121,6 +124,13 @@ function richFromHTML(html,types) {
       } else if (tag === "img") {
         const src = richURL(attrs.src);
         if (src) parent.content.push({type:"image",attrs:{src,alt:attrs.alt,title:attrs.title}});
+      } else if (tag === "details" || parent.tag === "details" && (tag === "summary" || tag === "div")) {
+        const type = tag === "details" ? tag : tag === "summary" ? "detailsSummary" : "detailsContent";
+        const node = {type,content:[]};
+        if (type === "details") node.attrs = {open:"open" in attrs};
+        parent.content.push(node);
+        frame.content = node.content;
+        frame.inline = type === "detailsSummary";
       } else if (/^h[1-6]$/.test(tag) || Object.hasOwn(richBlockNames,tag)) {
         const type = richBlockNames[tag] ?? "heading";
         const node = {type,content:[]};

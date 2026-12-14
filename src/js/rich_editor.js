@@ -80,7 +80,7 @@ function richDocument(content,format,align,types) {
   }
   return {type:"doc",content:blocks.length ? blocks : [{type:"paragraph"}]};
 }
-const richTextBlock = n => n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";
+const richTextBlock = n => n.type === "detailsSummary" || n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";
 const richLength = node => node.type === "text" ? node.text.length : 1;
 function richNodeSize(node,types) {
   if (node.type === "text") return node.text.length;
@@ -194,6 +194,10 @@ export const link = options => Object.assign(new RichEditorPlugin("link"),{optio
 export const history = options => Object.assign(new RichEditorPlugin("history"),{options});
 export const setTextSelection = (anchor,head=anchor) => ({type:"selection",anchor,head});
 export const insertContent = (content,format) => ({type:"insertContent",content,format});
+export const insertContentAt = (position,content,options) => ({
+  type:"insertContent",content,range:typeof position === "number" ? richSelection(position) : position,
+  format:options?.format,updateSelection:options?.updateSelection
+});
 export const insertText = text => ({type:"insertText",text});
 export const toggleMark = (name,attrs) => ({type:"toggleMark",name,attrs});
 export const setMark = (name,attrs) => ({type:"setMark",name,attrs});
@@ -282,8 +286,15 @@ export class RichEditorSession {
     if (this.suggestions) richUpdateSuggestions(this);
   }
   prepareNodes(doc) {
-    if (this.atomTypes.size > 1) {
+    {
       const defaults = node => {
+        if (node.type === "details") {
+          if (!this.hasDetails) throw Error("Details extension required");
+          if (node.content?.length !== 2 || node.content[0].type !== "detailsSummary" ||
+              node.content[1].type !== "detailsContent" || !node.content[1].content?.length)
+            throw Error("Invalid details content");
+          node.attrs = {open:true,...node.attrs};
+        }
         const schema = this.atomTypes.get(node.type);
         if (schema?.attrs) {
           node.attrs ??= {};
@@ -294,7 +305,7 @@ export class RichEditorSession {
             }
           }
         }
-        node.content?.forEach(defaults);
+        if (this.atomTypes.size > 1 || !richTextBlock(node)) node.content?.forEach(defaults);
       };
       defaults(doc);
     }
@@ -662,7 +673,7 @@ export class RichEditorSession {
       stored = draft.storedMarks;
     } else if (type === "insertContent" || type === "replace") {
       if (typeof cmd.content === "string" && !cmd.format)
-        return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin},commit);
+        return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin,updateSelection:cmd.updateSelection},commit);
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > size) return false;
       if (typeof cmd.content === "string" && cmd.format === "json") cmd = {...cmd,content:JSON.parse(cmd.content)};
       const tree = Array.isArray(cmd.content) && !cmd.content.length ?
@@ -680,6 +691,12 @@ export class RichEditorSession {
           for (const n of right) richAppend(left,n);
           changes.set(row.node,{...row.node,content:left});
           selection = richSelection(from+nodes.reduce((sum,n) => sum+richLength(n),0));
+        } else if (row.node.type === "detailsSummary" && type === "insertContent" && !nodes.some(inline)) {
+          // The summary and body form an isolating pair. A block that
+          // cannot fit inside the title belongs after the complete fold.
+          const at = this.index.containers.get(row.parent).end+1;
+          changes.set(row.parent,[row.parent,...nodes]);
+          selection = richSelection(at+nodes.reduce((n,c)=>n+richNodeSize(c,this.atomTypes),0));
         } else if (type === "insertContent" && !nodes.some(inline)) {
           const blocks = nodes.slice();
           if (blocks[0].type === "paragraph")
@@ -849,6 +866,7 @@ export class RichEditorSession {
       doc = richRewrite(doc,changes);
     }
     if (!commit) return true;
+    if (cmd.updateSelection === false) selection = this.selection;
     if (this.trailing && !pop && doc !== this._doc && doc.content.at(-1)?.type !== "paragraph" && !cmd.meta?.skipTrailingNode) {
       doc = {...doc,content:doc.content.concat({type:"paragraph"})};
       prepared = null;

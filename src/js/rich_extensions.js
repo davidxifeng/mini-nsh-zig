@@ -58,6 +58,7 @@ export const ListKeymap = richBuiltin("listKeymap");
 export const TableKit = richBuiltin("tableKit");
 richBuiltin("text","node");
 const richStarterNames = [...richRegistry.keys()].filter(n=>n !== "tableKit" && n !== "starterKit");
+export const Details = richBuiltin("details","node");
 function richInstall(session,options) {
   if (options.extensions && options.schema) throw Error("Choose either a schema or extensions");
   session.plugins = (options.plugins ?? []).slice();
@@ -95,6 +96,7 @@ function richInstall(session,options) {
     for (const [k,c] of Object.entries(bindings)) if (disabled.has(c.name)) delete bindings[k];
     session.plugins.push(richKeymap(bindings));
   }
+  session.hasDetails = seen.has("details");
   session.inputRules = seen.has("starterKit") || options.extensions == null;
   session.trailing = seen.has("trailingNode") || session.plugins.some(p=>p.key === "starterKit");
 }

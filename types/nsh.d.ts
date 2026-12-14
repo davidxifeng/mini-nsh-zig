@@ -1903,6 +1903,7 @@ declare module "nsh/base" {
   }
   export function defineExtension(spec:RichExtensionConfig): RichExtension;
   export function richExtension(name:string,options?:Record<string,unknown>): RichExtension;
+  export const Details: RichExtension;
   export const StarterKit: RichExtension;
   export const Document: RichExtension;
   export const Paragraph: RichExtension;
@@ -2047,6 +2048,7 @@ declare module "nsh/base" {
   export function setNodeAttribute(pos:number,name:string,value:unknown): RichCommand;
   export function setTextSelection(anchor:number,head?:number): RichCommand;
   export function insertText(text:string): RichCommand;
+  export function insertContentAt(position:number|RichRange,content:RichContent,options?:{format?:RichFormat;updateSelection?:boolean}):RichCommand;
   export function insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"|"html"): RichCommand;
   export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
