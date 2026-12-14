@@ -2,6 +2,77 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
 
+## M4 results
+
+**M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.
+
+| Suite | Applicable / selected | Isolated steps | Steps in domain apps | Assertions per mode | TSX | Detached NSHB |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| macos and desktop | 27/27 | 281 | 308 | 201 | Pass | Pass |
+| Seven shared domains | 225/229 | 5,474 | 5,699 | 4,450 | Pass | Pass |
+| Total per loader | 252/256 | 5,755 | 6,007 | 4,651 | Pass | Pass |
+
+**What changed.** The [shared breakdown](SHARED_PORTING.md#acceptance-at-d9266d3fc) records the exact script adjustments, exclusions and original phone verdicts. Of the 225 shared cases, 211 retained the original actions and assertions, 13 have desktop expectations and one adds a desktop confirmation. All TSX files are unchanged. The runners verify the input hashes and delete the staged source before archive execution. In addition to the script matrix, both loaders passed 23 offscreen Mac presentation steps. Six Mac and 24 shared negative controls detected wrong assertions and unsupported actions.
+
+**Regression baseline.** On the earlier `e6c09eac4` corpus the M3 runtime passed 22 shared scripts, failed 52 and blocked 149, with four exclusions. On exactly those inputs M4 passed all 223 applicable scripts with each loader (4,415 assertions, 5,432 isolated or 5,655 gallery steps). The original 26 Mac scripts also passed in both modes. The later inputs added two shared scripts, one Mac script and new assertions in existing scripts. Those additions are counted separately from fixes.
+
+**Build and integration.** The default build, 201 Zig tests and upstream-enabled CI passed. The run with the four optional adapters passed all 22 mymd notebook checks, seven Sakura framework checks, Studio reload and ten model swaps per loader with one layer and all handles released. Its final simulator build exposed a missing shared dependency and platform-specific error and mount handling. After `cda4d84` the complete upstream CI passed including simulator compilation. The optional application workflows were not repeated after that build fix. The three entry checks below used the final ReleaseFast binary. UIKit explicitly ignores the new unsupported mount operations. No iOS behavior is claimed.
+
+### Beyond the sampled scripts
+
+The [implementation record](SHARED_PORTING.md#implementation-evidence) links the upstream state owners, event order, platform decisions and Zig tests for each group. The [public comparison](PUBLIC_CONTRACTS.md) measures live namespaces and TypeScript declarations separately using installed `nsh 0.9.0 (24aaed6)`. Its generated types differ from the newer checkout. Name matches and broader types cannot establish runtime equivalence.
+
+| Area | Additional evidence | Remaining gaps |
+| --- | --- | --- |
+| SDK and types | The same live probe finds 84/84 `nsh` and 204/221 `nsh/base` values. TypeScript 6.0.3 with default declarations reports diagnostics in 12 Zig case files, all also diagnosed by the installed SDK. The [member inventory](PUBLIC_CONTRACTS.md#declaration-members) includes methods, props, events, payloads and style properties. | Seventeen rich document commands, named types and narrower prop and payload contracts remain. The reference-only test SDK is separate. The 12 files can fail for different reasons. |
+| Reactivity, controls and collections | Conditional handler removal and reattachment, list extents after binding, date matching, keyboard navigation, masks, scrolling and disposal have independent fixtures. | Desktop drag, focus transitions, accessibility, locale-sensitive navigation and actual keyboard or IME behavior still need interactive coverage. |
+| Text and editing | Native selection checks cover inline `copyText` substitutions, updates and removal. Editor, DiffView, terminal and rich documents exercise text geometry, commands, composition, history, range changes and owner cleanup. | Rich table in-place edits and resizing, starter rules, undo grouping, HTML selections, wide glyphs and visual cursor comparisons are incomplete. |
+| Styling, assets, media and plots | Tailwind token dependency changes, line heights, grid, directional corners, font loading, image density, plot drawing and Metal readback are tested separately. Both SDKs declare 20 matching asset patterns. | Mixed radii, RTL logical corners, general CSS expression parity, real media and WebKit navigation, animation and pixel or frame comparisons remain. Headless scripted media events do not exercise physical devices. |
+| Standard modules, globals and limits | URL and compression fixtures ran on both runtimes. Zig tests include malformed input, VM-bounded decompression, permission failures, locale packing and lazy internationalization. | `buffer.constants`, 15 crypto exports and 20 live global names differ. Globals include compiler intrinsics `If` and `Each`, Web Crypto and stream classes. Compound units, calendars and some time-zone rules need comparison. Large compression callbacks still use the VM queue. |
+| Host and plugins | Verified in-memory extension activation, failure isolation, component registration, shader provider callbacks, GPU lifetime, cancellation, stale work and the updater's unavailable branch. The GPU bridge has one private `mini_nsh_gpu_v4` entry. | No extension installer, signing or rollback service, live updater transport or arbitrary upstream Rust factory loading. Trusted plugins still need a matching host adapter. |
+| Tooling and apps | Local examples, generated types, invalid syntax locations, async exceptions, Error Overlay, trace, watch, resource tables, detached NSHB and relocated development bundles have independent checks. Original Sakura `ddbbf23`, LivLiv Studio `fe8fed4` and mymd `aca9c9f` passed entry compilation, named imports and strict types. | These are framework and entry checks. The [mymd draft risks](#m21-results) remain open. Release installation, full CLI flag parity, real system integrations and a second Mac belong to later qualification. |
+
+### Package interchange decision
+
+M4 accepts TSX projects and Zig-produced NSHB archives. Upstream package import, export and installation remain unsupported. For a separate interoperability decision, pin both producers, inventory their manifests, archive versions, VM targets, assets, grants, signatures and plugin ABIs, and build a small corpus with both tools. Test both producer–consumer directions in isolated homes without sources. Compare observable behavior and permissions with each producer's own runner. Reject unknown versions, incompatible VM bytecode, damaged lengths, invalid signatures and unavailable adapters before evaluating code. Only document combinations that pass those checks.
+
+### M4 performance
+
+Compare M3 and `cda4d84` ReleaseFast on the same Mac. Both loaders ran headless or offscreen throughout automated UI testing. The timed comparisons below use Zig builds. They measure engine work and offscreen mounts, without a presentation deadline or a reference NSH frame-time baseline.
+
+- **Lists.** For 100 scrolls over 100,000 fixed rows, the per-scroll median fell from 38.5 to 12 µs and p95 from 44 to 13.5 µs. Both builds created four nodes, laid out two cells, performed zero outer layouts and emitted 5,018 items. Only unchanged subtrees on pure fixed-row shifts can take the fast path. The unchanged-window test emitted no items. Showcase moved from 62 to 54 µs median and 114.5 to 115.5 µs p95, with 93 cell layouts and 573 → 606 items. Dispatch to 1,024 readers measured 45 → 46 µs. These are medians across ten alternating trials after dropping the first two pairs.
+- **Editor.** Two sets of nine alternating trials per build after one warmup each gave 26.23 → 25.69 ms and 23.93 → 23.55 ms for the first large-document mount. Peak process RSS grew from 58.59 to 65.45 MiB and from 58.56 to 65.36 MiB. The CLI itself grew from 8.74 to 16.08 MiB. The measurements do not attribute the memory increase to a particular allocation. Decorated Markdown with the mymd provider took 93.10 → 101.81 ms on the first set and 90.43 → 90.83 ms on repeat. The larger delay did not reproduce.
+- **App startup.** Keep the same M2 archives and adapters and alternate builds over nine fresh processes after one warmup each. Repeat the set once. The table gives median milliseconds through the first threaded offscreen mount. Item counts are stable within each build but differ across builds. The benchmark normally rejects this difference. `--report-counts` reports the two workloads separately and still rejects instability within one build. The small changes below include changes in mount work.
+
+| App | First set M3 → M4 (ms) | Second set M3 → M4 (ms) | Initial items M3 → M4 |
+| --- | ---: | ---: | ---: |
+| Sakura | 44.62 → 46.71 | 41.08 → 43.00 | 1,488 → 1,501 |
+| LivLiv Studio | 39.14 → 40.70 | 36.05 → 37.55 | 2,388 → 2,389 |
+| StoatMD | 23.67 → 21.79 | 21.95 → 20.25 | 288 → 293 |
+
+### Reproduce M4
+
+Run the [milestone commands](#verification-cadence) with `../native-shell` at `d9266d3fc286fed2facaf1702803fdcae1a6b7c9`. The upstream CI runs both [Mac modes](#reproduce-m3), both [shared modes](SHARED_PORTING.md), negative controls and native checks. For the complete inventory including the four exclusions, run the following after building. Use the [SDK comparison](PUBLIC_CONTRACTS.md#reproduce) separately with its stated reference CLI.
+
+```sh
+python3 scripts/shared_replay.py --json .cache/shared.json
+python3 scripts/shared_replay.py --gallery --json .cache/shared-apps.json
+python3 scripts/macos_apps.py --no-workflows --entries --imports \
+  --types "$plugin" "$bridge" "$sakura" "$livliv" \
+  --dependency-root ../livliv-nsh/ext/livliv-nsh-native --json .cache/entries.json
+```
+
+The four paths above refer to [trusted app adapters](../README.md#macos-application-checks). To include their existing framework regressions in CI, also set `MYMD_PLUGIN`, `NSH_ZIG_PLUGIN`, `SAKURA_PLUGIN` and `LIVLIV_PLUGIN` in that order. The benchmarks below require a saved M3 ReleaseFast CLI and the same staged [M2 development bundles](../README.md#macos-development-bundles) for both builds.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+python3 scripts/tsx/lists.py "$m3"
+python3 scripts/bench_editor.py --baseline "$m3" --runs 9
+python3 scripts/bench_editor.py --baseline "$m3" --mymd ../mymd --runs 9
+python3 scripts/bench_bundles.py "$apps" --runs 9 --report-counts \
+  --compare "$m3" zig-out/bin/mini-nsh-zig
+```
+
 ## M3 results
 
 **M3 passed for Native Shell `e6c09eac4`.** The [runner](../scripts/macos_replay.py) stages both original applications with their manifests, assets and entry files. It sends every case tap and subsequent command in order to a single VM per domain and loader. The TSX and NSHB processes have separate private data directories. The staged sources are removed before running the archive.

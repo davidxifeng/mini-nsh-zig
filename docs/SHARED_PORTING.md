@@ -12,6 +12,29 @@ python3 scripts/shared_replay.py --gate --json .cache/shared-gate.json
 
 A failed assertion, missing module, unsupported action or incomplete acknowledgement fails the run. Prefixes stop at the first unsupported action. A passing prefix cannot pass a case. The JSON includes per-loader outcomes, source lines, hashes, manifest, instruction gaps, import and covers reverse index, and static application dependencies when those checkouts are available. Use @focus, @input, @animation, @scroll, @layout and @reload to widen the dependency selection. Dynamic use and re-exports may require a full run. The CI gate pins reviewed passing IDs in [shared_gate.txt](../scripts/shared_gate.txt) and checks the case, covers and assertion counts. No reference expectation is generated from Zig output.
 
+## Acceptance at `d9266d3fc`
+
+The original [M4 baseline](#entry-measurements) remains reproducible. Retesting `e6c09eac4` on the final runtime recovered 201 cases per loader, kept all 22 passes and retained four exclusions. The two later [reference changes](#reviewed-reference-changes) brought the shared corpus to 229. The [CI gate](../scripts/shared_replay.py) checks the reviewed scripts, manifests, assets and other file hashes together. Run without `--gate` to include all four exclusions in the isolated report.
+
+Both TSX and detached NSHB passed the following counts independently. The gallery steps include the case switches. Assertions are a subset of the steps and are the same in both modes. The 1,774 `covers` lines describe intended scope only.
+
+| Domain | Applicable / selected | Isolated steps | Gallery steps | Assertions | Cases with desktop changes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 105/105 | 3,462 | 3,567 | 2,700 | 10 |
+| core | 31/31 | 346 | 377 | 293 | 1 |
+| events | 13/13 | 231 | 244 | 139 | 0 |
+| layout | 9/9 | 317 | 326 | 314 | 0 |
+| modules | 23/27 | 163 | 186 | 131 | 0 |
+| paint | 20/20 | 629 | 649 | 577 | 1 |
+| props | 24/24 | 326 | 350 | 296 | 2 |
+| Total | 225/229 | 5,474 | 5,699 | 4,450 | 14 |
+
+**Accounting for platform differences.** Of 4,501 source assertions, [54 require a different host](#entry-measurements). Of the other 4,447, the driver keeps 4,404 as written and substitutes 43 desktop expectations. It also substitutes ten actions and adds eight steps including three assertions. Each changed line retains its reason and source location. A separate comparison of both reports against the physical script lines verified their order and completeness for both reviewed endpoints, including 225 gallery switches on the latest corpus. All 24 [negative controls](../scripts/test_shared_replay.py) stopped on the intended line on both loaders.
+
+- 211 cases use the original actions and assertions. Thirteen use `PLATFORM_ASSERTIONS` in [shared_replay.py](../scripts/shared_replay.py). The desktop branches cover anchored menus and dropdowns, hover, compact columns, clickable scrollbars, keyboard accessories, input settings and iOS materials. `base-date-picker` keeps its assertions and adds a check and a second press to confirm the time on macOS.
+- Rerunning these 14 with `--original` produced **11 mismatches and three blocked** per loader. The blocked checks request phone-only properties in `core/steps`, `paint/paint-effects` and `props/props-input-config`. They remain outside the desktop verdict. No changes were made to upstream sources.
+- The headless driver uses NSH's approximate text metrics, instant scroll and native traversal order. The JSON identifies scripted image events, the readback shader provider and the gallery without a Canvas renderer. Editors use offscreen TextKit. Pixel output, device timing and real user gestures require separate evidence. See [M4 results](MACOS_PORTING.md#m4-results) for that boundary and the remaining gaps.
+
 ## Entry measurements
 
 M3 release binary, both loaders independently. The 1,773 covers entries are metadata. The scripts contain 4,466 assertions per loader. Translatable means the original M3 driver could encode every command, before checking field and selector support. The four platform exclusions remain in the link totals.
@@ -568,7 +591,9 @@ For mounted tables the native string reserves one attachment, while commands kee
 
 RichEditor now assigns its test ID, layout and file drag contract to the outer component. Native input actions still address its editing child. As in rich_editor/view/render.rs::bubble_menu, supplying the slot controls its presence, so the local fixture explicitly ties it to selection. Preserve fractional struts until final pixel snapping for plain rows. The shared view script checks slot removal and restoration, drag payloads, the content layer and block rect, table text and both automatic and capped heights. All 17 rich scripts pass in isolation on both loaders.
 
-The shared gate now requires the complete set of macOS-applicable IDs. Both loaders pass all 224 in isolation and in the seven original domain apps including case switches (4,431 assertions per loader in each mode at 0ebec9123). Four platform-specific scripts remain listed. The negative controls deliberately change expectations in the original scripts and require each loader to fail on the changed line.
+### Shared gate and further public checks
+
+The shared gate requires the complete set of macOS-applicable IDs. At the intermediate revision both loaders passed all 224 in isolation and in the seven original domain apps including case switches (4,431 assertions per loader in each mode at 0ebec9123). Four platform-specific scripts remain listed. The negative controls deliberately change expectations in the original scripts and require each loader to fail on the changed line.
 
 The macOS MenuBar follows nsh-base/menu_bar.rs. The system menu is the only bar. StandardMenu mounts the component, observes the published menus through the native menu API and checks that no duplicate File or Tools titles appear in window content.
 

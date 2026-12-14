@@ -615,11 +615,15 @@ Add `--trace` to a run for per-commit timings and work counts on stderr. Use a t
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
-./scripts/compat.sh
-NSH_ROOT=../native-shell ./scripts/compat.sh
+mise exec -- scripts/compat.sh
+NSH_ROOT=../native-shell mise exec -- scripts/compat.sh
 ```
 
-[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive. Tests that inspect AppKit use an invisible nonactivating panel. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates`, `context`, `core-ref`, list and motion cases, `base-resizable`, `base-dialog-backdrop` and `base-alert-dialog` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. With `NSH_ROOT` set, the suite runs the [26-case macOS matrix](docs/MACOS_PORTING.md#m3-results) both in isolation and through the original desktop and macOS galleries. TSX and detached NSHB must each pass all 298 gallery steps, including 196 assertions. Separate offscreen checks verify AppKit layers, accessibility and clicks. Six negative controls verify failure reporting. Use `python3 scripts/macos_replay.py --gallery` for the original apps or `python3 scripts/macos_replay.py --case desktop/window-open` for one isolated case.
+[Compatibility fixtures](tests/compat) check public exports, function arities, typed TSX and reactive behavior. The runner exercises source and detached bytecode headlessly. AppKit checks use offscreen, nonactivating surfaces. See [M4 results](docs/MACOS_PORTING.md#m4-results) for the pinned inputs, [platform differences](docs/SHARED_PORTING.md#acceptance-at-d9266d3fc) and [public SDK gaps](docs/PUBLIC_CONTRACTS.md).
+
+With `NSH_ROOT` set to a reviewed [Native Shell](https://github.com/longbridge/nsh) checkout, the suite replays isolated cases and the original domain apps. At `d9266d3fc` both loaders must pass 27 Mac cases and 225 shared cases including gallery navigation. Separate probes cover AppKit layers, accessibility, clicks and intentionally wrong script steps. For a single case run `python3 scripts/macos_replay.py --case desktop/window-open` or `python3 scripts/shared_replay.py --case base/base-nav-page --json .cache/nav.json`.
+
+For direct CLI probes, `--expect-frame "id x y width height"` checks parent-relative geometry. A field such as `139~1` allows one point of absolute error for CoreText rounding. The `locale()` API reads a snapshot of the Apple locale per VM.
 
 ## Verification
 
