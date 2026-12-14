@@ -224,9 +224,15 @@ struct NshMacSurface {
     NshTouchEvent touch;
     NSWindow* window; // Owned windows only. Embedded roots borrow root_view.window.
     BOOL embedded;
+    // Main-thread only. An embedding host may run a nested loop or stop
+    // in response to a frame change while a batch or display tick is live.
+    BOOL applying;
+    NshMacMainFn deferredDrain, deferredStop;
+    void *stopContext;
     NshSelection *selection;
     NshHostView* root_view;
-    __weak NshHostView *eventRoot, *pointerRoot;
+    __weak NshHostView *eventRoot;
+    __weak NshHostView *pointerRoot;
     NSPoint lastPointer;
     __weak NshShell *shell;
     __weak NshMenus *menus;
@@ -445,11 +451,39 @@ static uint8_t accessibilityFlags(void) {
            (workspace.isVoiceOverEnabled ? 2 : 0);
 }
 
+// Finish the active pass before destroying its backing tables. Keep the
+// queue's existing single wakeup if a nested run loop consumed the dispatch.
+void macos_embed_stop(NshMacSurface *s, NshMacMainFn stop, void *context) {
+    if (!s->applying) return stop(context);
+    s->deferredStop = stop;
+    s->stopContext = context;
+}
+
+static void finish_embedded_pass(NshMacSurface *s) {
+    s->applying = NO;
+    if (s->deferredStop) {
+        s->deferredStop(s->stopContext);
+        return; // s has been freed
+    }
+    if (s->deferredDrain) {
+        NshMacMainFn drain = s->deferredDrain;
+        s->deferredDrain = NULL;
+        macos_dispatch_main(s,drain);
+    }
+}
+
 static void step_surface_animations(NshMacSurface *, CFTimeInterval, double);
+static void surface_tick(NshMacSurface *s, CFTimeInterval time, double period) {
+    if (!s || s->applying) return;
+    if (!s->embedded) return step_surface_animations(s,time,period);
+    s->applying = YES;
+    step_surface_animations(s,time,period);
+    finish_embedded_pass(s);
+}
 extern void nsh_macos_backing_scale(void *, float);
 @implementation NshWindowDelegate
 - (void)displayTick:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
-    step_surface_animations(self.surface, link.timestamp, link.targetTimestamp - link.timestamp);
+    surface_tick(self.surface, link.timestamp, link.targetTimestamp - link.timestamp);
 }
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note {
@@ -1945,7 +1979,7 @@ extern bool nsh_macos_tick(void *userdata,float *rate);
 // and native transitions have no cap. Reevaluate when the display changes.
 static void update_surface_rate(NshMacSurface *s) API_AVAILABLE(macos(14.0)) {
     if (!s->windowLink) return;
-    float maximum = (s->window.screen ?: NSScreen.mainScreen).maximumFramesPerSecond;
+    float maximum = (s->root_view.window.screen ?: NSScreen.mainScreen).maximumFramesPerSecond;
     if (maximum <= 0) maximum = 60;
     float target = maximum;
     if (s->playing && s->graphRate > 0 && !s->on_frame && !s->mouse.pending && !s->gpuPending &&
@@ -2093,7 +2127,7 @@ static CVReturn macos_display_link_cb(
     CFTimeInterval tick = CACurrentMediaTime();
     double period = inOutputTime->videoTimeScale > 0 ? (double)inOutputTime->videoRefreshPeriod / inOutputTime->videoTimeScale : 0;
     dispatch_async(dispatch_get_main_queue(), ^{
-        step_surface_animations(delegate.surface, tick, period);
+        surface_tick(delegate.surface, tick, period);
     });
     return kCVReturnSuccess;
 }
@@ -3087,7 +3121,15 @@ void macos_dispatch_main(NshMacSurface* surface, NshMacMainFn fn) {
     NshWindowDelegate *owner = surface->delegate;
     dispatch_async(dispatch_get_main_queue(), ^{
         NshMacSurface *live = owner.surface;
-        if (live && live->userdata) fn(live->userdata);
+        if (!live || !live->userdata) return;
+        if (!live->embedded) return fn(live->userdata);
+        if (live->applying) {
+            live->deferredDrain = fn;
+            return;
+        }
+        live->applying = YES;
+        fn(live->userdata);
+        finish_embedded_pass(live);
     });
 }
 

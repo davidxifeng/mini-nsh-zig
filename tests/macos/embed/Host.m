@@ -140,6 +140,29 @@ static void checkPair(NSPanel *panel, NSData *code, NSData *broken, BOOL reverse
     assert(!left && !right);
 }
 
+// A native client can decide to unmount from inside an AppKit notification.
+static void stopFromLayout(NSPanel *panel, NSData *code) {
+    NSHAppView *app = mount(panel.contentView, code, nil, NSMakeRect(0,0,200,120));
+    NSView *fill = waitFor(app, @"fill");
+    waitFor(app, @"width 200");
+    fill.postsFrameChangedNotifications = YES;
+    __block BOOL stopped = NO;
+    id observer = [NSNotificationCenter.defaultCenter addObserverForName:NSViewFrameDidChangeNotification
+        object:fill queue:nil usingBlock:^(NSNotification *note) {
+            if (stopped) return;
+            stopped = YES;
+            [app stop];
+            assert(![app reloadBundle:code] && fill.window == panel);
+        }];
+    app.frame = NSMakeRect(0,0,310,120);
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 6;
+    while (app.subviews.count && NSProcessInfo.processInfo.systemUptime < deadline) pump();
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+    assert(stopped && !app.subviews.count && !fill.window);
+    [app removeFromSuperview];
+    pump();
+}
+
 @interface HostDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
 @end
 @implementation HostDelegate
@@ -173,6 +196,7 @@ int main(void) {
             assert(NSApp.activationPolicy == NSApplicationActivationPolicyProhibited);
             assert(!NSApp.active && !panel.visible && !NSApp.keyWindow && !NSApp.mainWindow);
         }
+        stopFromLayout(panel, code);
         puts("Two embedded AppKit views passed both reload and teardown orders");
     }
     return 0;

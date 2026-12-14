@@ -315,6 +315,7 @@ const macos_c = struct {
     extern fn macos_trace_end(surface: *NshMacSurface) void;
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
     extern fn macos_stop_dev() void;
+    extern fn macos_embed_stop(surface: *NshMacSurface, stop: NshMacMainFn, ctx: *anyopaque) void;
     extern fn macos_dispatch_main(surface: *NshMacSurface, fn_ptr: NshMacMainFn) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, idle: bool, result: *[10]u64) u8;
@@ -419,6 +420,11 @@ pub const MacosBackend = struct {
         ) orelse return error.SurfaceCreationFailed;
         b.desktop.surface = b.surface;
         return b;
+    }
+
+    pub fn stopEmbedded(self: *MacosBackend, stop: macos_c.NshMacMainFn, ctx: *anyopaque) void {
+        std.debug.assert(self.embedded);
+        macos_c.macos_embed_stop(self.surface, stop, ctx);
     }
 
     pub fn beginShutdown(self: *MacosBackend) void {

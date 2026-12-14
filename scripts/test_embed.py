@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp:
     verify = macos_diagnostics.configure(env, args.tsan) if args.tsan or args.checker else None
     result = subprocess.run([home / "host"], cwd=home, env=env, timeout=60, capture_output=True, text=True)
     if result.returncode or result.stderr.count("Error: intentional embedding reload failure") != 2:
-        raise RuntimeError(result.stdout + result.stderr)
+        raise RuntimeError(f"host exit {result.returncode}\n{result.stdout}{result.stderr}")
     if verify:
         print(verify(result.stderr), "passed")
     print(result.stdout.strip())

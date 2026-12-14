@@ -69,6 +69,11 @@ export fn nsh_embed_reload(self: *App, bytes: ?[*]const u8, len: usize) bool {
 }
 
 export fn nsh_embed_stop(self: *App) void {
+    self.backend.stopEmbedded(destroy, self);
+}
+
+fn destroy(ctx: ?*anyopaque) callconv(.c) void {
+    const self: *App = @ptrCast(@alignCast(ctx.?));
     self.backend.beginShutdown();
     self.engine.stopThread();
     self.backend.desktop.drain();

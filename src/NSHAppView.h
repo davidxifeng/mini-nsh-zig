@@ -25,6 +25,7 @@ NS_SWIFT_UI_ACTOR
 - (BOOL)reloadBundle:(NSData *)bundle;
 
 /// Disconnect callbacks, join the engine and flush storage. Safe to repeat.
+/// Inside a mount or display callback, cleanup completes at the end of that pass.
 /// Removing a view for reparenting does not stop it. A stopped view is inert.
 - (void)stop;
 @end
