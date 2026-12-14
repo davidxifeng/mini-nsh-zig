@@ -88,7 +88,7 @@ mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$befor
 mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
 ```
 
-**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify keyboard and gesture routing in a visible external host, clean builds, a second Mac and the real macOS 14 floor. This machine had zero valid code-signing identities. Developer ID signing, hardened runtime distribution, notarization and Gatekeeper acceptance are unverified.
+**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify keyboard and gesture routing in a visible external host and clean local builds. The current scope defers the second Mac, actual installation on macOS 14, Developer ID signing, notarization and Gatekeeper distribution. Local signature and deployment metadata checks remain in scope.
 
 ## CLI phase 1 acceptance
 
@@ -1134,7 +1134,7 @@ For app failures, compare unmodified source on both engines with matching adapte
 
 ## Native and performance checks
 
-Automated UI checks must be headless or offscreen. Never order a window onscreen, make it key or main, or activate the app. Verify those invariants on startup, secondary windows, reload and teardown. Use temporary homes, fake events, private pasteboards and loopback services. Do not modify real files, Login Items or shortcuts, launch Finder, restart a real app or access a microphone during tests.
+CI and default automated checks must be headless or offscreen. Never activate or order their windows onscreen. A separately authorized interactive run may activate dedicated test windows. Keep synthetic events inside that test process and yield to the user if they switch applications. Verify those invariants on startup, secondary windows, reload and teardown. Use temporary homes, fake events, private pasteboards and loopback services. Do not modify real files, Login Items or shortcuts, launch Finder, restart a real app or access a microphone during tests.
 
 Measure mount, list scrolling, editor typing, streaming Markdown, model switching and repeated reload/close cycles from the first affected milestone. Compare the same release workload on the same Mac. Alternate run order and separate warmup from samples. Use the previous Zig build for regression checks and Native Shell for parity when both can run equivalent work. Keep startup medians, latency distributions, peak and retained memory, layout counts, native operations and dropped frames separate. Record sample sizes and repeat noisy comparisons before making a claim.
 
