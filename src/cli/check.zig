@@ -82,7 +82,7 @@ const Report = struct {
     }
 };
 
-const usage = "mini-nsh-zig check [directory] [--tsc path] [--format human|json] [-- tsc-options...]";
+const usage = "mini-nsh-zig check [entry|directory] [--tsc path] [--format human|json] [-- tsc-options...]";
 
 pub fn run(init: std.process.Init, args: []const Str) !u8 {
     var dir: ?Str = null;
@@ -92,7 +92,7 @@ pub fn run(init: std.process.Init, args: []const Str) !u8 {
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        if (mem.eql(u8, arg, "--help")) {
+        if (mem.eql(u8, arg, "--help") or mem.eql(u8, arg, "-h")) {
             std.debug.print("{s}\n", .{usage});
             return 0;
         } else if (mem.eql(u8, arg, "--")) {
@@ -125,18 +125,27 @@ fn execute(init: std.process.Init, report: *Report, path: Str, override: ?Str, e
     const a = report.arena;
     const root = try std.Io.Dir.cwd().realPathFileAlloc(init.io, path, a);
     report.root = root;
-    try @import("project_types.zig").generate(init.io, root);
+    const entry = try @import("entry.zig").resolve(init, path, true);
+    report.root = entry.root;
+    try @import("project_types.zig").generate(init.io, entry.root);
     const tsc = try typescript.resolve(init, override);
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(a, &.{ tsc, "-p", "." });
+    // Like nsh, keep TypeScript's incremental graph under .nsh unless
+    // the caller chose an incremental policy or cache location.
+    for (extra) |arg| {
+        const key = arg[0 .. mem.indexOfScalar(u8, arg, '=') orelse arg.len];
+        if (std.ascii.eqlIgnoreCase(key, "-i") or std.ascii.eqlIgnoreCase(key, "--incremental") or
+            std.ascii.eqlIgnoreCase(key, "--tsBuildInfoFile")) break;
+    } else try argv.appendSlice(a, &.{ "--incremental", "--tsBuildInfoFile", ".nsh/tsc.tsbuildinfo" });
     try argv.appendSlice(a, extra);
     try argv.append(a, "--noEmit");
     if (json) try argv.appendSlice(a, &.{ "--pretty", "false", "--locale", "en" });
-    const result = try std.process.run(a, init.io, .{ .argv = argv.items, .cwd = .{ .path = root } });
+    const result = try std.process.run(a, init.io, .{ .argv = argv.items, .cwd = .{ .path = entry.root } });
     if (!json) {
         std.debug.print("{s}{s}", .{ result.stdout, result.stderr });
         if (!result.term.success()) return error.TypeCheckFailed;
-        std.debug.print("Type check passed in {s}\n", .{root});
+        std.debug.print("Type check passed in {s}\n", .{entry.root});
         return;
     }
     try report.collect(result.stdout);

@@ -231,7 +231,7 @@ const Graph = struct {
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
-        const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
+        const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, manifestBytes(raw), .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
         try self.packLocales(config.locales, config.timeZones);
         if (config.schemes.len != 0 or config.links.len != 0) {
@@ -565,7 +565,13 @@ pub fn checkImports(alloc: Allocator, io: std.Io, entry: []const u8) !void {
     return (Options{}).checkImports(alloc, io, entry);
 }
 
+pub fn manifestBytes(bytes: []const u8) []const u8 {
+    return if (std.mem.startsWith(u8, bytes, "\xef\xbb\xbf")) bytes[3..] else bytes;
+}
+
 pub const Options = struct {
+    /// Canonical directory of nsh.json when the CLI resolves a nested entry.
+    root: ?[]const u8 = null,
     development: bool = true,
     /// Exact canonical package directories granted by the embedding host.
     dependency_roots: []const []const u8 = &.{},
@@ -610,7 +616,7 @@ pub fn projectDeclarations(arena: Allocator, io: std.Io, dir: []const u8) !struc
         error.FileNotFound => "{}",
         else => return err,
     };
-    const config = try std.json.parseFromSliceLeaky(struct { theme: ?std.json.Value = null }, arena, raw, .{ .ignore_unknown_fields = true });
+    const config = try std.json.parseFromSliceLeaky(struct { theme: ?std.json.Value = null }, arena, manifestBytes(raw), .{ .ignore_unknown_fields = true });
     if (config.theme) |value| {
         const bytes = try graph.readTheme(value);
         var bad: []const u8 = "";
@@ -635,13 +641,14 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
         w.deinit();
         try w.record(io, entry);
     }
-    const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
+    const root = opts.root orelse try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
     var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .dependency_roots = opts.dependency_roots, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
     graph.settings(opts.development) catch |err| {
         if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
         return err;
     };
-    const key = try graph.addFile(path.basename(entry), lower);
+    const entry_name = if (opts.root != null) try path.relativeAllocPosix(a, root, root, entry) else path.basename(entry);
+    const key = try graph.addFile(entry_name, lower);
     const hooks = if (check) Hooks{ .ctx = &graph, .issue = Graph.issue } else Hooks{ .ctx = &graph, .save = Graph.save };
     var err: [4096]u8 = @splat(0);
     if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
