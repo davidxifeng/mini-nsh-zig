@@ -2065,6 +2065,7 @@ declare module "nsh/base" {
     onChange?: (event:{change:RichChange}) => void;
     onCompositionChange?: (event:{composing:boolean}) => void;
     onReadonlyInput?: () => void;
+    onContentSizeChange?: (event:{contentSize:{width:number;height:number}}) => void;
     onSelectionChange?: (event:{selection:RichEditorSelection}) => void;
     onScroll?: (event:import("nsh").ScrollEvent) => void;
   }

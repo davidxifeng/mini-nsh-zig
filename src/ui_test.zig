@@ -979,7 +979,18 @@ pub const Plan = struct {
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
                 const offset = try std.fmt.parseFloat(f32, label[sep + 1 ..]);
                 if (!std.math.isFinite(offset) or offset < 0) return error.InvalidScroll;
-                const target = try scrollTarget(&eng.core, label[0..sep], false);
+                const selector = label[0..sep];
+                const target = scrollTarget(&eng.core, selector, false) catch |err| blk: {
+                    if (err != error.TestTargetMissing or !std.mem.startsWith(u8, selector, "text:\"")) return err;
+                    const id = try visualTargetOn(native, &eng.core, selector);
+                    if (eng.core.getNode(id).?.tag != .editor) return err;
+                    break :blk id;
+                };
+                if (eng.core.getNode(target).?.tag == .editor) {
+                    if (!try editorCommand(eng, native, target, .{ .scrollY = offset })) return error.EditorMismatch;
+                    try drainSurfaceEvents(eng, native, runtime);
+                    continue;
+                }
                 const node = eng.core.getNode(target).?;
                 const frame = node.last_frame orelse return error.MissingFrame;
                 const content = node.last_scroll_content_size orelse return error.MissingFrame;

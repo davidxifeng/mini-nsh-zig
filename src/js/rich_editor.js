@@ -1085,7 +1085,15 @@ export function RichEditor(props) {
     inputAccessoryView:null
   };
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
-  bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...flattenStyle(props.style)}));
+  const intrinsic = signal(0);
+  let extent;
+  const rowHeight = () => contentStyle().lineHeight ?? props.styles?.nodes?.paragraph?.lineHeight ??
+    (contentStyle().fontSize ?? 14)*1.2;
+  bindProp(parent,"style",() => {
+    const style = flattenStyle(props.style) ?? {};
+    const auto = style.height == null && style.flex == null && style.flexGrow == null;
+    return {position:"relative",overflow:"hidden",...style,...(auto ? {height:intrinsic() || rowHeight()} : {})};
+  });
   const factories = new Map(), mounted = new Map();
   for (const extension of session.extensions) {
     const render = extension.addNodeView?.();
@@ -1238,10 +1246,10 @@ export function RichEditor(props) {
     autoIndent:false, autoClose:false, softWrap:true, scrollBeyondLastLine:false,
     get fontSize() {return contentStyle().fontSize;},
     get fontFamily() {return contentStyle().fontFamily;},
-    get lineHeight() {return contentStyle().lineHeight;},
+    get lineHeight() {return rowHeight();},
     get style() {
       const c = contentStyle();
-      return {flex:1,color:c.color,paddingHorizontal:c.paddingHorizontal ?? c.padding ?? (hasLists() ? 26 : undefined),
+      return {flex:1,color:c.color,paddingHorizontal:c.paddingHorizontal ?? c.paddingLeft ?? c.padding ?? (hasLists() ? 26 : undefined),
         paddingVertical:c.paddingVertical ?? c.paddingTop ?? c.padding};
     },
     get decorations() {
@@ -1249,7 +1257,15 @@ export function RichEditor(props) {
       return richViewDecorations(session,host.buffer,props.styles ?? {},viewSizes);
     },
     onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
-    onScroll:e => props.onScroll?.(e),
+    onScroll:e => {
+      const size = e.contentSize;
+      if (size.width !== extent?.width || size.height !== extent?.height) {
+        extent = size;
+        intrinsic.set(size.height);
+        props.onContentSizeChange?.({contentSize:size});
+      }
+      if (alive) props.onScroll?.(e);
+    },
     ref:node => {
       if (node) Object.assign(node,{scrollToPosition,setSelection:(a,h=a) => session.run(setTextSelection(a,h))});
       if (props.ref?.set) props.ref.set(node ?? null);

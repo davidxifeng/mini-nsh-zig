@@ -795,7 +795,8 @@ static void editor_fill_paths(NSArray *paths) {
     CGFloat size = MAX(1,MIN(512,[spec[@"size"] doubleValue]));
     NSString *family = spec[@"family"];
     NSFont *font = family.length ? [NSFont fontWithName:family size:size] : nil;
-    if (!font) font = [NSFont monospacedSystemFontOfSize:size weight:NSFontWeightRegular];
+    if (!font) font = self.richGeometry ? [NSFont systemFontOfSize:size weight:NSFontWeightRegular] :
+        [NSFont monospacedSystemFontOfSize:size weight:NSFontWeightRegular];
     NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
     para.minimumLineHeight = MAX(1,MIN(2048,[spec[@"lineHeight"] doubleValue]));
     para.lineBreakMode = NSLineBreakByWordWrapping;
@@ -1344,11 +1345,15 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"pasteText"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
-        } else if ([key isEqual:@"autoCorrect"] || [key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
+        } else if ([key isEqual:@"scrollY"] || [key isEqual:@"autoCorrect"] || [key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else return false;
     }
     NSResponder *before = s->window.firstResponder;
+    if (cmd[@"scrollY"]) {
+        [v apply:@{@"scroll":@[@0,cmd[@"scrollY"]]}];
+        [v finishLayout];
+    }
     if (cmd[@"autoCorrect"] && (![cmd[@"autoCorrect"] isEqual:@(v.automaticSpellingCorrectionEnabled)] ||
         ![cmd[@"autoCorrect"] isEqual:@(v.continuousSpellCheckingEnabled)])) return false;
     if (cmd[@"holdSyntax"]) {
