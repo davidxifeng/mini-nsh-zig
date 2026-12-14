@@ -4,9 +4,11 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 repo = Path(__file__).resolve().parents[1]
 binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
@@ -73,6 +75,21 @@ class Gateway(BaseHTTPRequestHandler):
         elif self.path == "/api/release":
             self.server.release.set()
             self.reply(b"yes")
+        elif self.path == "/api/watch/first":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"A")
+            if self.server.release.wait(12):
+                self.wfile.write(b"B")
+                self.connection.settimeout(12)
+                try:
+                    if self.connection.recv(1) == b"":
+                        self.server.retired.set()
+                except ConnectionResetError:
+                    self.server.retired.set()
+        elif self.path == "/api/watch/next":
+            self.reply(b"C" if self.server.retired.wait(5) else b"old transport still live")
         elif self.path == "/api/started":
             self.reply(b"both reading" if all(e.wait(3) for e in self.server.reading.values()) else b"not yet")
         elif self.path in ("/api/stalled", "/api/superseded"):
@@ -138,6 +155,54 @@ def exercise(server, root):
                                    "/upload", "/api/seen", "/stop", "/api/seen", "/api/image"], server.requests
 
 
+def reload_stream(server, root):
+    """The live pipe survives a failed staging VM and stops on replacement."""
+    server.release = threading.Event()
+    server.retired = threading.Event()
+    server.requests = []
+    fixture = repo / "tests/compat/Http"
+    shutil.copyfile(fixture / "nsh.json", root / "nsh.json")
+    entry = root / "App.tsx"
+    source = (fixture / "Reload.tsx").read_text()
+    entry.write_text(source)
+    port = str(server.server_port)
+    steps = [dict(showing="first 1"), dict(showing="first 1", overlay=True),
+             dict(showing="first 2", overlay=True), dict(showing="next complete 1", replaced=True)]
+    args = [binary, "--headless", "--trace", "--tsx", entry, "--watch", "--watch-editor", json.dumps(steps),
+            "--test-http-port", port, "--host-params", json.dumps({"base":"http://127.0.0.1:" + port})]
+    log = root / "stream.log"
+    with log.open("w") as out, subprocess.Popen(args, stdout=out, stderr=out) as proc:
+        try:
+            for i, revision in enumerate(["broken", None, "next"], 1):
+                deadline = time.monotonic() + 12
+                while f"watch_editor={i} " not in log.read_text():
+                    if proc.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError(log.read_text())
+                    time.sleep(0.01)
+                if revision:
+                    tmp = entry.with_suffix(".tmp")
+                    tmp.write_text(source.replace('String("first")', f'String("{revision}")'))
+                    tmp.replace(entry)
+                else:
+                    server.release.set()
+            if proc.wait(timeout=15):
+                raise RuntimeError(log.read_text())
+        finally:
+            server.release.set()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    output = log.read_text()
+    assert "reject staged stream" in output and "watch_editor=4 " in output, output
+    assert server.retired.is_set(), output
+    # The rejected staging VM and the retired original each cancel once.
+    # The published replacement is the only response to reach EOF.
+    stats = [line for line in output.splitlines() if "fetch_started=" in line]
+    assert stats == [f"[trace] fetch_started=1 finished=1 aborted={n} listeners=0 transport_pending=0"
+                     for n in (1, 1, 0)], output
+    print("stream reload passed, no remaining fetch listeners or pending transports")
+
+
 def image_lifecycle(server, root):
     entry = repo / "tests/compat/Http/Images.tsx"
     packed = root / "images.nshbc"
@@ -161,5 +226,6 @@ if __name__ == "__main__":
         try:
             exercise(gateway, Path(folder))
             image_lifecycle(gateway, Path(folder))
+            reload_stream(gateway, Path(folder))
         finally:
             gateway.shutdown()
