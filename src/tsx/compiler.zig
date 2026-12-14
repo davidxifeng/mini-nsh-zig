@@ -176,9 +176,9 @@ const Parser = struct {
 
     fn bind(self: *Parser, name: []const u8, depth: usize, kind: RefBinding.Kind) !void {
         if (name.len == 0) return;
-        // Only a parameter with a potentially mutable outer name can
-        // affect ref lowering. False positives cost a name comparison.
-        if (kind == .candidate and self.mutable_initials & initial(name) == 0) return;
+        // Readonly bindings matter only when shadowing a mutable ref.
+        // The bitset may overestimate, never hide a writable target.
+        if (kind != .writable and self.mutable_initials & initial(name) == 0) return;
         if (kind == .writable) self.mutable_initials |= initial(name);
         try self.bindings.append(self.alloc, .{ .name = name, .depth = @intCast(depth), .kind = kind });
     }
@@ -1040,13 +1040,14 @@ const Parser = struct {
             // A newline ends a declaration only if the next token cannot
             // continue its initializer. Preserve multiline calls, members,
             // binary operators and comma-separated declarations.
-            const asi = !binding and (!operand or prev == '}') and self.pos != gap and
+            const concise = self.bindings.items.len > b.binding_base and self.bindings.items[self.bindings.items.len - 1].kind == .concise;
+            const asi = (declaring.* or concise) and !binding and (!operand or prev == '}') and self.pos != gap and
                 std.mem.indexOfAny(u8, self.src[gap..self.pos], "\r\n") != null and
                 ((isIdentStart(c) and !self.looksLikeTypeDecl("in") and !self.looksLikeTypeDecl("instanceof")) or
                     std.ascii.isDigit(c) or c == '{' or c == '"' or c == '\'' or
                     (c == '!' and self.peekAt(1) != '=') or ((c == '+' or c == '-') and self.peekAt(1) == c));
             if (c == ';' or asi) declaring.* = false;
-            if (asi or c == ';' or c == ',' or c == ')' or c == ']' or c == '}' or c == ':') {
+            if (concise and (asi or c == ';' or c == ',' or c == ')' or c == ']' or c == '}' or c == ':')) {
                 while (self.bindings.items.len > b.binding_base) {
                     const top = &self.bindings.items[self.bindings.items.len - 1];
                     if (top.kind != .concise or top.depth != stack.len) break;
@@ -1193,17 +1194,19 @@ const Parser = struct {
                     while (self.modifier()) property = true;
                 }
                 const ident = self.word();
-                b.last_ident = ident;
-                if (binding and declaring.*) {
-                    try self.bind(ident, stack.len, if (writable.*) .writable else .readonly);
-                } else if (parameter or (binding and prev == '.')) {
-                    try self.bind(ident, stack.len, .candidate);
-                } else if ((scope == 'p' or scope == 'a') and (prev == '{' or prev == '[' or prev == ',' or prev == ':' or binding)) {
-                    // In {field: local}, only local is a binding.
-                    const pattern = stack[stack.len - 1];
-                    var look = self.*;
-                    try look.skipWsAndComments(null);
-                    if (look.peek() != ':') try self.bind(ident, pattern.pattern_depth, pattern.pattern);
+                if (self.mutable_initials != 0 or (binding and writable.*) or scope == 'p' or scope == 'a') {
+                    b.last_ident = ident;
+                    if (binding and declaring.*) {
+                        try self.bind(ident, stack.len, if (writable.*) .writable else .readonly);
+                    } else if (parameter or (binding and prev == '.')) {
+                        try self.bind(ident, stack.len, .candidate);
+                    } else if ((scope == 'p' or scope == 'a') and (prev == '{' or prev == '[' or prev == ',' or prev == ':' or binding)) {
+                        // In {field: local}, only local is a binding.
+                        const pattern = stack[stack.len - 1];
+                        var look = self.*;
+                        try look.skipWsAndComments(null);
+                        if (look.peek() != ':') try self.bind(ident, pattern.pattern_depth, pattern.pattern);
+                    }
                 }
                 if (folding) token = if (prev == '.') .ident else Token.word(ident);
                 // Common JSX property/key and read path. No statement or TS
@@ -1360,7 +1363,7 @@ const Parser = struct {
                     try self.skipWsAndComments(null);
                     if (self.peek() != '{' and !self.startsWith("=>")) self.pos = save;
                 } else self.pos = save;
-                if (scope == '(' or scope == 'P') self.finishParams(stack.len);
+                if (self.mutable_initials != 0 and (scope == '(' or scope == 'P')) self.finishParams(stack.len);
                 self.jsx_allowed = statement;
                 b.can_assert = !statement;
                 continue;
