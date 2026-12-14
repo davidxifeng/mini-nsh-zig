@@ -53,7 +53,7 @@ pub fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
 
 extern fn qjs_plugin_declarations(index: usize) ?[*:0]const u8;
 
-pub fn generate(io: std.Io, path: []const u8) !void {
+pub fn generate(io: std.Io, path: []const u8, native_mode: enum { registered, preserve }) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const project = try @import("mini_nsh").js.project.projectDeclarations(arena.allocator(), io, path);
@@ -65,13 +65,24 @@ pub fn generate(io: std.Io, path: []const u8) !void {
     defer types.close(io);
     const module = try subdir(io, types, "nsh");
     defer module.close(io);
-    var native: std.ArrayList(u8) = .empty;
-    var i: usize = 0;
-    while (qjs_plugin_declarations(i)) |defs| : (i += 1) {
-        try native.appendSlice(arena.allocator(), std.mem.span(defs));
-        try native.append(arena.allocator(), '\n');
+    switch (native_mode) {
+        .preserve => {
+            // Plain init never loads a project's native code. An empty plugin
+            // registry therefore says nothing about the existing declarations.
+            if (module.createFile(io, "native.d.ts", .{ .exclusive = true })) |file| {
+                file.close(io);
+            } else |err| if (err != error.PathAlreadyExists) return err;
+        },
+        .registered => {
+            var native: std.ArrayList(u8) = .empty;
+            var i: usize = 0;
+            while (qjs_plugin_declarations(i)) |defs| : (i += 1) {
+                try native.appendSlice(arena.allocator(), std.mem.span(defs));
+                try native.append(arena.allocator(), '\n');
+            }
+            try update(io, module, "native.d.ts", native.items);
+        },
     }
-    try update(io, module, "native.d.ts", native.items);
     try update(io, module, "index.d.ts", declarations);
     try update(io, module, "tokens.d.ts", project.tokens);
     try update(io, module, "translations.d.ts", project.translations);

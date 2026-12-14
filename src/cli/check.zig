@@ -128,7 +128,7 @@ fn execute(init: std.process.Init, report: *Report, path: Str, override: ?Str, e
     const entry = try @import("entry.zig").resolve(init, path, true);
     report.root = entry.root;
     _ = try @import("zig_extension.zig").prepare(init, entry, false, false);
-    try @import("project_types.zig").generate(init.io, entry.root);
+    try @import("project_types.zig").generate(init.io, entry.root, .registered);
     const tsc = try typescript.resolve(init, override);
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(a, &.{ tsc, "-p", "." });

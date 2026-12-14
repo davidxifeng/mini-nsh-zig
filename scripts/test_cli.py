@@ -117,6 +117,9 @@ with tempfile.TemporaryDirectory() as tmp:
     ts = root / ".nsh/types/nsh/native.d.ts"
     assert "increment(arg0: number): number" in ts.read_text()
     stamp = ts.stat().st_mtime_ns
+    # A plain init must preserve existing signatures without executing Zig.
+    cli("init", root, env={**os.environ, "NSH_ZIG": "/usr/bin/false"})
+    assert "increment(arg0: number): number" in ts.read_text()
     cli("check", root)
     assert stamp == ts.stat().st_mtime_ns
     assert "[zig] hit" in cli("run", root, "--trace", "--headless", "--press", "Tap", "--expect-text", "1").stderr

@@ -180,7 +180,7 @@ fn startHost(init: std.process.Init) !void {
         }
         const app = try @import("cli/entry.zig").resolve(init, if (args.len == 3) args[2] else ".", true);
         _ = try @import("cli/zig_extension.zig").prepare(init, app, false, false);
-        try @import("cli/project_types.zig").generate(init.io, app.root);
+        try @import("cli/project_types.zig").generate(init.io, app.root, .registered);
         return;
     }
 
@@ -411,7 +411,7 @@ fn startHost(init: std.process.Init) !void {
                 title = try init.arena.allocator().dupeSentinel(u8, name, 0);
             };
             if (cmd == .dev) {
-                try @import("cli/project_types.zig").generate(init.io, app.root);
+                try @import("cli/project_types.zig").generate(init.io, app.root, .registered);
                 watch_mode = !plan.enabled() or watch_editor != null or child_timeout != null;
             }
         }
