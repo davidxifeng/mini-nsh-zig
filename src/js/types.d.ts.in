@@ -112,7 +112,9 @@ declare var ReadableStream: typeof globalThis extends {onmessage: any; ReadableS
   new(source: NshStreamSource<ReadableByteStreamController> & {type:"bytes"; autoAllocateChunkSize?:number},
       strategy?:{highWaterMark?:number}): ReadableStream<Uint8Array<ArrayBuffer>>;
   new<R=any>(source?: NshStreamSource<ReadableStreamDefaultController<R>>, strategy?:NshStreamStrategy<R>): ReadableStream<R>;
-  from<R>(input:Iterable<R>|AsyncIterable<R>):ReadableStream<Awaited<R>>;
+  from<R>(input:AsyncIterable<R>):ReadableStream<R>;
+  from<R>(input:Iterable<R>):ReadableStream<Awaited<R>>;
+  from<R>(input:Iterable<R>|AsyncIterable<R>):ReadableStream<R|Awaited<R>>;
 };
 declare var ReadableStreamDefaultController: typeof globalThis extends {onmessage:any; ReadableStreamDefaultController:infer T} ? T : {prototype:ReadableStreamDefaultController; new(token:never):ReadableStreamDefaultController};
 declare var ReadableStreamBYOBRequest: typeof globalThis extends {onmessage:any; ReadableStreamBYOBRequest:infer T} ? T : {prototype:ReadableStreamBYOBRequest; new(token:never):ReadableStreamBYOBRequest};

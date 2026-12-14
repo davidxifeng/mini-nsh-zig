@@ -1719,6 +1719,7 @@ run_case tests/compat/BufferAllocation.tsx --expect-text "Buffer allocation pass
 run_case tests/compat/Crypto.tsx --expect-text "crypto passed"
 run_case tests/compat/PipeLifetime.tsx --expect-text "pipe lifetimes passed"
 run_case tests/compat/ByteHandoff.tsx --expect-text "byte handoff passed"
+run_case tests/compat/IteratorLifetime.tsx --expect-text "iterator lifetimes passed"
 run_case tests/compat/ReadLifetime.tsx --expect-text "read lifetimes passed"
 run_case tests/compat/StreamLifetime.tsx --expect-text "stream lifetimes passed"
 run_case tests/compat/Streams.tsx --expect-text "streams passed"

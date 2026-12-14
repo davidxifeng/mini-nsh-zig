@@ -379,14 +379,24 @@
       Promise.resolve(source.start?.(ctl)).then(() => { s.started = true; s.requestPull(); }, e => s.fail(e));
     }
     static from(input) {
-      const it = input[Symbol.asyncIterator]?.() ?? input[Symbol.iterator]();
+      const asyncMethod = input[Symbol.asyncIterator];
+      const method = asyncMethod ?? input[Symbol.iterator];
+      function object(value) {
+        if (value === null || (typeof value !== "object" && typeof value !== "function"))
+          throw TypeError("invalid iterator result");
+        return value;
+      }
+      const it = object(Reflect.apply(method,input,[])), next = it.next;
       return new ReadableStream({
         async pull(ctl) {
-          const item = await it.next();
+          const item = object(await Reflect.apply(next,it,[]));
           if (item.done) ctl.close();
-          else ctl.enqueue(await item.value);
+          else ctl.enqueue(asyncMethod == null ? await item.value : item.value);
         },
-        cancel(reason) { return it.return?.(reason); }
+        async cancel(reason) {
+          const close = it.return;
+          if (close != null) object(await Reflect.apply(close,it,[reason]));
+        }
       }, {highWaterMark:0});
     }
     get used() { return slot(this).used; }
@@ -401,28 +411,45 @@
       if (this.locked) throw TypeError("stream locked");
       return slot(this).cancel(reason);
     }
-    values({preventCancel = false} = {}) {
-      const reader = this.getReader();
-      let ended = false;
-      function end() { ended = true; reader.releaseLock(); }
+    values(options) {
+      const preventCancel = !!options?.preventCancel;
+      let reader = this.getReader(), ongoing, count = 0;
+      function release() {
+        reader.releaseLock();
+        reader = null;
+      }
+      // Serialize only overlapping calls. In particular return() must not
+      // cancel a read which an earlier next() still owns.
+      async function step(previous, closing, value) {
+        if (previous) {
+          try { await previous; } catch { /* only the first next rejects */ }
+        }
+        try {
+          if (!reader) return {value,done:true};
+          if (closing) {
+            const cleanup = !preventCancel && reader.cancel(value);
+            release();
+            await cleanup;
+            return {value,done:true};
+          }
+          try {
+            const part = await read(reader);
+            if (part.done) release();
+            return part;
+          } catch (e) { release(); throw e; }
+        } finally {
+          if (--count === 0) ongoing = undefined;
+        }
+      }
+      function queue(closing,value) {
+        if (!reader && !ongoing) return Promise.resolve({value,done:true});
+        ++count;
+        return ongoing = step(ongoing,closing,value);
+      }
       return {
         [Symbol.asyncIterator]() { return this; },
-        async next() {
-          if (ended) return {done:true};
-          try {
-            const part = await reader.read();
-            if (part.done) end();
-            return part;
-          } catch (e) { end(); throw e; }
-        },
-        async return(value) {
-          if (!ended) {
-            const result = !preventCancel && reader.cancel(value);
-            end();
-            await result;
-          }
-          return {value,done:true};
-        },
+        next() { return queue(false); },
+        return(value) { return queue(true,value); },
       };
     }
     [Symbol.asyncIterator]() { return this.values(); }
