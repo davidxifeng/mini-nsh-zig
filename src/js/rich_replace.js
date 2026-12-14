@@ -1,0 +1,123 @@
+// Strict JSON ReplaceStep. Unlike an insertion command this must not fit
+// invalid input by dropping a wrapper or inventing an empty paragraph.
+function richReplaceStep(session,{from,to,slice,structure}) {
+  if (to < from) throw RangeError("Inverted replacement range");
+  const a = [], b = [];
+  const left = session.position(from,a);
+  const right = session.position(to,b);
+  const {openStart=0,openEnd=0,content=[]} = slice ?? {};
+  const base = left.depth-openStart;
+  if (!Array.isArray(content) || !Number.isInteger(openStart) || !Number.isInteger(openEnd) ||
+      openStart < 0 || openEnd < 0 || base < 0 || base !== right.depth-openEnd ||
+      (!content.length && (openStart || openEnd)))
+    throw Error("Inconsistent open depths");
+  const schema = richViewSchema(session);
+  // NSH content_between walks closing then opening tokens. A structural
+  // step may remove the gap between blocks, but must not consume content.
+  if (structure) {
+    let dist = to-from, depth = left.depth, after = left.index+Number(from !== left.at);
+    while (dist && depth && after === (a[depth].parent.content?.length ?? 0)) {
+      after = a[--depth].index+1;
+      --dist;
+    }
+    let node = a[depth].parent.content?.[after];
+    while (dist-- > 0) {
+      if (!node || !schema.spec.nodes[node.type]?.content) throw Error("structure replace would overwrite content");
+      node = node.content?.[0];
+    }
+  }
+  // Detach only the incoming fragment. Preserve the identities of untouched
+  // nodes, including mounted atoms and the persistent history snapshots.
+  let middle = [];
+  const incoming = content.length ? JSON.parse(JSON.stringify(content)) : content;
+  for (let i=0; i<incoming.length; ++i)
+    richAppend(middle,schema.normalize(incoming[i],i === 0 ? openStart : 0,i === incoming.length-1 ? openEnd : 0));
+  const inserted = middle.reduce((size,n) => size+richNodeSize(n,session.atomTypes),0)-openStart-openEnd;
+  let shared = 0;
+  while (shared < base && a[shared].index === b[shared].index) ++shared;
+
+  // Cut one edge along the resolved position. A text offset is in UTF-16
+  // units, whereas the positions on every enclosing level fall between nodes.
+  function edge(path,{at,depth,child},pos,before) {
+    const nodes = path[depth].parent.content ?? [], i = path[depth].index;
+    const part = before ? nodes.slice(0,i) : nodes.slice(i);
+    if (pos !== at) {
+      const offset = pos-at;
+      if (before) part.push({...child,text:child.text.slice(0,offset)});
+      else part[0] = {...child,text:child.text.slice(offset)};
+    }
+    let out = part;
+    for (let d=depth-1; d>=shared; --d) {
+      const {parent,index} = path[d];
+      const node = {...parent.content[index],content:out};
+      out = before ? parent.content.slice(0,index).concat(node) : [node].concat(parent.content.slice(index+1));
+    }
+    return out;
+  }
+  function close(node,children) {
+    schema.checkContent(node.type,children);
+    const result = {...node,content:children};
+    if (!children.length) delete result.content;
+    return result;
+  }
+  // Like NSH's replace_three_way, the left node supplies the markup.
+  // If both joins share a spine, validate it only after closing its far end.
+  function join(l,r,depth,pending=0) {
+    if (!depth) {
+      if (!l.length || !r.length) return l.concat(r);
+      if (l.at(-1).type !== "text" || r[0].type !== "text") return l.concat(r);
+      const out = l.slice();
+      richAppend(out,r[0]);
+      return out.concat(r.slice(1));
+    }
+    const x = l.at(-1), y = r[0];
+    if (!x || !y || !schema.spec.nodes[x.type]?.content || !schema.spec.nodes[y.type]?.content)
+      throw Error("Invalid open slice");
+    if (x.type !== y.type && !schema.nodes.some(type =>
+        schema.fits(x.type,[{type}]) && schema.fits(y.type,[{type}])))
+      throw Error("Cannot join "+y.type+" onto "+x.type);
+    const open = r.length === 1 && pending > 0;
+    const children = join(x.content ?? [],y.content ?? [],depth-1,open ? pending-1 : 0);
+    return l.slice(0,-1).concat(open ? {...x,content:children} : close(x,children),r.slice(1));
+  }
+  const prefix = edge(a,left,from,true), suffix = edge(b,right,to,false);
+  const start = left.depth-shared, end = right.depth-shared;
+  if (middle.length) {
+    for (let d=base; d>shared; --d) middle = [{...a[d].parent,content:middle}];
+    middle = join(prefix,middle,start,end);
+  } else middle = prefix;
+  let doc = close(a[shared].parent,join(middle,suffix,end));
+  for (let d=shared-1; d>=0; --d) {
+    const {parent,index} = a[d], children = parent.content.slice();
+    children[index] = doc;
+    doc = {...parent,content:children};
+  }
+  const prepared = richIndex(doc,session);
+  // StepMap with positive association. A replacement keeps its left edge,
+  // while an insertion moves an endpoint at that position past the new text.
+  const map = p => p < from || p === from && from < to ? p :
+    p < to ? from+inserted : p+inserted-(to-from);
+  const selection = richMapSelection(session.selection,prepared,map,p => p >= from && p < to);
+  return {doc,prepared,selection};
+}
+
+function richMapSelection(selection,index,map,deleted) {
+  const {rows,size} = index;
+  const all = () => ({...richSelection(0,size),kind:"all",type:"all"});
+  if (selection.type === "all" || !rows.length) return all();
+  const anchor = map(selection.anchor);
+  if (selection.type === "node" && !deleted(selection.anchor)) {
+    const end = anchor+selection.to-selection.from;
+    if (end <= size) return {...richSelection(anchor,end),kind:"node",type:"node"};
+  }
+  const head = selection.type === "node" ? anchor : map(selection.head);
+  const i = richRowIndex(rows,head), row = rows[i];
+  if (!row.atom && head >= row.from && head <= row.to) {
+    const start = richRow(rows,anchor);
+    return richSelection(!start.atom && anchor >= start.from && anchor <= start.to ? anchor : head,head);
+  }
+  const next = head <= row.from ? row : rows[i+1];
+  const near = next ?? row;
+  if (near.atom) return {...richSelection(near.from,near.to),kind:"node",type:"node"};
+  return richSelection(next ? next.from : near.to);
+}

@@ -37,7 +37,11 @@ export class RichSchema {
   }
   check(doc) {
     if (doc.type !== this.topNode) throw Error("Expected "+this.topNode);
-    const normalize = (n,mark=false) => {
+    return this.normalize(doc);
+  }
+  // A slice can leave its two boundary paths incomplete until the join.
+  normalize(node,openStart=0,openEnd=0) {
+    const normalize = (n,start,end,mark=false) => {
       const specs = mark ? this.spec.marks : this.spec.nodes;
       if (!specs || !Object.hasOwn(specs,n.type)) throw Error("Unknown rich type "+n.type);
       const spec = specs[n.type], out = {type:n.type};
@@ -54,14 +58,19 @@ export class RichSchema {
         if (typeof n.text !== "string" || !n.text) throw Error("Expected nonempty text");
         out.text = n.text;
       }
-      const children = (n.content ?? []).map(c => normalize(c));
-      if (!this.fits(n.type,children) || spec.marks === "" && children.some(c => c.marks?.length))
-        throw Error("Invalid content for "+n.type);
+      if ((start || end) && !spec.content) throw Error("Open slice ends at a leaf");
+      const children = (n.content ?? []).map((c,i,a) =>
+        normalize(c,i===0 && start ? start-1 : 0,i===a.length-1 && end ? end-1 : 0));
+      if (!start && !end) this.checkContent(n.type,children);
       if (children.length) out.content = children;
-      if (n.marks?.length) out.marks = n.marks.map(m => normalize(m,true));
+      if (n.marks?.length) out.marks = n.marks.map(m => normalize(m,0,0,true));
       return out;
     };
-    return normalize(doc);
+    return normalize(node,openStart,openEnd);
+  }
+  checkContent(type,children) {
+    if (!this.fits(type,children) || this.spec.nodes[type].marks === "" && children.some(c => c.marks?.length))
+      throw Error("Invalid content for "+type);
   }
   parse(content,format) {
     if (format === "json" && typeof content === "string") content = JSON.parse(content);

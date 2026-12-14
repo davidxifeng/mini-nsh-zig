@@ -35,6 +35,7 @@ const source =
     @embedFile("rich_html.js") ++ "\n" ++
     @embedFile("rich_schema.js") ++ "\n" ++
     @embedFile("rich_search.js") ++ "\n" ++
+    @embedFile("rich_replace.js") ++ "\n" ++
     @embedFile("rich_commands.js") ++ "\n" ++
     @embedFile("rich_extensions.js") ++ "\n" ++
     @embedFile("rich_plugins.js") ++ "\n" ++

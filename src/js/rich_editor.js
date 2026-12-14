@@ -136,14 +136,17 @@ function richIndex(doc,session) {
   if (session.tableOptions) richProjection(result);
   return result;
 }
-function richRow(rows,pos,key="from") {
+function richRowIndex(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
   while (lo+1 < hi) {
     const mid = (lo+hi) >>> 1;
     if (pos < rows[mid][key]) hi = mid;
     else lo = mid;
   }
-  return rows[lo];
+  return lo;
+}
+function richRow(rows,pos,key) {
+  return rows[richRowIndex(rows,pos,key)];
 }
 function richSlice(row,from,to,dest=[],transform) {
   let at = row.from;
@@ -372,7 +375,7 @@ export class RichEditorSession {
     }
   }
   // Walk a single root-to-leaf path, using the index for subtree sizes.
-  position(pos) {
+  position(pos,path) {
     if (!Number.isInteger(pos) || pos < 0 || pos > this.index.size) throw RangeError("Invalid document position "+pos);
     const {containers} = this.index;
     let parent = this._doc, start = 0, end = this.index.size, depth = 0;
@@ -386,6 +389,7 @@ export class RichEditorSession {
         at = next;
       }
       const child = nodes[index];
+      if (path) path.push({parent,index});
       if (pos === at || !containers.has(child))
         return {parent,child,index,start,end,depth,at};
       parent = child;
@@ -482,9 +486,9 @@ export class RichEditorSession {
     }
     // Consumed and evicted ids are ordinary transaction JSON again.
     const parts = (tr.steps ?? []).map(step => {
-      if (step.stepType !== "replace" || step.slice?.openStart || step.slice?.openEnd)
+      if (step.stepType !== "replace")
         throw Error("Unsupported rich transaction step "+step.stepType);
-      return {type:"replace",range:step,content:step.slice?.content ?? []};
+      return {type:"replaceStep",step};
     });
     if (tr.selection) {
       const s = tr.selection;
@@ -779,6 +783,8 @@ export class RichEditorSession {
       doc = draft._doc;
       selection = draft.selection;
       stored = cmd.storedMarks === undefined ? draft.storedMarks : cmd.storedMarks;
+    } else if (type === "replaceStep") {
+      ({doc,selection,prepared} = richReplaceStep(this,cmd.step));
     } else if (type === "insertContent" || type === "replace") {
       if (typeof cmd.content === "string" && !cmd.format)
         return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin,updateSelection:cmd.updateSelection},commit);
