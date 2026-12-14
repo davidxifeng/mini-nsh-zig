@@ -456,7 +456,7 @@ export class RichEditorSession {
   // consumers can patch a draft without writing through to the undo stack.
   getMarkdown() { return richMarkdown(this._doc.content,this.atomTypes); }
   getHTML() { return richHTML(this._doc.content,this.atomTypes); }
-  getText() { return this.index.atoms.size ? richPlain(this._doc.content,this.atomTypes) : this.index.text; }
+  getText() { return this.index.atoms.size || this.tableOptions ? richPlain(this._doc.content,this.atomTypes) : this.index.text; }
   getJSON() { return JSON.parse(JSON.stringify(this._doc)); }
   get doc() { return this.snapshot ? this.getJSON() : this._doc; }
   get undoDepth() { return this.past.length; }
@@ -619,7 +619,11 @@ export class RichEditorSession {
       try { return this.applyCommand(typeof custom === "function" ? custom(cmd.args) : custom,commit); }
       finally { this.resolving.delete(type); }
     }
-    if (type === "limit") {
+    if (type === "table") {
+      const result = richTableEdit(this,cmd);
+      if (!result) return false;
+      ({doc,selection} = result);
+    } else if (type === "limit") {
       if (!this.countOptions || cmd.limit != null && (!Number.isInteger(cmd.limit) || cmd.limit < 0)) return false;
       stored = this.storedMarks;
     } else if (type === "dismiss" || type === "suggestionOpen" || type === "replaceSuggestion" || type === "suggestionKey") {

@@ -82,6 +82,8 @@ function richInstall(session,options) {
   session.extensions = installed.sort((a,b)=>b.priority-a.priority);
   for (const e of session.extensions) {
     const opts = e.options;
+    if (e.name === "tableKit" && opts.table !== false) session.tableOptions = opts.table ?? {};
+    if (e.name === "table") session.tableOptions = opts;
     if (e.name === "heading") session.levels = opts.levels;
     if (e.name === "history") session.plugins.push(history(opts));
     if (e.name === "link") session.plugins.push(link(opts));

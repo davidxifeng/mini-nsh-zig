@@ -1866,7 +1866,7 @@ declare module "nsh/base" {
     marks?: {type:string;attrs?:Record<string,unknown>}[];
   }
   export interface RichSelection {
-    type: "text" | "node" | "all"; kind: "text" | "node" | "all"; anchor: number; head: number; from: number; to: number; empty: boolean;
+    type: "text" | "node" | "all" | "cell"; kind: "text" | "node" | "all" | "cell"; anchorCell?:number; headCell?:number; anchor: number; head: number; from: number; to: number; empty: boolean;
   }
   export class RichExtension {
     private constructor();
@@ -1934,6 +1934,34 @@ declare module "nsh/base" {
   export const Typography: RichExtension;
   export const ListKeymap: RichExtension;
   export const TableKit: RichExtension;
+  export const RichTable: RichExtension;
+  export const RichTableHeader: RichExtension;
+  export const RichTableRow: RichExtension;
+  export const RichTableCell: RichExtension;
+  export interface RichMoveTableOptions {from:number;to:number;select?:boolean;table?:number}
+  export function insertTable(options?:{rows?:number;cols?:number;withHeaderRow?:boolean}):RichCommand;
+  export function setCellSelection(options:{anchorCell:number;headCell?:number}):RichCommand;
+  export function setCellAttribute(name:string,value:unknown):RichCommand;
+  export function setColumnWidth(options:{col:number;width?:number|null;table?:number}):RichCommand;
+  export function setRowHeight(options:{row:number;height?:number|null;table?:number}):RichCommand;
+  export function moveTableRow(options:RichMoveTableOptions):RichCommand;
+  export function moveTableColumn(options:RichMoveTableOptions):RichCommand;
+  export function addColumnBefore():RichCommand;
+  export function addColumnAfter():RichCommand;
+  export function deleteColumn():RichCommand;
+  export function addRowBefore():RichCommand;
+  export function addRowAfter():RichCommand;
+  export function deleteRow():RichCommand;
+  export function deleteTable():RichCommand;
+  export function mergeCells():RichCommand;
+  export function splitCell():RichCommand;
+  export function mergeOrSplit():RichCommand;
+  export function toggleHeaderColumn():RichCommand;
+  export function toggleHeaderRow():RichCommand;
+  export function toggleHeaderCell():RichCommand;
+  export function goToNextCell():RichCommand;
+  export function goToPreviousCell():RichCommand;
+  export function fixTables():RichCommand;
   export interface RichSuggestionOptions {
     key?:string; char?:string; allowSpaces?:boolean; allowToIncludeChar?:boolean; allowedPrefixes?:string[];
     anyPrefix?:boolean; startOfLine?:boolean; captureKeys?:string[]; decorationClass?:string; decorationEmptyClass?:string;

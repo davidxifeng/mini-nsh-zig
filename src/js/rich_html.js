@@ -34,6 +34,7 @@ function richPlain(nodes,types,separator="\n") {
     if (node.type === "text") return node.text;
     if (node.type === "hardBreak") return "\n";
     if (types.has(node.type)) return richAtomText(types,node);
+    if (node.type === "tableRow") return richPlain(node.content ?? [],types,"\t");
     if (richTextBlock(node)) return richPlain(node.content ?? [],types,"");
     return richPlain(node.content ?? [],types);
   }).join(separator);
