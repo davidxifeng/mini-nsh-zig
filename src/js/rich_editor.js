@@ -238,7 +238,7 @@ export const redo = () => ({type:"redo"});
 export const createRichEditor = options => new RichEditorSession(options);
 
 function richHas(node,name,attrs) {
-  return node.type === name && (!attrs || Object.keys(attrs).every(k => node.attrs?.[k] === attrs[k]));
+  return (name == null || node.type === name) && (!attrs || Object.keys(attrs).every(k => node.attrs?.[k] === attrs[k]));
 }
 function richMarksAt(row,pos) {
   if (pos <= row.from) return row.node.content?.[0]?.marks ?? [];

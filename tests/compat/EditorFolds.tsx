@@ -16,7 +16,7 @@ mount(() => <View style={{backgroundColor:"#ffffff"}}>
     const last = await ref.rangeBounds({start:pos(7),end:pos(7,1)});
     read.set([hidden.length,last[0]?.bounds.origin.y,show(await ref.folds())].join("/"));
   }}/>
-  <View testID="reveal" onPress={() => ref.revealPosition(pos(5))}/>
+  <View testID="reveal" onPress={() => ref.revealPosition(pos(5),false)}/>
   <View testID="level" onPress={() => ref.foldLevel(2)}/>
   <View testID="clear" onPress={() => ref.run("unfoldAll")}/>
   <View testID="all" onPress={() => ref.run("foldAll")}/>

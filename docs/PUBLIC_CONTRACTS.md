@@ -51,29 +51,23 @@ Count by public owner and member name, including inherited fields, aliases and p
 
 ## Declared method calls
 
-For 1076 shared application methods, 1057 have the same set of declared argument counts and broad return categories. The comparison keeps distinct overload shapes. `*` means an unbounded rest parameter. Return categories distinguish `any`, `unknown`, `never`, `void`, booleans, strings, numbers and named promises. Other results share one category. Parameter types, generic constraints, callback parameters, promise contents and runtime behavior need separate checks. Different overload groupings can accept the same calls.
+For 1076 shared application methods, 1065 have the same set of declared argument counts and broad return categories. The comparison keeps distinct overload shapes. `*` means an unbounded rest parameter. Return categories distinguish `any`, `unknown`, `never`, `void`, booleans, strings, numbers and named promises. Other results share one category. Parameter types, generic constraints, callback parameters, promise contents and runtime behavior need separate checks. Different overload groupings can accept the same calls.
 
 | Method | Installed SDK | Zig |
 | --- | --- | --- |
-| `global.AbortSignal#onabort` | `1 void` | `1 any` |
 | `global.FormData#append` | `2..3 void` | `2 void`, `2..3 void` |
 | `global.FormData#set` | `2..3 void` | `2 void`, `2..3 void` |
-| `global.ReadableStreamDefaultController#enqueue` | `0..1 void` | `1 void` |
-| `nsh/base.DataTableRef.select` | `0..1 void` | `1 void` |
-| `nsh/base.DiffViewRef.setSelectedLines` | `0..1 void` | `1 void` |
-| `nsh/base.EditorRef.revealPosition` | `2 void` | `1..2 void` |
-| `nsh/base.RichEditorRef.setSelection` | `2 void` | `1..2 void` |
 | `nsh/base.RichEditorSession#coordsAtPos` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#findParentNode` | `1..2 unknown` | `1..2 other` |
 | `nsh/base.RichEditorSession#getAttributes` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#getMarkRange` | `2..3 unknown` | `2..3 other` |
-| `nsh/base.RichEditorSession#isActive` | `0..2 boolean` | `1..2 boolean` |
 | `nsh/base.RichEditorSession#nodeRect` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#pageCoordsAtPos` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#pageNodeRect` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#resolve` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#selectionRect` | `0 unknown` | `0 other` |
-| `nsh/base.Scrollbar.setTheme` | `0..1 void` | `1 void` |
+
+Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for editor methods, table and diff selections, scrollbar themes and stream enqueue calls.
 
 ## Case diagnostics
 

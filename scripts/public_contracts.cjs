@@ -42,7 +42,14 @@ function read(rootDir, native) {
     skipLibCheck:true, isolatedModules:true, lib:["lib.es2023.d.ts","lib.esnext.disposable.d.ts"], types:[],
     paths:native ? {"nsh":[name("nsh")],"nsh/*":[name("nsh/*")],"*":[name("*")]} : {"nsh":[main],"nsh/jsx-runtime":[name("nsh/jsx-runtime")]},
   };
-  const program = ts.createProgram([...roots,...Object.values(files)],options);
+  const probe = path.resolve("tests/compat/SDKCalls.ts");
+  const program = ts.createProgram([...roots,...Object.values(files),probe],options);
+  const calls = program.getSourceFile(probe);
+  if (!calls) throw Error("Missing SDK call probe");
+  const errors = [...program.getSyntacticDiagnostics(calls), ...program.getSemanticDiagnostics(calls)];
+  if (errors.length) throw Error((native ? "Installed SDK" : "Zig")+" call probe failed:\n"+
+    errors.map(d=>(calls.getLineAndCharacterOfPosition(d.start).line+1)+": "+
+      ts.flattenDiagnosticMessageText(d.messageText,"\n")).join("\n"));
   const checker = program.getTypeChecker();
   const modules = new Map();
   const assets = [];
@@ -304,6 +311,8 @@ if (args.markdown) {
     "", "| Method | Installed SDK | Zig |", "| --- | --- | --- |");
   for (const id of calls.differences)
     sections.push("| "+[code(id), names(reference.methodShapes[id]), names(zig.methodShapes[id])].join(" | ")+" |");
+  sections.push("", "Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for "+
+    "editor methods, table and diff selections, scrollbar themes and stream enqueue calls.");
   const total = obj => Object.values(obj.diagnostics).reduce((n,ds)=>n+ds.length,0);
   sections.push("", "## Case diagnostics", "",
     "TypeScript "+ts.version+" checks "+Object.keys(files).length+" original case files with strict checking, "+

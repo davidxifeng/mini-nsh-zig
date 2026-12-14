@@ -81,7 +81,7 @@ interface CountQueuingStrategy { readonly highWaterMark:number; readonly size:(c
 interface ByteLengthQueuingStrategy { readonly highWaterMark:number; readonly size:(chunk:ArrayBufferView) => number }
 interface ReadableStreamDefaultController<R = any> {
   readonly desiredSize: number | null;
-  enqueue(chunk: R): void;
+  enqueue(chunk?: R): void;
   close(): void;
   error(reason?: unknown): void;
 }
@@ -303,7 +303,9 @@ declare module "websocket" {
 interface AbortSignal extends EventTarget {
   readonly aborted: boolean;
   readonly reason: any;
-  onabort: ((this: AbortSignal, event: Event) => any) | null;
+  onabort: typeof globalThis extends {onmessage: any}
+    ? ((this: AbortSignal, event: Event) => any) | null
+    : ((event: Event) => void) | null;
   throwIfAborted(): void;
 }
 declare var AbortSignal: typeof globalThis extends {onmessage: any; AbortSignal: infer T} ? T : {
@@ -1984,7 +1986,7 @@ declare module "nsh/base" {
     goToHunk(index:number):void; revertHunk(index:number):void; acceptHunk(index:number):void;
     expand(gap:number,direction?:DiffExpand,lines?:number):void; expandAll():void; collapseAll():void;
     lineInfo(side:DiffSide,line:number):Promise<DiffLine|null>;
-    selectedLines():Promise<DiffLineRange|null>; setSelectedLines(range:DiffLineRange|null):void;
+    selectedLines():Promise<DiffLineRange|null>; setSelectedLines(range?:DiffLineRange|null):void;
     selectedText():Promise<string>; scrollOffset():Promise<{x:number;y:number}>;
     setScrollOffset(offset:{x:number;y:number}):void;
   }
@@ -2141,7 +2143,7 @@ declare module "nsh/base" {
   export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
   export interface RichTransactionJSON {
     meta?:Record<string,unknown>;
-    steps?: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
+    steps: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
     selection?: {type:"text"|"node";anchor:number;head?:number} | {type:"all"};
   }
   export class RichEditorPlugin {
@@ -2309,7 +2311,7 @@ declare module "nsh/base" {
     readonly isEmpty: boolean;
     run(command: RichCommand): boolean;
     can(command: RichCommand): boolean;
-    isActive(name:string,attrs?:Record<string,unknown>): boolean;
+    isActive(name?:string|null,attrs?:Record<string,unknown>|null): boolean;
     posAtCoords(point:{x:number;y:number}): number | null;
     posAtPageCoords(point:{x:number;y:number}): number | null;
     coordsAtPos(pos:number): RichRect | null;
@@ -2338,7 +2340,7 @@ declare module "nsh/base" {
     insertText(text:string): void;
     scrollOffset(): Promise<{x:number;y:number}>;
     focus(): void;
-    setSelection(anchor:number,head?:number): void;
+    setSelection(anchor:number,head:number): void;
     setScrollOffset(offset:{x:number;y:number}): void;
     scrollToPosition(pos:number,options?:{block?:"start"|"center"|"nearest";animated?:boolean}): void;
   }
@@ -2477,7 +2479,7 @@ declare module "nsh/base" {
     scrollOffset(): Promise<{x:number;y:number}>;
     scrollToLine(line: number): void;
     goToLine(line: number): void;
-    revealPosition(position: EditorPosition, center?: boolean): void;
+    revealPosition(position: EditorPosition, center: boolean): void;
     visibleRange(): Promise<EditorRange>;
     caretBounds(): Promise<EditorBounds | null>;
     rangeBounds(range: EditorRange): Promise<EditorBounds[]>;
@@ -2849,7 +2851,7 @@ declare module "nsh/base" {
     scrollToRow(row:number, animated?:boolean):void;
     scrollToColumn(key:string, animated?:boolean):void;
     selection():Promise<DataTableSelection|null>;
-    select(selection:DataTableSelection|null):void;
+    select(selection?:DataTableSelection|null):void;
     visibleRows():Promise<DataTableRange>;
     visibleColumns():Promise<DataTableRange>;
     columnWidths():Promise<number[]>;
@@ -3031,7 +3033,7 @@ declare module "nsh/base" {
     mode?: ScrollbarProps["mode"]; motion?: ScrollbarMotion; minThumbLength?: number;
   }
   export function Scrollbar(props: ScrollbarProps): JSX.Element;
-  export namespace Scrollbar { function setTheme(theme: ScrollbarTheme | null): void; }
+  export namespace Scrollbar { function setTheme(theme?: ScrollbarTheme | null): void; }
   export interface LinkProps extends ControlProps {
     href?: string;
     title?: string;

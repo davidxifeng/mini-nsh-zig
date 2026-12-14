@@ -6,6 +6,7 @@ function check(ok:boolean, label:string) { if (!ok) throw Error(label); }
 const bullet = toggleList("bulletList","listItem");
 const ordered = toggleList("orderedList","listItem");
 const e = createRichEditor({content:"one\n\ntwo",format:"markdown",plugins:[history({})]});
+check(e.isActive() && e.isActive(null, null) && !e.isActive(null, {level: 2}), "optional active type");
 check(e.run(focus("all")) && e.run(bullet) && e.isActive("bulletList") &&
   e.selection.anchor === 3 && e.selection.head === 13, "wrap items");
 check(e.run(ordered) && e.isActive("orderedList") && !e.isActive("bulletList"), "convert");
