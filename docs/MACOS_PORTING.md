@@ -119,7 +119,7 @@ The [call report](PUBLIC_CONTRACTS.md#declared-method-calls) groups methods by t
 
 - **Wheel routing** (`0b426d9`). The upstream `crates/nsh-testing/tests/testing/wheel/App.tsx` originally stopped at `NotScrollable`. Following `nsh-core/src/input.rs` and the macOS adapter, the first moving sample chooses the recipient through momentum. Discrete steps share a 200 ms latch. [WheelRouting](../tests/compat/WheelRouting.tsx) checks takeover, scroll observation, direction, modifiers and local positions. The automation injects events offscreen. Physical trackpad delivery, system gesture arbitration and real window focus remain unverified.
 - **Component hosts** (`46584e1`, `d6468b5`). The [shared forwarder](../src/js/component_host.js) follows `nsh-core/src/element/component.rs` and `nsh-js/src/components.rs`. Bind the existing node and keep the handlers owned by the control. [ComponentHost](../tests/compat/ComponentHost.tsx) and [PlotHost](../tests/compat/PlotHost.tsx) reproduce the installed SDK's resize and hover results, including the plot's internal hover updates. Only representative interactions were exercised. Native accessibility relationships such as `accessibilityControls` and `accessibilityActiveDescendant` still need implementation and validation.
-- **Remaining declarations.** The installed SDK marks `ContextMenu.onPreviewPress` as iOS only. macOS work remains for `List.onSelectionChange`, `RichEditor.onPasteFiles` and `RichEditor.onTableMenu`. These require selection across virtualized items, isolated file paste with size limits, and table handle click versus drag behavior.
+- **Event inventory at `398eaed`.** The installed SDK marks `ContextMenu.onPreviewPress` as iOS only. [Later work](#m41-macos-event-delivery-and-stream-lifetime) covers the three outstanding macOS events for List and RichEditor.
 - **Transactions** (`398eaed`). The original `base-rich-editor-session` case commits inside its handler. [RichTransactions](../tests/compat/RichTransactions.tsx) also defers, replays, drops and redispatches edits. Before the fix the handler saw the live document and resetting it lost pending edits. Following `nsh-base/src/rich_editor/js/mod.rs` and `state/editor_state.rs`, keep up to 32 pending transactions per editor, deliver detached JSON and check the original document before commit. Only intercepted transactions need this serialization. The fixture passed in the installed `nsh test` and both Zig loaders. The supported JSON step is a closed `replace`. Structural edits may use an equivalent block replacement. Other step kinds, exact transformation histories and timing of native typing callbacks still need comparison.
 
 ### M4.1 precompiled base module
@@ -171,6 +171,47 @@ The release at `398eaed` includes the later SDK and transaction changes. Repeat 
 | Editor TSX compile (ms) | 18.155 | 2.380 | 18.953 | 2.376 |
 | First editor mount (ms) | 20.614 | 20.676 | 20.824 | 20.881 |
 | Full edit TSX / NSHB peak (MiB) | 65.641 / 61.234 | 60.312 / 59.109 | 63.250 / 59.219 | 60.250 / 59.141 |
+
+### M4.1 macOS event delivery and stream lifetime
+
+Verified on 2026-12-14 against the pinned Native Shell checkout `d9266d3fc`. Paired runtime and SDK probes used the installed `nsh 0.9.0 (24aaed6)`. Zig `9b2117c` ran on macOS 27.0.1 arm64 with Zig 0.17.1 and TypeScript 6.0.3. The [SDK report](PUBLIC_CONTRACTS.md) now matches 1,844/1,845 event names and 11,592/11,592 first-level event payload field names. Only the iOS preview event is absent. [SDKCalls](../tests/compat/SDKCalls.ts) checks five payloads against both SDKs, including negative checks for flat targets, local outside coordinates and bytes on oversized files. These counts describe declarations. They cannot establish delivery, ordering, permissions or latency.
+
+| Change | Reference and observed behavior |
+| --- | --- |
+| List selection (`8c1a085`) | In the upstream `selection-items/Long.tsx` a scroll of 1,500 points used to recycle row 1. Following `nsh-core/src/selection.rs` and `Core::set_kept`, retain the two endpoint cells and their enclosing rows, releasing them on movement or clear. The original `App.tsx` and `Long.tsx` and [duplicate text, UTF-16 offsets and reversed endpoints](../tests/compat/ListSelection.tsx) pass. Selection uses mounted text. The fixture does not establish full-range copying through unmounted rows. |
+| Rich paste (`1746d8a`, `63bf141`, `2d574f1`) | [Conditional listeners](../tests/compat/DynamicHandler.tsx) now follow changes in component props. [File paste](../tests/compat/RichPasteFiles.tsx) uses isolated pasteboard items, one byte copy into a typed array, metadata for oversized images and no duplicate Finder icon. Following `nsh-engine/tests/engine/rich_editor_paste.rs` and `nsh-core/src/runtime/fs.rs`, [read access](../tests/compat/RichPasteAccess.tsx) uses the native list after conversion and listener lookup. The VM retains up to 4,096 exact grants, resolving links on delivery. Explicit host roots still apply. No permission propagates to writes, neighboring files or a selected folder’s children. |
+| Table grips (`3b08498`) | `nsh-base/src/rich_editor/view/table.rs` selects on press and reports a menu on release within the four-point drag threshold. [RichTableMenu](../tests/compat/RichTableMenu.tsx) checks both axes, root-relative bounds, cancellation, reordering and read-only state. The installed runtime agreed on the two rectangles and column reorder. |
+| Writable streams (`51f3cd3`) | Following `nsh-js/src/web/streams/writable.rs`, signal abort immediately, wait for the in-flight operation, and then finish cleanup. An in-flight close takes precedence. [StreamLifetime](../tests/compat/StreamLifetime.tsx) gives identical traces in installed NSH and both Zig loaders for successful and failed writes and closes, concurrent aborts, and writer replacement during `size()`. |
+| Double and outside presses (`fad7853`, `12735c6`, `9b2117c`) | Following `nsh-base/src/data_table/controller.rs`, [DataTable](../tests/compat/DataTableWindow.tsx) counts consecutive clicks on one logical target and reserves row activation for Enter. [Overlay](../tests/compat/OverlayOutside.tsx) sends `pagePosition` before the underlying press, matching the installed runtime at (145, 80). Its mounted content stays above later page children, following `first_overlay_in` in `nsh-core/src/core/overlay.rs`. |
+
+Reproduce from the repository root with the previous ReleaseFast executable at `$previous`.
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+mise exec -- node scripts/public_contracts.cjs --root ../native-shell --json .cache/public-contracts.json --markdown docs/PUBLIC_CONTRACTS.md
+mise exec -- zig build -Doptimize=ReleaseFast
+python3 scripts/bench_editor.py --baseline "$previous" --memory --runs 9
+python3 scripts/tsx/lists.py "$previous"
+```
+
+The CI run passed, including the 201 Zig tests, strict types, nonactivating AppKit checks and negative controls. The four M4 reports record the same executable (`05c5c87f4520`, SHA-256 prefix) and checkout. Both loaders passed 252 applicable cases with four platform exclusions. Each loader ran 5,755 isolated steps and 6,007 steps across nine original galleries, with 4,651 assertions in each mode. The 256-file type comparison remains at 213 clean, 31 with diagnostics only in the installed SDK, 12 with diagnostics in both and none only in Zig. No application repositories changed.
+
+The baseline is the previous CI release (`398eaed`, SHA-256 prefix `442916f53e99`). Editor and import results are medians over nine alternating runs after warmup. The list benchmark takes the median of ten measured runs per version. Timing differences of this size can vary with host load.
+
+| Measure | `398eaed` | `9b2117c` |
+| --- | ---: | ---: |
+| ReleaseFast executable (bytes) | 15,123,360 | 15,139,936 |
+| EditorLarge NSHB (bytes) | 542,690 | 549,107 |
+| EditorLarge first offscreen mount (ms) | 24.633 | 24.068 |
+| Full edit TSX / NSHB peak (MiB) | 60.234 / 59.297 | 60.312 / 59.234 |
+| Text plus base TSX / NSHB wall (ms) | 21.945 / 19.670 | 21.936 / 19.834 |
+| Pool scroll median / p95 (µs) | 12 / 14 | 12.5 / 14 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Showcase scroll median / p95 (µs) | 54 / 110 | 53.5 / 108 |
+
+Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. M4.1 remains open for the [next behavior checks](ROADMAP.md#m41-delivery-order).
 
 ## M4 results
 
