@@ -1814,7 +1814,11 @@ const Parser = struct {
                     try out.print(self.alloc, "ref: {s}", .{attr.value_expr});
                 } else if (host and isZeroArgArrow(attr.value_expr) and !isEventAttr(attr.name)) {
                     try out.print(self.alloc, "get {s}() {{ return ({s})(); }}", .{ attr.name, attr.value_expr });
-                } else if (!attr.is_string and !isEventAttr(attr.name) and !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)) {
+                } else if (!attr.is_string and (if (isEventAttr(attr.name))
+                    self.dynamicHandler(attr.value_expr)
+                else
+                    !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)))
+                {
                     try out.print(self.alloc, "get {s}() {{ return ({s}); }}", .{ attr.name, attr.value_expr });
                 } else try out.print(self.alloc, "{s}: {s}", .{ attr.name, attr.value_expr });
             }
