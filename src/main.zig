@@ -164,6 +164,13 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    const cli = @import("cli/command.zig");
+    const Entry = @import("cli/entry.zig");
+    if (args.len > 1 and (cli.help(args[1]) or std.mem.eql(u8, args[1], "help"))) return cli.usage();
+    const command = if (args.len > 1) std.meta.stringToEnum(cli.Command, args[1]) else null;
+    var input: ?[]const u8 = null;
+    var entry: ?Entry = null;
+    var title: ?[:0]const u8 = null;
     var samples: std.ArrayList([*:0]const u8) = .empty;
     const test_window = @import("test_window.zig");
     const js_launch = @import("js_launch.zig");
@@ -196,9 +203,20 @@ pub fn main(init: std.process.Init) !void {
     var compile_out: ?[:0]const u8 = null;
     var bytecode_path: ?[:0]const u8 = null;
     var is_tsx = false;
-    var i: usize = if (bundle != null and args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_")) 2 else 1;
+    var i: usize = if (command != null) 2 else if (bundle != null and args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_")) 2 else 1;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], "--smoke-test")) {
+        if (command != null and cli.help(args[i])) return cli.usage();
+        if (command != null and !std.mem.startsWith(u8, args[i], "-")) {
+            if (input != null) return error.MultipleEntries;
+            input = args[i];
+        } else if (command != null and std.mem.eql(u8, args[i], "--target")) {
+            i += 1;
+            if (i == args.len or !std.mem.eql(u8, args[i], "macos")) return error.UnsupportedTarget;
+        } else if (command != null and std.mem.eql(u8, args[i], "--name")) {
+            i += 1;
+            if (i == args.len or args[i].len == 0) return error.MissingName;
+            title = args[i];
+        } else if (std.mem.eql(u8, args[i], "--smoke-test")) {
             plan.smoke = true;
         } else if (std.mem.eql(u8, args[i], "--fps")) {
             fps = true;
@@ -243,7 +261,8 @@ pub fn main(init: std.process.Init) !void {
             i += 1;
             plan.headless = true;
             try samples.append(init.arena.allocator(), args[i].ptr);
-        } else if (std.mem.eql(u8, args[i], "--viewport")) {
+        } else if (std.mem.eql(u8, args[i], "--viewport") or (command != null and std.mem.eql(u8, args[i], "--window-size"))) {
+            const headless_viewport = std.mem.eql(u8, args[i], "--viewport");
             if (i + 1 >= args.len) return error.MissingTestArgument;
             i += 1;
             const sep = std.mem.indexOfScalar(u8, args[i], 'x') orelse return error.InvalidViewport;
@@ -251,7 +270,7 @@ pub fn main(init: std.process.Init) !void {
             viewport_w = @floatFromInt(try std.fmt.parseInt(u16, args[i][0..sep], 10));
             viewport_h = @floatFromInt(try std.fmt.parseInt(u16, args[i][sep + 1 ..], 10));
             if (viewport_w == 0 or viewport_h == 0) return error.InvalidViewport;
-            plan.headless = true;
+            if (headless_viewport) plan.headless = true;
         } else if (ui_test.Step.option(args[i])) |tag| {
             if (i + 1 >= args.len) return error.MissingTestArgument;
             i += 1;
@@ -349,6 +368,31 @@ pub fn main(init: std.process.Init) !void {
             return error.InvalidArguments;
         }
     }
+    if (command) |cmd| {
+        if (js_path != null or bytecode_path != null or bench_path != null or imports_path != null or compile_in != null or compile_out != null)
+            return error.ConflictingProjectOptions;
+        const path = input orelse ".";
+        if (std.mem.endsWith(u8, path, ".nshbc")) {
+            if (cmd != .run or watch_mode) return error.WatchRequiresSource;
+            bytecode_path = try std.Io.Dir.cwd().realPathFileAlloc(init.io, path, init.arena.allocator());
+        } else {
+            const app = Entry.resolve(init, path, false) catch |err| {
+                std.debug.print("[{s}] {s}: {s}\n", .{ @tagName(cmd), path, @errorName(err) });
+                return err;
+            };
+            entry = app;
+            js_path = app.file;
+            is_tsx = !std.ascii.endsWithIgnoreCase(app.file, ".js");
+            if (title == null) if (app.manifest.name) |name| {
+                if (std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidName;
+                title = try init.arena.allocator().dupeSentinel(u8, name, 0);
+            };
+            if (cmd == .dev) {
+                try @import("cli/project_types.zig").generate(init.io, app.root);
+                watch_mode = !plan.enabled() or watch_editor != null or child_timeout != null;
+            }
+        }
+    }
     if (bundle) |app| {
         if (js_path != null or bytecode_path != null or watch_mode or compile_in != null or
             bench_path != null or dump_js or imports_path != null) return error.InvalidBundleArguments;
@@ -378,10 +422,10 @@ pub fn main(init: std.process.Init) !void {
         return error.ConflictingTestOptions;
 
     if (release_build and (bundle != null or bytecode_path != null)) return error.InvalidBundleArguments;
-    const project_options = project.Options{ .development = !release_build, .dependency_roots = dependency_roots.items };
-    if (imports_path) |entry| {
+    const project_options = project.Options{ .root = if (entry) |e| e.root else null, .development = !release_build, .dependency_roots = dependency_roots.items };
+    if (imports_path) |source| {
         if (compile_in != null or watch_mode or bench_path != null or js_path != null or bytecode_path != null or plan.enabled()) return error.ConflictingTestOptions;
-        return project_options.checkImports(alloc, init.io, entry);
+        return project_options.checkImports(alloc, init.io, source);
     }
     if (bench_path) |bp| {
         const nowNs = core.trace.now;
@@ -534,7 +578,7 @@ pub fn main(init: std.process.Init) !void {
         var apple_te = macos.AppleTextEngine{};
         const backend = try plan.backend(
             alloc,
-            if (bundle) |app| app.name.ptr else if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
+            if (bundle) |app| app.name.ptr else if (title) |name| name.ptr else if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
             width,
             height,
         );
@@ -552,7 +596,7 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         dirs.io = init.io;
-        if (bytecode_path == null) dirs.module_root = std.fs.path.dirname(source_path);
+        if (bytecode_path == null) dirs.module_root = project_options.root orelse std.fs.path.dirname(source_path);
         if (plan.enabled() and dirs.data != null) dirs.cwd = dirs.data.?;
         var storage = mini_nsh.js.quickjs.Storage{ .alloc = alloc };
         defer storage.deinit();

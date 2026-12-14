@@ -39,3 +39,26 @@ with tempfile.TemporaryDirectory() as tmp:
     config.write_text(json.dumps(dict(manifest, entry="../escape.tsx")))
     assert "InvalidProjectPath" in cli("check", root, fail=True).stderr
     config.write_text(json.dumps(manifest))
+
+    cli("run", "--target", "macos", "--headless", root, "--press", "Tap", "--expect-text", "1")
+    cli("dev", nested, "--headless", "--expect-text", "0")
+    cli("run", "--headless", "--target", "ios", cwd=root, fail=True)
+    value = root / "value.ts"
+    value.write_text('export const label = "old";')
+    nested.write_text('''import {mount, appInfo, Text} from "nsh";
+import {label} from "../value";
+mount(() => <Text>{label + ":" + appInfo().name + ":" + appInfo().development}</Text>);''')
+    cli("run", "--headless", "--release", "--expect-text", "old:Hello 桜:false", cwd=root)
+    # Drive an actual threaded watch through failure and recovery.
+    steps = [{"showing": "old:Hello 桜:true"}, {"showing": "old:Hello 桜:true", "overlay": True},
+             {"showing": "new:Hello 桜:true", "replaced": True}]
+    with subprocess.Popen([bin, "dev", "--headless", nested, "--watch-editor", json.dumps(steps)],
+                          stderr=subprocess.PIPE, text=True) as child:
+        log = []
+        for line in child.stderr:
+            log.append(line)
+            if "watch_editor=1 " in line:
+                value.write_text("export const label = ;")
+            if "watch_editor=2 " in line:
+                value.write_text('export const label = "new";')
+        assert child.wait(timeout=15) == 0 and "watch_editor=3 generation=1" in "".join(log), log
