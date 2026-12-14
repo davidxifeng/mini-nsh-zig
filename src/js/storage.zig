@@ -18,6 +18,7 @@ mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
 cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
 thread: ?std.Thread = null,
 dirty: bool = false,
+revision: u64 = 0,
 stopping: bool = false,
 
 pub fn deinit(self: *Store) void {
@@ -160,6 +161,7 @@ pub fn update(self: *Store, owner: *anyopaque, change: Change, key: Bytes, value
             });
         }
     }
+    self.revision +%= 1;
     if (self.thread != null and !self.dirty) {
         self.dirty = true;
         _ = std.c.pthread_cond_signal(&self.cv);
@@ -167,6 +169,7 @@ pub fn update(self: *Store, owner: *anyopaque, change: Change, key: Bytes, value
 }
 
 fn worker(self: *Store) void {
+    var retry = false;
     while (true) {
         _ = std.c.pthread_mutex_lock(&self.mu);
         while (!self.stopping and !self.dirty) _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
@@ -177,10 +180,18 @@ fn worker(self: *Store) void {
         const debounce = !self.stopping;
         _ = std.c.pthread_mutex_unlock(&self.mu);
         if (debounce) {
-            var delay = std.c.timespec{ .sec = 0, .nsec = 20 * std.time.ns_per_ms };
+            var delay = std.c.timespec{ .sec = 0, .nsec = if (retry) 250 * std.time.ns_per_ms else 20 * std.time.ns_per_ms };
             _ = std.c.nanosleep(&delay, null);
         }
-        self.persist() catch |err| std.log.warn("storage write failed ({s})", .{@errorName(err)});
+        self.persist() catch |err| {
+            if (!retry or !debounce) std.log.warn("storage write failed ({s})", .{@errorName(err)});
+            // On shutdown try the latest snapshot once, even after a
+            // failed in-flight write. Never block shutdown on a full disk.
+            if (!debounce) return;
+            retry = true;
+            continue;
+        };
+        retry = false;
     }
 }
 
@@ -189,10 +200,11 @@ fn persist(self: *Store) !void {
     var arena = std.heap.ArenaAllocator.init(self.alloc);
     defer arena.deinit();
     const a = arena.allocator();
+    var revision: u64 = undefined;
     const pairs = blk: {
         _ = std.c.pthread_mutex_lock(&self.mu);
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
-        self.dirty = false;
+        revision = self.revision;
         const copy = try a.alloc(Pair, self.entries.count());
         var it = self.entries.iterator();
         for (copy) |*pair| {
@@ -218,4 +230,29 @@ fn persist(self: *Store) !void {
     try json.endObject();
     try output.flush();
     try file.replace(disk.io);
+    _ = std.c.pthread_mutex_lock(&self.mu);
+    defer _ = std.c.pthread_mutex_unlock(&self.mu);
+    if (revision == self.revision) self.dirty = false;
+}
+
+test "failed storage snapshot stays dirty until atomic replacement succeeds" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "store.json", .data = "{}" });
+    const path = try tmp.dir.realPathFileAlloc(t.io, "store.json", t.allocator);
+    defer t.allocator.free(path);
+    var failing = t.FailingAllocator.init(t.allocator, .{});
+    var store = Store{ .alloc = failing.allocator(), .disk = .{ .io = t.io, .path = path }, .dirty = true };
+    defer store.deinit();
+    _ = try store.set("key", "saved");
+    failing.fail_index = failing.alloc_index;
+    try t.expectError(error.OutOfMemory, store.persist());
+    try t.expect(store.dirty);
+    failing.fail_index = std.math.maxInt(usize);
+    try store.persist();
+    try t.expect(!store.dirty);
+    const data = try tmp.dir.readFileAlloc(t.io, "store.json", t.allocator, .limited(256));
+    defer t.allocator.free(data);
+    try t.expectEqualStrings("{\"key\":\"saved\"}", data);
 }

@@ -27,6 +27,7 @@ const Instance = struct {
         errdefer surface.deinit();
         const engine = try Engine.init(alloc, .{ .w = w, .h = h }, main.engine.text_engine, surface.sink());
         errdefer engine.deinit();
+        errdefer surface.beginShutdown();
         engine.core.fixed_viewport = true;
         engine.core.test_ids = .empty;
         engine.core.tasks.virtual_ns = 0;
@@ -46,18 +47,18 @@ const Instance = struct {
         rt.sink = surface.sink();
         const params = try channel.connect(engine, options.flag);
         errdefer alloc.free(params);
-        errdefer channel.disconnect();
+        rt.child_channel = channel;
         rt.channel.params = params;
         try bind(channel, .child, rt, options, arena);
         try rt.evalArchive(archive);
         return .{ .engine = engine, .surface = surface, .runtime = rt, .params = params };
     }
 
-    fn destroy(self: Instance, channel: *Channel) void {
-        channel.disconnect();
+    fn destroy(self: Instance) void {
         self.surface.desktop.drain();
         self.runtime.deinit();
         if (self.params) |params| self.engine.alloc.free(params);
+        self.surface.beginShutdown();
         self.engine.deinit();
         self.surface.deinit();
     }
@@ -66,7 +67,7 @@ const Instance = struct {
 pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime, channel: *Channel, options: Options, archive: *mini.js.project.Archive, arena: std.mem.Allocator) !void {
     const main = Instance{ .engine = engine, .surface = surface, .runtime = runtime };
     var child: ?Instance = null;
-    defer if (child) |c| c.destroy(channel);
+    defer if (child) |c| c.destroy();
     var current = main;
     var start: usize = 0;
     const steps = plan.steps.items;
@@ -104,7 +105,7 @@ pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime,
     try runtime.checkCallbacks();
     const count: usize = if (child == null) 1 else 2;
     if (child) |c| {
-        c.destroy(channel);
+        c.destroy();
         child = null;
         if (channel.port != null or channel.pending.count() != 0 or channel.queue.items.len != 0)
             return error.ChildWindowNotDrained;

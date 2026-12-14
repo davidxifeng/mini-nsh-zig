@@ -32,6 +32,7 @@ isolated: bool = false,
 test_http_port: u16 = 0,
 shared_sources: ?*const core.diagnostic.Sources = null,
 child_params: ?[:0]u8 = null,
+inherit_from: ?*Channel = null,
 window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = null,
 
 fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
@@ -66,8 +67,15 @@ fn load(c: *Launch, e: *core.engine.Engine, input: Input) anyerror!?*anyopaque {
         var temp = std.heap.ArenaAllocator.init(c.alloc);
         defer temp.deinit();
         try bind(w.channel, w.role, qjs, w.options, temp.allocator());
+        // Snapshot on the main engine at the reload boundary, after
+        // earlier opens/publishes and before evaluating the replacement.
+        if (c.inherit_from) |previous| {
+            try w.channel.inheritState(previous);
+            c.inherit_from = null;
+        }
         if (w.role == .child) {
             c.child_params = try w.channel.connectRetained(e, w.options.flag);
+            qjs.child_channel = w.channel;
             qjs.channel.params = c.child_params.?;
         }
     }

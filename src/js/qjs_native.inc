@@ -251,7 +251,8 @@ static int native_background(MiniSet*, void*);
 extern bool nsh_native_main_task(void *, void *, void (*)(void *, bool));
 extern bool nsh_native_action(void *, uint32_t, const uint8_t *, size_t, const uint8_t *, size_t);
 static bool native_main_task(JSContext *ctx, void *task, void (*finish)(void *, bool)) {
-    return nsh_native_main_task(get_rt(ctx)->userdata, task, finish);
+    // The VM owns cancellation, including after a batch has been published.
+    return finish && nsh_native_main_task(get_rt(ctx)->userdata, task, finish);
 }
 static bool native_action(JSContext *ctx, uint32_t op, const uint8_t *data, size_t size,
                           const uint8_t *extra, size_t extra_size) {

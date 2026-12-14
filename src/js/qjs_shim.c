@@ -2036,6 +2036,16 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
     return true;
 }
 
+// Host payloads are borrowed Zig slices. QuickJS requires a readable
+// trailing NUL even with an explicit length.
+static JSValue parse_host_json(JSContext *ctx, const char *bytes, size_t len, const char *name) {
+    char *z = js_strndup(ctx, bytes, len);
+    if (!z) return JS_EXCEPTION;
+    JSValue value = JS_ParseJSON(ctx, z, len, name);
+    js_free(ctx, z);
+    return value;
+}
+
 // An upstream fixture raises individual native events. Use the mounted
 // callbacks, without synthesizing the rest of a real transfer (e.g. end).
 static int dispatch_media(NshQjsRuntime *rt, uint32_t id, const char *name, size_t n,
@@ -2059,7 +2069,7 @@ static int dispatch_media(NshQjsRuntime *rt, uint32_t id, const char *name, size
         fn = JS_GetPropertyUint32(ctx,rt->component_event_handlers,id);
         if (!JS_IsFunction(ctx,fn)) { JS_FreeValue(ctx,fn); return -1; }
     }
-    JSValue arg = JS_ParseJSON(ctx,payload,length,"<media>");
+    JSValue arg = parse_host_json(ctx,payload,length,"<media>");
     if (component && !JS_IsException(arg)) {
         char key[32];
         memcpy(key,name+2,n-2);
@@ -2095,7 +2105,7 @@ int qjs_rt_host_field(NshQjsRuntime *rt, uint32_t id, const char *key, size_t n,
     JSValue fn = JS_GetPropertyUint32(ctx, rt->host_fields, id);
     if (!JS_IsFunction(ctx, fn)) { JS_FreeValue(ctx, fn); return -1; }
     JSValue args[] = { JS_NewStringLen(ctx,key,n),
-        payload ? JS_ParseJSON(ctx,payload,length,"<host event>") : JS_UNDEFINED };
+        payload ? parse_host_json(ctx,payload,length,"<host event>") : JS_UNDEFINED };
     JSValue result = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
         invoke_callback(ctx,fn,payload ? 2 : 1,args);
     JS_FreeValue(ctx,fn);
@@ -4267,7 +4277,9 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
                 rt->cbs.set_style(rt->userdata, body, &style);
                 rt->cbs.insert_node(rt->userdata, cell_id, body, 0, 0);
             }
-            JSValue rendered = JS_Call(ctx, ls->render_fn, JS_UNDEFINED, 2, render_args);
+            JSValue render = JS_DupValue(ctx, ls->render_fn);
+            JSValue rendered = JS_Call(ctx, render, JS_UNDEFINED, 2, render_args);
+            JS_FreeValue(ctx, render);
             if (JS_IsException(rendered)) {
                 report_callback_error(ctx, "list cell");
             } else {
@@ -4469,6 +4481,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("hasWindowOwner", 0, js_window_owned),
     JS_CFUNC_DEF("primarySize", 0, js_primary_size),
     JS_CFUNC_DEF("haptic", 1, js_haptic),
+    JS_CFUNC_DEF("closePairedWindow", 0, js_close_paired_window),
     JS_CFUNC_DEF("applicationAllowed", 0, js_application_allowed),
     JS_CFUNC_DEF("windowAllowed", 3, js_window_allowed),
     JS_CFUNC_DEF("withPrimaryWindow", 1, js_primary_window),

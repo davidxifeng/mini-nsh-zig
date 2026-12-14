@@ -13,6 +13,7 @@ from mymd_notebook import Target, WINDOW, paired_settings, failed_save, switch_d
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path)
+parser.add_argument("--windows-only", action="store_true", help="run paired reload and window teardown probes")
 parser.add_argument("--mymd", type=Path, default=repo.parent / "mymd")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 args = parser.parse_args()
@@ -245,6 +246,8 @@ with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
     watched_settings(directory / "watch-pair")
     threaded_settings(directory / "threaded")
+    if args.windows_only:
+        sys.exit(0)
     full_notebook(directory)
     probe(directory, "Vault", "--expect-text", "StoatMD")
     probe(directory, "Search", "--expect-text", "loading", "--await-native", "3000",

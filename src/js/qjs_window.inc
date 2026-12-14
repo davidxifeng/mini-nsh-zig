@@ -12,6 +12,12 @@ static JSValue js_window_owned(JSContext *ctx, JSValue self, int argc, JSValue *
     return JS_NewBool(ctx, nsh_window_owned(get_rt(ctx)->userdata));
 }
 
+extern int nsh_close_paired_window(void *);
+static JSValue js_close_paired_window(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    int result = nsh_close_paired_window(get_rt(ctx)->userdata);
+    return result < 0 ? JS_ThrowInternalError(ctx, "window close failed") : JS_NewBool(ctx, result);
+}
+
 extern bool nsh_application_allowed(void *);
 static JSValue js_application_allowed(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return JS_NewBool(ctx, nsh_application_allowed(get_rt(ctx)->userdata));

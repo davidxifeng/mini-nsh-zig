@@ -350,6 +350,11 @@ pub const ListState = struct {
             const index = cell.last_bound_index orelse continue;
             if (index < at) continue;
             if (index >= after and removed == inserted) continue;
+            if (cell.selection_holds != 0) {
+                cell.selection_holds = 0;
+                self.selected_cells -= 1;
+                self.release_cells = true;
+            }
             cell.last_bound_index = if (index < after) null else index - removed + inserted;
             cell.bound_index = null;
             cell.hidden = true;
@@ -825,4 +830,22 @@ test "sticky handoff retains only one distant row and reuses the bounded pool" {
     try ls.setSticky(alloc, &.{});
     try std.testing.expect(try ls.updateWindow(alloc, 1, &binds));
     try std.testing.expect(ls.pinned == null);
+}
+
+test "splice releases both selection endpoints only on deleted or moved cells" {
+    const a = std.testing.allocator;
+    var ls = ListState{ .item_count = 3, .item_height = 10 };
+    defer ls.deinit(a);
+    for (0..3) |i| {
+        const id: u32 = @intCast(i);
+        try ls.cells.append(a, .{ .slot_id = id, .bound_index = id, .last_bound_index = id });
+        ls.keepSelection(id, true);
+        ls.keepSelection(id, true);
+    }
+    try ls.splice(a, 1, 1, 2);
+    try std.testing.expectEqual(1, ls.selected_cells);
+    try std.testing.expectEqual(2, ls.cells.items[0].selection_holds);
+    try std.testing.expectEqual(0, ls.cells.items[1].selection_holds);
+    try std.testing.expectEqual(0, ls.cells.items[2].selection_holds);
+    try std.testing.expect(ls.release_cells);
 }

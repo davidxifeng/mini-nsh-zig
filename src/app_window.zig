@@ -84,11 +84,19 @@ const Pending = struct {
         pair.lock();
         if (pair.child) |child| {
             pair.unlock();
-            try child.engine.reloadAndWait(next.secondary.archive.?.bytes, next.secondary.hooks(), null);
-            pair.lock();
+            // Swap at the child's last fallible boundary. Its first mount
+            // may reach AppKit before reloadAndWait returns to the parent.
+            return child.engine.reloadAndWait(next.secondary.archive.?.bytes, next.secondary.hooks(), .{ .ptr = pending, .run = publish });
         }
         pair.active = next;
         pair.unlock();
+    }
+
+    fn publish(ptr: *anyopaque) !void {
+        const pending: *Pending = @ptrCast(@alignCast(ptr));
+        pending.pair.lock();
+        defer pending.pair.unlock();
+        pending.pair.active = pending.next;
     }
 };
 
@@ -106,8 +114,10 @@ pub fn reload(self: *Pair, code: []u8, sources: *Sources) !void {
         return err;
     };
     errdefer next.destroy();
+    self.lock();
     const previous = self.active;
-    try next.channel.inheritState(&previous.channel);
+    self.unlock();
+    next.primary.inherit_from = &previous.channel;
     var pending = Pending{ .pair = self, .next = next };
     try self.main.engine_ptr.?.reloadAndWait(code, next.primary.hooks(), .{ .ptr = &pending, .run = Pending.ready });
     previous.destroy();

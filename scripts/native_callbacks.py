@@ -55,7 +55,12 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(repo / "tests/native/callbacks/App.ts", entry)
     ops = project / "ModuleOps.ts"
     shutil.copy(repo / "tests/native/callbacks/ModuleOps.ts", ops)
-    dialogs = project / "Dialogs.tsx"
+    # Only the menu/tray probe needs application control. Keep the paired
+    # VM test unprivileged so closing its own window exercises that boundary.
+    dialogs = project / "menus" / "Dialogs.tsx"
+    dialogs.parent.mkdir()
+    (dialogs.parent / "nsh.json").write_text(
+        '{"capabilities":{"application":true,"windows":{"kinds":["panel"]}}}')
     dialog_archive = root / "dialogs.nshbc"
     shutil.copy(repo / "tests/native/callbacks/Dialogs.tsx", dialogs)
     shutil.copy(args.plugin.with_suffix(".d.ts"), project)

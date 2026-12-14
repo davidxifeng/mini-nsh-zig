@@ -1181,17 +1181,26 @@ pub const Core = struct {
             },
             .set_class => |sc| {
                 const duped = try self.alloc.dupe(u8, sc.class_name);
-                try self.pending_strings.append(self.alloc, duped);
+                self.pending_strings.append(self.alloc, duped) catch |err| {
+                    self.alloc.free(duped);
+                    return err;
+                };
                 try self.pending_ops.append(self.alloc, .{ .set_class = .{ .id = sc.id, .class_name = duped } });
             },
             .set_input_value => |sv| {
                 const duped = try self.alloc.dupe(u8, sv.value);
-                try self.pending_strings.append(self.alloc, duped);
+                self.pending_strings.append(self.alloc, duped) catch |err| {
+                    self.alloc.free(duped);
+                    return err;
+                };
                 try self.pending_ops.append(self.alloc, .{ .set_input_value = .{ .id = sv.id, .value = duped } });
             },
             .set_input_placeholder => |sp| {
                 const duped = try self.alloc.dupe(u8, sp.text);
-                try self.pending_strings.append(self.alloc, duped);
+                self.pending_strings.append(self.alloc, duped) catch |err| {
+                    self.alloc.free(duped);
+                    return err;
+                };
                 try self.pending_ops.append(self.alloc, .{ .set_input_placeholder = .{ .id = sp.id, .text = duped } });
             },
             else => try self.pending_ops.append(self.alloc, op),
@@ -2178,18 +2187,7 @@ pub const Core = struct {
         self.interaction_dirty = false;
         var items: std.ArrayList(mount.MountItem) = .empty;
         errdefer {
-            for (items.items) |item| if (item == .image) {
-                if (item.image.cached) |entry| entry.release(self.alloc);
-                if (item.image.preview) |entry| entry.release(self.alloc);
-            } else if (item == .key_capture) {
-                self.alloc.free(item.key_capture.strokes);
-            } else if (item == .scroll_policy) {
-                self.alloc.free(item.scroll_policy.points);
-            } else if (item == .visual_style) {
-                if (item.visual_style.filters) |f| self.alloc.free(f);
-                if (item.visual_style.shadows) |layers| self.alloc.free(layers);
-                if (item.visual_style.gradients) |stops| self.alloc.free(stops);
-            };
+            mount.MountBatch.releaseItems(self.alloc, items.items, text_engine);
             items.deinit(self.alloc);
         }
         var owned_strings: std.ArrayList([]u8) = .empty;
@@ -2199,6 +2197,9 @@ pub const Core = struct {
         }
 
         self.shader_starts = false;
+        // A binder can enqueue another round after the first was consumed.
+        // Never replay a partially transferred op on the next commit.
+        defer self.clearPendingOps();
         try self.refreshTheme(&items);
         var ops_applied = self.pending_ops.items.len;
         for (self.pending_ops.items) |*op| {
@@ -2437,6 +2438,7 @@ pub const Core = struct {
         const slider_updates = try self.slider_updates.toOwnedSlice(self.alloc);
         errdefer self.alloc.free(slider_updates);
         const items_slice = try items.toOwnedSlice(self.alloc);
+        errdefer items = .fromOwnedSlice(items_slice);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
         defer self.markdown_bytes = 0;
         return .{
@@ -3140,10 +3142,14 @@ pub const Core = struct {
             },
             .set_input_value => |sv| {
                 const node = self.getNodeMut(sv.id) orelse return;
+                if (std.mem.eql(u8, node.input_value, sv.value)) {
+                    node.input_has_value = true;
+                    return;
+                }
+                const next = try self.alloc.dupe(u8, sv.value);
                 node.input_has_value = true;
-                if (std.mem.eql(u8, node.input_value, sv.value)) return;
                 if (node.input_value.len > 0) self.alloc.free(node.input_value);
-                node.input_value = try self.alloc.dupe(u8, sv.value);
+                node.input_value = next;
                 node.input_value_dirty = true;
             },
             .set_input_placeholder => |sp| {
@@ -3158,8 +3164,9 @@ pub const Core = struct {
                     return;
                 }
                 if (std.mem.eql(u8, node.input_placeholder, sp.text)) return;
-                if (node.input_placeholder.len > 0) self.alloc.free(node.input_placeholder);
-                node.input_placeholder = try self.alloc.dupe(u8, sp.text);
+                const next = try self.alloc.dupe(u8, sp.text);
+                self.alloc.free(node.input_placeholder);
+                node.input_placeholder = next;
                 node.input_placeholder_dirty = true;
             },
             .gesture => |change| {
@@ -4571,7 +4578,10 @@ pub const Core = struct {
             errdefer if (handle != null) text_engine.release(handle);
             if (node.text_listener) if (self.text_event) |hook| try hook.queue(hook.ptr, id, text_engine, handle, node.text_runs.len != 0, cw, ch);
             const text_dup = try self.alloc.dupe(u8, node.text_content);
-            try owned_strings.append(self.alloc, text_dup);
+            owned_strings.append(self.alloc, text_dup) catch |err| {
+                self.alloc.free(text_dup);
+                return err;
+            };
             try items.append(self.alloc, .{ .text = .{
                 .id = id,
                 .content = text_dup,
@@ -4639,13 +4649,19 @@ pub const Core = struct {
             if (node.input_value_dirty) {
                 node.input_value_dirty = false;
                 const val_dup = try self.alloc.dupe(u8, node.input_value);
-                try owned_strings.append(self.alloc, val_dup);
+                owned_strings.append(self.alloc, val_dup) catch |err| {
+                    self.alloc.free(val_dup);
+                    return err;
+                };
                 try items.append(self.alloc, .{ .input_value = .{ .id = id, .value = val_dup } });
             }
             if (node.input_placeholder_dirty) {
                 node.input_placeholder_dirty = false;
                 const ph_dup = try self.alloc.dupe(u8, node.input_placeholder);
-                try owned_strings.append(self.alloc, ph_dup);
+                owned_strings.append(self.alloc, ph_dup) catch |err| {
+                    self.alloc.free(ph_dup);
+                    return err;
+                };
                 try items.append(self.alloc, .{ .input_placeholder = .{ .id = id, .text = ph_dup } });
             }
             if (node.input_max_length_dirty) {
@@ -4980,11 +4996,10 @@ pub const Core = struct {
                 break;
             }
         }
+        var environment: ?@TypeOf(self.environmentFor(node)) = null;
         if (merged.environment.bits != 0 and node.tag != .span) {
             const env = self.environmentFor(node);
-            if (self.env_bindings.getPtr(id)) |slot| {
-                slot.* = env;
-            } else try self.env_bindings.put(self.alloc, id, env);
+            environment = env;
             env.apply(&merged);
         } else if (old_style.environment.bits != 0) _ = self.env_bindings.swapRemove(id);
         if (id == ops.ROOT_ID) {
@@ -4998,8 +5013,6 @@ pub const Core = struct {
             if (merged.width == .auto and size.w > 0) merged.width = .{ .px = size.w };
             if (merged.height == .auto and size.h > 0) merged.height = .{ .px = size.h };
         }
-        if ((merged.edit_colors.mask | old_style.edit_colors.mask) != 0 and !std.meta.eql(merged.edit_colors, old_style.edit_colors))
-            try items.append(self.alloc, .{ .edit_colors = .{ .id = id, .colors = merged.edit_colors } });
         if (node.video and merged.object_fit != old_style.object_fit) node.image_dirty = true;
         if (node.tag == .image) {
             if (!std.meta.eql(merged.tint_color, old_style.tint_color)) node.image_dirty = true;
@@ -5015,7 +5028,16 @@ pub const Core = struct {
                 !std.meta.eql(old_style.keyframes.?.*, merged.keyframes.?.*))))
             node.animation_dirty = true;
         const previous = node.rank();
+        // The effective style borrows layers from the active declaration.
+        // Publish it before any fallible bookkeeping frees the previous one.
         node.style = merged;
+        if (environment) |env| {
+            if (self.env_bindings.getPtr(id)) |slot| {
+                slot.* = env;
+            } else try self.env_bindings.put(self.alloc, id, env);
+        }
+        if ((merged.edit_colors.mask | old_style.edit_colors.mask) != 0 and !std.meta.eql(merged.edit_colors, old_style.edit_colors))
+            try items.append(self.alloc, .{ .edit_colors = .{ .id = id, .colors = merged.edit_colors } });
         const unfix = old_style.position == .fixed and merged.position != .fixed;
         if (node.tag != .span and !node.tag.isOverlay() and id != ops.ROOT_ID) {
             if (unfix) _ = self.fixed_views.swapRemove(id);

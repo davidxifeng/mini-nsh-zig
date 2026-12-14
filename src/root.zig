@@ -3657,3 +3657,29 @@ test "QuickJS: first binding publishes before flush, drops static callbacks and 
     try testing.expect(eng.graph.current_effect == null);
     try testing.expectEqual(0, eng.graph.batch_depth);
 }
+
+test "failed input updates retain previous owned bytes and discard pending operations" {
+    var failing = testing.FailingAllocator.init(testing.allocator, .{});
+    const a = failing.allocator();
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(a);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(a, .{ .w = 120, .h = 120 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const id = try eng.ui.createNode(.input, core.ops.ROOT_ID, null);
+    try eng.core.pushOp(.{ .set_input_value = .{ .id = id, .value = "before" } });
+    try eng.core.pushOp(.{ .set_input_placeholder = .{ .id = id, .text = "hint" } });
+    _ = try eng.commitAndSubmit();
+    for ([_]core.ops.Op{
+        .{ .set_input_value = .{ .id = id, .value = "after" } },
+        .{ .set_input_placeholder = .{ .id = id, .text = "replacement" } },
+    }) |op| {
+        try eng.core.pushOp(op);
+        failing.fail_index = failing.alloc_index;
+        try testing.expectError(error.OutOfMemory, eng.core.commit(te.engine()));
+        failing.fail_index = std.math.maxInt(usize);
+        try testing.expectEqual(0, eng.core.pending_ops.items.len);
+        try testing.expectEqualStrings("before", eng.core.getNode(id).?.input_value);
+        try testing.expectEqualStrings("hint", eng.core.getNode(id).?.input_placeholder);
+    }
+}

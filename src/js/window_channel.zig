@@ -95,6 +95,8 @@ pub fn disconnect(self: *Channel) void {
     self.lock();
     defer self.unlock();
     self.port = null;
+    self.clear();
+    self.pending.clearRetainingCapacity();
 }
 
 pub const Presentation = struct { visible: bool, title: [:0]const u8 };
@@ -244,4 +246,9 @@ test "window channel enforces roles and drops calls cancelled before or after dr
     _ = try childInvoke(&channel, a, "close", "[]");
     try t.expect(!channel.open);
     try t.expectEqualStrings("{}", channel.state.?);
+    _ = try send(&channel, .{ .name = "preferences", .id = 99, .data = "null" });
+    channel.disconnect();
+    try t.expectEqual(0, channel.pending.count());
+    try t.expectEqual(0, channel.queue.items.len);
+    _ = try invoke(&channel, a, "reply", "[3,\"null\",null]");
 }

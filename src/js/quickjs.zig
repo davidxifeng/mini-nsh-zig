@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const children = @import("children.zig");
+const PluginTasks = @import("plugin_tasks.zig");
 const files = @import("files.zig");
 const project = @import("project.zig");
 const core = @import("../core/root.zig");
@@ -73,7 +74,8 @@ export fn nsh_native_read_roots(userdata: ?*anyopaque, context: *anyopaque, add:
 export fn nsh_native_main_task(userdata: ?*anyopaque, ptr: *anyopaque, finish: *const fn (*anyopaque, bool) callconv(.c) void) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const tree = rt.core;
-    tree.main_tasks.append(tree.alloc, .{ .ptr = ptr, .finish = finish }) catch return false;
+    if (rt.closing) return false;
+    PluginTasks.enqueue(&rt.plugin_tasks, tree.alloc, &tree.main_tasks, .{ .ptr = ptr, .finish = finish }) catch return false;
     return true;
 }
 
@@ -1322,9 +1324,12 @@ pub const QuickJsRuntime = struct {
     log_fragments: std.StringHashMapUnmanaged(bool) = .empty,
 
     channel: core.host.Channel = .{},
+    child_channel: ?*@import("window_channel.zig") = null,
     host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
     storage: ?*Storage = null,
     local_storage: Storage,
+    plugin_tasks: ?*PluginTasks = null,
+    closing: bool = false,
     native_tasks: std.AutoHashMapUnmanaged(u64, NativeTask) = .empty,
     native_waiting: usize = 0,
 
@@ -1454,6 +1459,9 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {
+        self.closing = true;
+        if (self.child_channel) |channel| channel.disconnect();
+        if (self.plugin_tasks) |tasks| tasks.close();
         self.core.device.signals = null;
         self.core.display_signal = null;
         self.core.modality_signal = null;
@@ -2160,6 +2168,8 @@ pub const QuickJsRuntime = struct {
 
     fn cbDeleteNode(userdata: ?*anyopaque, id: u32) callconv(.c) void {
         const self = fromPtr(userdata);
+        qjs_rt_remove_handlers(self.qjs, id);
+        qjs_rt_cancel_image(self.qjs, id);
         self.core.pushOp(.{ .delete = .{ .id = id } }) catch {};
     }
 
@@ -2686,6 +2696,16 @@ pub const QuickJsRuntime = struct {
             if (!rules.value.notifications) return 0;
         };
         return if (tree.tasks.virtual_ns != null) 1 else 2;
+    }
+
+    export fn nsh_close_paired_window(userdata: ?*anyopaque) c_int {
+        const self = fromPtr(userdata);
+        const channel = self.child_channel orelse return 0;
+        if (!self.closing) {
+            channel.close() catch return -1;
+            self.core.interaction_dirty = true;
+        }
+        return 1;
     }
 
     export fn nsh_application_allowed(userdata: ?*anyopaque) bool {

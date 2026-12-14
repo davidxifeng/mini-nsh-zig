@@ -225,24 +225,28 @@ pub const MountBatch = struct {
         self.stats.items_emitted = combined.len;
     }
 
-    pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
-        for (self.items) |item| switch (item) {
+    pub fn releaseItems(alloc: std.mem.Allocator, items: []const MountItem, text_engine: ?TextEngine) void {
+        for (items) |item| switch (item) {
             .image => |im| {
-                if (im.cached) |entry| entry.release(self.alloc);
-                if (im.preview) |entry| entry.release(self.alloc);
+                if (im.cached) |entry| entry.release(alloc);
+                if (im.preview) |entry| entry.release(alloc);
             },
             .text => |t| if (text_engine) |te| {
                 if (t.layout != null) te.release(t.layout);
             },
-            .key_capture => |cmd| self.alloc.free(cmd.strokes),
-            .scroll_policy => |sc| self.alloc.free(sc.points),
+            .key_capture => |cmd| alloc.free(cmd.strokes),
+            .scroll_policy => |sc| alloc.free(sc.points),
             .visual_style => |vs| {
-                if (vs.filters) |f| self.alloc.free(f);
-                if (vs.shadows) |layers| self.alloc.free(layers);
-                if (vs.gradients) |stops| self.alloc.free(stops);
+                if (vs.filters) |f| alloc.free(f);
+                if (vs.shadows) |layers| alloc.free(layers);
+                if (vs.gradients) |stops| alloc.free(stops);
             },
             else => {},
         };
+    }
+
+    pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
+        releaseItems(self.alloc, self.items, text_engine);
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }

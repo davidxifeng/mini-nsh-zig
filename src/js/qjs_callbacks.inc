@@ -3,12 +3,14 @@
 struct MiniRef {
     MiniCall call;
     MiniRef *next, **link;
+    bool releasing;
 };
 
 static void *native_hold(MiniSet *set, JSValue value) {
     MiniRef *ref = malloc(sizeof(*ref));
     if (!ref) { JS_ThrowOutOfMemory(set->ctx); return NULL; }
     ref->call = (MiniCall){&native_api, set->ctx, set, JS_DupValue(set->ctx, value), NULL, 0, set->context};
+    ref->releasing = false;
     ref->link = &set->refs;
     ref->next = set->refs;
     if (ref->next) ref->next->link = &ref->next;
@@ -39,6 +41,8 @@ static void native_visit(void *ptr, void *state) {
 
 static void native_release(void *ptr) {
     MiniRef *ref = ptr;
+    if (ref->releasing) return;
+    ref->releasing = true;
     if (ref->link) native_unlink(ref);
     free(ref);
 }
