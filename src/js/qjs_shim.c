@@ -3255,7 +3255,7 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
     if (scroll || list) {
         const char *methods[] = {"scrollTo", "scrollToIndex", "scrollToOffset", "scrollToEnd","zoomTo"};
         for (int i = 0; i < 5; ++i) {
-            if (list ? i==4 : (i>0 && i<4)) continue;
+            if (list ? i==4 : (i==1 || i==2)) continue;
             JSValue fn = JS_NewCFunctionData(ctx, js_scroll_to, 1, i, 1, &key);
             if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
                 JS_FreeValue(ctx, node);

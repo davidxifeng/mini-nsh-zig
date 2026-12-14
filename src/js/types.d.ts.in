@@ -927,6 +927,7 @@ declare module "nsh" {
     contentSize: {width:number;height:number};
   }
   export interface ScrollRef extends ViewRef {
+    scrollToEnd(options?: { animated?: boolean }): void;
     zoomTo(options: { scale: number; x?: number; y?: number; animated?: boolean }): void;
     scrollTo(options: { x?: number; y?: number; animated?: boolean }): void;
   }
@@ -935,7 +936,6 @@ declare module "nsh" {
   export interface ListRef extends Omit<ScrollRef,"zoomTo"> {
     scrollToIndex(options: { index: number; viewPosition?: number; viewOffset?: number; animated?: boolean }): void;
     scrollToOffset(options: { offset: number; animated?: boolean }): void;
-    scrollToEnd(options?: { animated?: boolean }): void;
     measureScrollPosition(): Promise<{ index: number; offset: number } | null>;
   }
 

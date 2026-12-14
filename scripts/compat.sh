@@ -2166,6 +2166,7 @@ run_case tests/compat/ListScrollbar.tsx --viewport 320x320 --expect-frame 'label
   --expect-id row-0 --touch 'start 295 190' --touch end --expect-layer 'rows offsetY 199800' \
   --expect-id row-9999 --press-id reset --expect-no-id label:ListRail --press-id install \
   --touch 'start 295 9' --touch end --expect-layer 'rows offsetY 0' --expect-id row-0
+run_case tests/compat/ScrollEnd.tsx --press grow --expect-text '310/308' --expect-layer 'row offsetX 310' --expect-layer 'col offsetY 308' --press order --expect-text '310/40'
 run_case tests/compat/HorizontalScroll.tsx --viewport 320x240 --expect-text initial --press-id jump --expect-text "300/500" --expect-layer "strip offsetX 300" \
   --zoom-id "strip pan -80 0" --expect-text "220/500" --press-id shrink --expect-layer "strip offsetX 0"
 run_case tests/compat/ZoomPolicy.tsx --viewport 320x240 --reduce-motion off \

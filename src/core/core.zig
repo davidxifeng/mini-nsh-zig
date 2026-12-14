@@ -457,10 +457,11 @@ const ScrollMotion = struct {
 };
 
 pub const Core = struct {
-    // Only turns with reveal need to defer subsequent Scroll commands.
+    // Reveal and scroll-to-end need final geometry. Queue later scrolls
+    // with them to preserve command order within a single turn.
     const DeferredScroll = union(enum) {
         reveal: scroll.Reveal,
-        to: struct { id: ops.NodeId, x: ?f32, y: f32, animated: bool },
+        to: struct { id: ops.NodeId, x: ?f32, y: ?f32, animated: bool },
     };
     // Keep fallback and resolved help only on controls that use descriptions.
     const Description = struct {
@@ -2201,7 +2202,21 @@ pub const Core = struct {
             .reveal => |request| try self.revealScrolls(request, &items),
             .to => |to| {
                 const node = self.getNodeMut(to.id) orelse continue;
-                if (node.tag == .scroll) try self.scrollAfterLayout(node, to.x, to.y, to.animated, &items);
+                if (node.tag != .scroll) continue;
+                if (to.y) |y| {
+                    try self.scrollAfterLayout(node, to.x, y, to.animated, &items);
+                } else {
+                    const port = node.last_frame orelse continue;
+                    const size = node.last_scroll_content_size orelse continue;
+                    const inset = if (node.scroll_config) |config| config.policy.inset else scroll.Insets{};
+                    var view = if (node.zoom_state) |z| z.view else zoom.View{ .inset = inset };
+                    view.y = node.scroll_y;
+                    if (node.scroll_flags.horizontal) {
+                        view.x = size.w * view.scale - port.w + inset.right;
+                    } else view.y = inset.end(size.h * view.scale, port.h);
+                    view.clamp(.{ .w = port.w, .h = port.h, .cw = size.w, .ch = size.h });
+                    try self.scrollAfterLayout(node, view.x, view.y, to.animated, &items);
+                }
             },
         };
         // Resolve after the anchor's frame is final, including anchors
@@ -3430,9 +3445,9 @@ pub const Core = struct {
                     try items.append(self.alloc, .{ .scroll_offset = .{ .id = cmd.id, .y = cmd.target.pixel } });
                     return;
                 }
-                if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
-                if (node.tag == .scroll and self.deferred_scrolls.items.len > 0) {
-                    try self.deferred_scrolls.append(self.alloc, .{ .to = .{ .id = cmd.id, .x = cmd.x, .y = cmd.target.pixel, .animated = cmd.animated } });
+                if (node.tag != .list and (node.tag != .scroll or cmd.target == .aligned)) return;
+                if (node.tag == .scroll and (cmd.target == .end or self.deferred_scrolls.items.len > 0)) {
+                    try self.deferred_scrolls.append(self.alloc, .{ .to = .{ .id = cmd.id, .x = cmd.x, .y = if (cmd.target == .end) null else cmd.target.pixel, .animated = cmd.animated } });
                     return;
                 }
                 const target: ops.ScrollTarget = if (node.list_state != null and node.scroll_flags.horizontal and cmd.x != null)
