@@ -211,7 +211,7 @@ The baseline is the previous CI release (`398eaed`, SHA-256 prefix `442916f53e99
 | Steady scroll p95 (µs) | 1 | 1 |
 | Showcase scroll median / p95 (µs) | 54 / 110 | 53.5 / 108 |
 
-Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. M4.1 remains open for the [next behavior checks](ROADMAP.md#m41-delivery-order).
+Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. M4.1 remains open for the [next behavior checks](ROADMAP.md#m41-frozen-exit-checks).
 
 ### M4.1 stream ownership, reloads and HMAC keys
 
@@ -257,7 +257,7 @@ Default build, 201/201 Zig tests, strict declaration checks, nonactivating AppKi
 | Steady scroll p95 (µs) | 1 | 1 |
 | Showcase scroll median / p95 (µs) | 52 / 106.5 | 52 / 102.5 |
 
-Pipe time moved in opposite directions at the two water marks. Peak process RSS rose by 0.16–0.17 MiB. These short runs do not establish a general speedup. The blocked writer fixture independently verifies backpressure. Over 100 frames the steady list still created no nodes, laid out no cells and emitted no mount items. Pool reuse still required four nodes and two cell layouts. Neither performed any outer layouts. See the [remaining M4.1 work](ROADMAP.md#m41-delivery-order).
+Pipe time moved in opposite directions at the two water marks. Peak process RSS rose by 0.16–0.17 MiB. These short runs do not establish a general speedup. The blocked writer fixture independently verifies backpressure. Over 100 frames the steady list still created no nodes, laid out no cells and emitted no mount items. Pool reuse still required four nodes and two cell layouts. Neither performed any outer layouts. See the [remaining M4.1 work](ROADMAP.md#m41-frozen-exit-checks).
 
 ### M4.1 rich replacement, typing and history
 
@@ -309,7 +309,7 @@ Timings and RSS use nine alternating pairs after warmup. List costs use ten meas
 | Steady scroll p95 (µs) | 1 | 1 |
 | Showcase scroll median / p95 (µs) | 52 / 103.5 | 52 / 103 |
 
-A second comparison isolates index reuse. With grouping already enabled on both sides, `db6711c` (SHA-256 prefix `9ea4d0340064`) took 189.017 ms and 23.719 MiB against 19.063 ms and 22.109 MiB. This workload measures a flat document on one Mac. It gives no frame-time guarantee for nested editors. The executable grew by 16,512 bytes and the EditorLarge archive by 15,389 bytes. The steady list still required zero new nodes, cell layouts and mount items. Pool reuse still required four nodes and two cell layouts, with no outer layout on either list. The [next checks](ROADMAP.md#m41-delivery-order) continue M4.1.
+A second comparison isolates index reuse. With grouping already enabled on both sides, `db6711c` (SHA-256 prefix `9ea4d0340064`) took 189.017 ms and 23.719 MiB against 19.063 ms and 22.109 MiB. This workload measures a flat document on one Mac. It gives no frame-time guarantee for nested editors. The executable grew by 16,512 bytes and the EditorLarge archive by 15,389 bytes. The steady list still required zero new nodes, cell layouts and mount items. Pool reuse still required four nodes and two cell layouts, with no outer layout on either list. The [next checks](ROADMAP.md#m41-frozen-exit-checks) continue M4.1.
 
 ### M4.1 reactive lifetimes and list selection
 
