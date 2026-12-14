@@ -2172,7 +2172,10 @@ declare module "nsh/base" {
       tableResizeHandle?:string;tableDropIndicator?:string;nodes?:Record<string,string>};
     onTableScroll?:()=>void;
     scrollMargin?: {top?:number;bottom?:number};
+    contentLayer?: JSX.Element | null;
     bubbleMenu?: JSX.Element | null;
+    bubbleMenuPlacement?:"top"|"bottom"|"left"|"right";
+    bubbleMenuOffset?:number;
     onFocus?: () => void;
     onBlur?: () => void;
     onChange?: (event:{change:RichChange}) => void;

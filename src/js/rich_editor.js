@@ -1088,6 +1088,7 @@ export function RichEditor(props) {
   effect(() => { session.isEditable = previousEditable && props.editable !== false && !props.disabled; });
   cleanup(() => { session.isEditable = previousEditable; session.composing = false; });
   const revision = signal(0), menu = signal(null);
+  const layer = "contentLayer" in props ? signal({}) : null;
   const contentStyle = () => props.styles?.content ?? {};
   const inCode = "autoCorrect" in props || "autoCapitalize" in props ? signal(false) : null;
   const typing = {
@@ -1098,6 +1099,7 @@ export function RichEditor(props) {
     inputAccessoryView:null
   };
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
+  for (const key of ["testID","onFileDragEnter","onFileDragLeave","onFileDrop","onLayout"]) forward(parent,props,key);
   const intrinsic = signal(0);
   let extent;
   const rowHeight = () => contentStyle().lineHeight ?? props.styles?.nodes?.paragraph?.lineHeight ??
@@ -1156,7 +1158,12 @@ export function RichEditor(props) {
     }
     markers.set(visible);
   }
-  let host, applying = false, alive = true, generation = 0;
+  let host, applying = false, alive = true;
+  function positionMenu() {
+    if (!("bubbleMenu" in props)) return;
+    const rect = session.selectionRect();
+    menu.set(rect && {x:rect.x-scrollX,y:rect.y-scrollY,width:rect.width,height:rect.height});
+  }
   const invalidate = () => revision.set(revision.peek()+1);
   function sync(tr) {
     if (!alive || !host) return;
@@ -1177,12 +1184,7 @@ export function RichEditor(props) {
         if (layoutText === displayed().text || !index.atoms.size) updateViews();
       }
       for (const props of mounted.values()) props.refresh();
-      const id = ++generation;
-      if ("bubbleMenu" in props && !s.empty && props.editable !== false) {
-        host.measureEditor("caret",{at:Math.min(a,h)},null).then(box => {
-          if (alive && generation === id && box) menu.set(box.bounds);
-        });
-      } else menu.set(null);
+      positionMenu();
     } finally { applying = false; }
   }
   // AppKit commits a range. A soft keyboard reports cumulative sink
@@ -1213,6 +1215,7 @@ export function RichEditor(props) {
       session.fragments = fragments;
       scrollX = x;
       scrollY = y;
+      positionMenu();
       updateMarkers();
       updateViews();
     },
@@ -1262,10 +1265,8 @@ export function RichEditor(props) {
   }
   const editor = Editor({
     [richHost]:adapter,
-    get testID() {return props.testID;},
     get accessibilityLabel() {return props.accessibilityLabel;},
     autoFocus:props.autoFocus && props.editable !== false,
-    onLayout:e => props.onLayout?.(e),
     get readOnly() {return !previousEditable || props.editable === false;},
     get disabled() {return props.disabled;},
     defaultValue:displayed().text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
@@ -1287,9 +1288,14 @@ export function RichEditor(props) {
       const size = e.contentSize;
       if (size.width !== extent?.width || size.height !== extent?.height) {
         extent = size;
-        intrinsic.set(size.height);
+        // Retain fractional line struts until the outer frame snaps both
+        // edges. Preserve TextKit's extent for wrapped or decorated rows.
+        const count = displayed().rows.length;
+        const line = rowHeight();
+        intrinsic.set(count*Math.ceil(line) === size.height ? count*line : size.height);
         props.onContentSizeChange?.({contentSize:size});
       }
+      layer?.set({left:-e.offset.x,top:-e.offset.y,width:Math.max(e.size.width,size.width),height:Math.max(e.size.height,size.height)});
       if (alive) props.onScroll?.(e);
     },
     ref:node => {
@@ -1327,17 +1333,31 @@ export function RichEditor(props) {
     return box;
   },true);
   each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current),true);
-  if ("bubbleMenu" in props) cond(parent,() => !!menu(),() => {
+  if (layer) {
     const box = createView();
-    bindProp(box,"style",() => {
-      const b = menu();
-      return {position:"absolute",left:Math.max(0,(b?.origin.x ?? 0)-60),top:(b?.origin.y ?? 0) >= 42 ?
-        b.origin.y-42 : (b?.origin.y ?? 0)+(b?.size.height ?? 0)+4};
+    bindProp(box,"style",()=>({position:"absolute",pointerEvents:"box-none",...layer()}));
+    editorChild(box,()=>props.contentLayer);
+    insert(parent,box);
+  }
+  if ("bubbleMenu" in props) {
+    const box = createView(), measured = signal({width:0,height:0});
+    prop(box,"onLayout",e=>{
+      const size = e.bounds.size, old = measured.peek();
+      if (size.width !== old.width || size.height !== old.height) measured.set(size);
     });
-    const child = props.bubbleMenu;
-    if (child) insert(box,child);
-    return box;
-  });
+    bindProp(box,"style",()=>{
+      const b = menu() ?? {x:0,y:0,width:0,height:0}, size = measured();
+      const placement = props.bubbleMenuPlacement ?? "top", gap = props.bubbleMenuOffset ?? 4;
+      let x = b.x+(b.width-size.width)/2, y = b.y+(b.height-size.height)/2;
+      if (placement === "left") x = b.x-size.width-gap;
+      else if (placement === "right") x = b.x+b.width+gap;
+      else if (placement === "bottom" || b.y < size.height+gap) y = b.y+b.height+gap;
+      else y = b.y-size.height-gap;
+      return {position:"absolute",left:Math.max(0,x),top:Math.max(0,y)};
+    });
+    editorChild(box,()=>props.bubbleMenu);
+    insert(parent,box);
+  }
   cleanup(session.on("transaction",sync));
   cleanup(session.on("decorations",invalidate));
   cleanup(session.on("focus",() => host.send({focus:true})));

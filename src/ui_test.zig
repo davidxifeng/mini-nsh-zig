@@ -721,7 +721,7 @@ pub const Plan = struct {
                 const name, const action = std.mem.cut(u8, label, " ") orelse return error.InvalidEditorAction;
                 const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
                 const surface = native orelse return error.OffscreenRequired;
-                if (!surface.testEditor(id, action)) {
+                if (!surface.testEditor(editorSurface(&eng.core, id), action)) {
                     std.debug.print("[test] editor '{s}' failed {s}\n", .{ name, action });
                     return error.EditorMismatch;
                 }
@@ -2505,12 +2505,23 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     return editInput(eng, step, try inputTarget(&eng.core, selector), selector, value);
 }
 
+// Composite editor test IDs identify the outer frame. Input actions and
+// TextKit commands go to its native editing child.
+fn editorSurface(tree: *const core.Core, id: ops.NodeId) ops.NodeId {
+    const node = tree.getNode(id) orelse return id;
+    if (node.tag == .view and node.children.items.len != 0) {
+        const child = node.children.items[0];
+        if (tree.getNode(child).?.tag == .editor) return child;
+    }
+    return id;
+}
+
 fn inputTarget(tree: *const core.Core, selector: []const u8) !ops.NodeId {
     if (std.mem.startsWith(u8, selector, "below:") or std.mem.startsWith(u8, selector, "parent:")) return visualTarget(tree, selector);
     const quoted = std.mem.startsWith(u8, selector, "label:\"") and selector.len > 7 and selector[selector.len - 1] == '"';
     const key = if (quoted) try std.mem.concat(tree.alloc, u8, &.{ "label:", selector[7 .. selector.len - 1] }) else selector;
     defer if (quoted) tree.alloc.free(key);
-    return try findTarget(tree, key, false, .input) orelse error.TestTargetMissing;
+    return editorSurface(tree, try findTarget(tree, key, false, .input) orelse return error.TestTargetMissing);
 }
 
 fn inputPayload(eng: *core.engine.Engine, id: ops.NodeId, action: ops.InputAction, payload: anytype) !void {

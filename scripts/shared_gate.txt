@@ -74,6 +74,7 @@ base/base-rich-editor-session
 base/base-rich-editor-table-full-width
 base/base-rich-editor-tables
 base/base-rich-editor-task-checkmark
+base/base-rich-editor-view
 base/base-safe-area-keyboard
 base/base-scrollbar
 base/base-select
