@@ -38,7 +38,7 @@ typedef struct {
 typedef struct {
     void* userdata;
     const char* (*resolve)(void*, const char* base, const char* request);
-    const uint8_t* (*load)(void*, const char* name, size_t* len);
+    const uint8_t* (*load)(void*, const char* name, size_t* len, bool* embedded);
     int (*save)(void*, const char* name, const uint8_t* bytes, size_t len);
     void (*issue)(void*, const char*, const char*, const char*, const char*);
 } NshModules;

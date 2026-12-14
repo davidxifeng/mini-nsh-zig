@@ -1730,7 +1730,13 @@ test "project: nested imports, re-exports and shared signals survive removing al
         \\export const count = signal<number>(2);
     });
     try tmp.dir.writeFile(io, .{ .sub_path = "format.js", .data =
+        \\import { normalize } from "path";
         \\export const label = n => "Count " + n;
+        \\if (!label.toString().includes("Count ")) throw Error("lost user source");
+        \\if (!normalize.toString().includes("[native code]")) throw Error("embedded function source");
+        \\let stack;
+        \\try { normalize(null); } catch (e) { stack = e.stack; }
+        \\if (!/path:\d+/.test(stack)) throw Error("lost embedded stack locations");
     });
     const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
     defer alloc.free(entry);

@@ -20,7 +20,7 @@ pub const base_source = @embedFile("menu.js") ++ @embedFile("classes.js") ++ @em
 const Hooks = extern struct {
     ctx: *Graph,
     resolve: *const fn (*Graph, [*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8 = Graph.resolve,
-    load: *const fn (*Graph, [*:0]const u8, *usize) callconv(.c) ?[*]const u8 = Graph.load,
+    load: *const fn (*Graph, [*:0]const u8, *usize, *bool) callconv(.c) ?[*]const u8 = Graph.load,
     save: ?*const fn (*Graph, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int = null,
     issue: ?*const fn (*Graph, [*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void = null,
 };
@@ -74,6 +74,7 @@ const Module = struct {
     name: [:0]const u8,
     source: ?[:0]const u8 = null,
     raw: []const u8 = &.{},
+    embedded: bool = false,
     lowered: bool = false,
     bytes: []const u8 = &.{},
 };
@@ -435,7 +436,7 @@ const Graph = struct {
                     @embedFile("menu.js") ++ @embedFile("desktop.js")
                 else
                     @embedFile(module ++ ".js");
-                try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code });
+                try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code, .embedded = true });
                 return name;
             }
         }
@@ -511,10 +512,11 @@ const Graph = struct {
         src.report.exception(msg, &files);
     }
 
-    fn load(self: *Graph, name: [*:0]const u8, len: *usize) callconv(.c) ?[*]const u8 {
+    fn load(self: *Graph, name: [*:0]const u8, len: *usize, embedded: *bool) callconv(.c) ?[*]const u8 {
         const m = self.modules.get(std.mem.span(name)) orelse return null;
         const data: []const u8 = m.source orelse m.bytes;
         len.* = data.len;
+        embedded.* = m.embedded;
         return data.ptr;
     }
 
