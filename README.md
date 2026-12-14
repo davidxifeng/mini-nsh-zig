@@ -20,6 +20,10 @@ mise exec -- "$app" dev "$work/Counter"
 
 The [CLI guide](docs/CLI.md) covers entry resolution, native builds, reload, archive relocation and package signing. Use trusted projects only. Project commands can build and load native code, including during type generation.
 
+## Embed in AppKit
+
+The optional [NSHAppView library](docs/EMBEDDING.md) mounts TSX inside an existing macOS application. The host keeps its own windows and event loop. See the [two-view client](tests/macos/embed/Host.m) for independent resize, reload, storage and shutdown.
+
 ## Run on macOS
 
 The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, html5ever 0.27.0, regex 1.13.2 and the nsh-i18n 0.9.0 locale packer, so populate Cargo's cache once on a new machine.

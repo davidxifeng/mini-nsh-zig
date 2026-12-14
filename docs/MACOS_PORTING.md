@@ -33,6 +33,42 @@ Threaded first offscreen mount medians in milliseconds, comparing `3ef7027` (`65
 
 Mount counts were stable. The timing differences varied across series. No sustained slowdown was evident. This measures the Zig revision change only. Native Shell parity and display-frame timings remain open.
 
+### AppKit host embedding
+
+**Passed offscreen on the first Mac, 2026-12-14.** Same machine and reference as above. At `fbb2397`, `mise exec -- zig build embed` failed with `no such step`. See the [host guide](EMBEDDING.md) and the [external Objective-C client](../tests/macos/embed/Host.m). The upstream references are `crates/nsh-platform-macos/src/app.rs`, `src/surface.rs` and `tests/native/multi_view.rs` at `d9266d3fc`. We ported the geometry and ownership assertions into a nonactivating host. The upstream test presents a window and was left unexecuted.
+
+- `4bcf7bc` added the optional dylib and public header. Two plain roots in a 560 × 760 panel filled their respective 520 × 582 and 520 × 80 frames. The shorter view started at 260 × 300. The JS viewport tracked the change. The host ran its own loop and retained its window, content view, delegates and menu.
+- `69cc4c1` checked both reload and stop orders with identical node IDs, shortcut declarations and storage keys. A failed replacement showed an overlay only in its own root. The sibling remained editable. A successful replacement disconnected old fields and buttons. A surviving view resized and accepted input after the other stopped. Reopening both stores recovered their respective final values. Weak references cleared on release. The panel stayed hidden with prohibited activation. The checks covered native responder ownership inside that panel, accessibility actions and field delegate calls. The final client also sends mouse events directly to the target control.
+- At `69cc4c1`, stopping from `NSViewFrameDidChangeNotification` during a mount twice terminated the release host with `SIGSEGV`. The instrumented build passed the original reproducer. `06ae616` keeps active mount and display passes alive through their return, defers a nested drain and rejects reloads as soon as stop begins. The external test now asserts the lifetime inside and after the notification. Clang also confirmed that a combined declaration had made `pointerRoot` a strong reference. Both root references are now weak.
+- `5f67233` releases the private archive index after evaluation. QuickJS reads the bytecode during load. Mounted assets retain their backing store, and paired standalone engines keep their shared archive. Main Thread Checker and Xcode ThreadSanitizer passed the external host workload. The sanitizer build targets the local system and reuses uninstrumented Rust dependencies. Neither run establishes physical keyboard, IME, VoiceOver, gesture or display timing parity.
+- `86d7747` linked the [original Counter client](../tests/macos/embed/Counter.m) with a nested `@rpath/libmini_nsh.dylib`. The library recorded `minos 14.0`. The host and library were ad hoc signed, relocated to `移动 空間.app` and passed `codesign --verify --deep --strict`. Direct launch of the moved executable loaded the unmodified multi-module example and exposed `Count: 0`.
+
+**Two-view ReleaseFast measurements.** The same client measured from creating the first view until both roots had the expected frames, storage labels and viewport. The hidden run loop is included. Each process then ran both lifecycle orders and the reentrant stop test. Each cell below is a median of 11 fresh processes per build. Two series reversed the order of the build groups. The pre- and post-change dylib SHA-256 prefixes were `51d9fee054bb` and `924a14f2d9f6`.
+
+| Metric | `06ae616` → `5f67233`, new build first | Repeat, old build first |
+| --- | ---: | ---: |
+| Both ready, ms | 16.77 → 16.50 | 16.40 → 16.63 |
+| Resident at ready, MiB | 48.36 → 48.41 | 48.38 → 48.33 |
+| Whole host peak, MiB | 63.11 → 62.09 | 63.34 → 61.89 |
+
+The peak declined in both samples. Initial RSS and timing varied in both directions. This measures two Zig revisions. It excludes display presentation and provides no performance comparison with Native Shell.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- zig build embed -Doptimize=ReleaseFast
+mise exec -- python3 scripts/test_embed.py --runs 11
+mise exec -- python3 scripts/test_embed_bundle.py
+mise exec -- python3 scripts/test_embed.py --checker
+mise exec -- zig build embed -Dtsan -Dstrip=true -Dskip-cargo=true -p .cache/m5/tsan
+mise exec -- python3 scripts/test_embed.py --tsan --prefix .cache/m5/tsan
+```
+
+For the earlier library, build `embed` at `06ae616` with `-Doptimize=ReleaseFast -p <prefix>`. Pass `--prefix <prefix>` to the current test runner with the current CLI. Run each version once before collecting measurements.
+
+**Regression checks.** The default build, 218 Zig tests and `NSH_ROOT=../native-shell mise exec -- scripts/ci.sh` passed. The external lifecycle client runs in CI. The signed Counter host ran separately. The four upstream reports at `86d7747` recorded CLI SHA-256 prefix `53e4c258663e`. All 437 compatibility invocations passed. Both source and bytecode passed 252 scripts and nine complete galleries, with 4,651 gallery assertions per loader. The separate import audit linked 256/256 samples.
+
+The three existing [application bundles](#application-and-performance-evidence) retained their initial counts against `b800663` with the same archives and adapters. Sakura mounted 1,514 items, LivLiv Studio 2,393 and StoatMD 296. This was a startup smoke test with one warmup and three pairs during CI. Full product workflows were outside this increment.
+
 ### Reproduce the M5 checks
 
 Use a local diagnostic prefix. The native sanitizer build below reuses the Cargo library from the default build. Run [the bundle commands](MACOS_PARITY.md#development-bundles) before the timings and set `before` to a saved ReleaseFast executable from `3ef7027`.
@@ -52,7 +88,7 @@ mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$befor
 mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
 ```
 
-**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify independent embedded AppKit surfaces, clean builds, a second Mac and the real macOS 14 floor. This machine had zero valid code-signing identities. Developer ID signing, hardened runtime distribution, notarization and Gatekeeper acceptance are unverified.
+**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify keyboard and gesture routing in a visible external host, clean builds, a second Mac and the real macOS 14 floor. This machine had zero valid code-signing identities. Developer ID signing, hardened runtime distribution, notarization and Gatekeeper acceptance are unverified.
 
 ## CLI phase 1 acceptance
 
