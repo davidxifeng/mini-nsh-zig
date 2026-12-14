@@ -67,25 +67,38 @@ def main():
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--compare", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
                         help="compare untraced engine startup through first offscreen mount using two CLI builds")
+    parser.add_argument("--report-counts", action="store_true",
+                        help="report timings separately when each build has a stable but different mount count")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
+    if args.report_counts and not args.compare:
+        parser.error("--report-counts requires --compare")
     apps = args.apps.resolve(strict=True)
     if args.compare:
         builds = [p.resolve(strict=True) for p in args.compare]
         print("Threaded startup medians in ms", flush=True)
         for name in CHECKS:
             times = [[], []]
-            counts = set()
-            for trial in range(args.runs):
+            counts = [set(), set()]
+            # Warm up both binaries before collecting alternating pairs.
+            for trial in range(-1, args.runs):
                 for index in (trial % 2, 1 - trial % 2):
                     ms, count = measure(apps, name, builds[index])
-                    times[index].append(ms)
-                    counts.add(count)
-            if len(counts) != 1:
+                    if trial >= 0:
+                        times[index].append(ms)
+                    counts[index].add(count)
+            if any(len(c) != 1 for c in counts):
                 raise RuntimeError(f"Inconsistent initial mount for {name}: {counts}")
+            if counts[0] != counts[1] and not args.report_counts:
+                raise RuntimeError(f"Different initial mounts for {name}: {counts}")
+            if args.report_counts:
+                for binary, values, items in zip(builds, times, counts):
+                    print(f"{name:16s} {binary.name} {statistics.median(values):8.3f} ms "
+                          f"[{min(values):.3f}, {max(values):.3f}] ({items.pop()} items)", flush=True)
+                continue
             before, after = map(statistics.median, times)
-            print(f"{name:16s} {before:8.2f} -> {after:8.2f}  ({counts.pop()} items)", flush=True)
+            print(f"{name:16s} {before:8.2f} -> {after:8.2f}  ({counts[0].pop()} items)", flush=True)
         return
     samples = {name: [] for name in CHECKS}
     for _ in range(args.runs):
