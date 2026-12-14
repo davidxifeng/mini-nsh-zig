@@ -53,10 +53,22 @@ def interaction(home):
                    env=dict(os.environ, HOME=str(home)), timeout=15)
 
 
+def embedded(home):
+    prefix = root / "zig-out"
+    fixture = root / "tests/macos/embed"
+    subprocess.run([cli, "--compile", fixture / "Live.tsx", "-o", home / "Live.nshbc"], check=True)
+    subprocess.run(["xcrun", "clang", "-mmacosx-version-min=14.0", "-fobjc-arc", "-fblocks",
+                    "-framework", "AppKit", "-framework", "QuartzCore", "-I", prefix / "include",
+                    fixture / "Live.m", "-L", prefix / "lib", "-lmini_nsh", "-Wl,-rpath," + str(prefix / "lib"),
+                    "-o", home / "host"], check=True)
+    run_host([home / "host"], home)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--activate", action="store_true", required=True,
                         help="allow a brief foreground test in this session")
+    parser.add_argument("--embed", action="store_true", help="use an external two-view AppKit host")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        interaction(Path(tmp).resolve())
+        (embedded if args.embed else interaction)(Path(tmp).resolve())

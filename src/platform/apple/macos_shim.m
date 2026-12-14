@@ -872,8 +872,15 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (void)scrollWheel:(NSEvent*)event {
     NshScrollContainerView *c = self.scrollContainer;
-    if (!c || c->policy.disabled || (!c->horizontal && c->zoom.max <= c->zoom.min &&
-               scroll_max(self) <= -c->policy.inset.top && !(c->phaseMask & NshRefreshMask))) {
+    BOOL scrollable = c && !c->policy.disabled && (c->horizontal || c->zoom.max > c->zoom.min ||
+               scroll_max(self) > -c->policy.inset.top || (c->phaseMask & NshRefreshMask));
+    // A borrowed window has no NshWindow.sendEvent: preflight. Resolve
+    // listeners once, at the first scrolling ancestor or the inline root.
+    NshMacSurface *s = self.surfacePtr;
+    if (s && s->embedded && s->wheelListeners && !s->errorOverlay &&
+        (scrollable || self == s->root_view) && s->root_view.window == event.window &&
+        route_wheel(s,s->root_view,event)) return;
+    if (!scrollable) {
         [super scrollWheel:event];
         return;
     }
