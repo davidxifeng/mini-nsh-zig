@@ -1786,7 +1786,15 @@ declare module "nsh/base" {
   export interface RichSelection {
     type: "text" | "node" | "all"; kind: "text" | "node" | "all"; anchor: number; head: number; from: number; to: number; empty: boolean;
   }
-  export interface RichExtension { name: string; options?: Record<string,unknown> }
+  export class RichExtension {
+    private constructor();
+    readonly name:string;
+    readonly type:"extension"|"node"|"mark";
+    readonly priority:number;
+    readonly options: Record<string,any>;
+    configure(options?: Record<string,unknown>): RichExtension;
+    extend(spec:Partial<RichExtensionConfig>): RichExtension;
+  }
   export class RichNodeViewProps {
     private constructor();
     readonly editor: RichEditorSession;
@@ -1797,7 +1805,12 @@ declare module "nsh/base" {
     updateAttributes(attrs:Record<string,unknown>): void;
     deleteNode(): void;
   }
-  export interface RichExtensionConfig extends RichExtension {
+  export interface RichExtensionConfig {
+    name:string; priority?:number; mark?:Record<string,unknown>;
+    addCommands?: (options:Record<string,any>) => Record<string,RichCommand>;
+    addInputRules?: (options:Record<string,any>) => RichInputRule[];
+    addKeyboardShortcuts?: (options:Record<string,any>) => Record<string,RichCommand>;
+    addProseMirrorPlugins?: (options:Record<string,any>) => RichEditorPlugin[];
     addOptions?: () => Record<string,unknown>;
     node?: {
       group?: string; inline?: boolean; atom?: boolean; content?: string;
@@ -1807,12 +1820,48 @@ declare module "nsh/base" {
     addNodeView?: () => (props:RichNodeViewProps) => JSX.Element;
   }
   export function defineExtension(spec:RichExtensionConfig): RichExtension;
-  export interface RichKit extends RichExtension { configure(options: Record<string,unknown>): RichExtension }
-  export const StarterKit: RichKit;
-  export const TableKit: RichKit;
-  export const TextAlign: RichKit & {
-    extend(spec:{addKeyboardShortcuts:() => Record<string,RichCommand>}): RichExtension;
-  };
+  export function richExtension(name:string,options?:Record<string,unknown>): RichExtension;
+  export const StarterKit: RichExtension;
+  export const Document: RichExtension;
+  export const Paragraph: RichExtension;
+  export const Heading: RichExtension;
+  export const Blockquote: RichExtension;
+  export const BulletList: RichExtension;
+  export const OrderedList: RichExtension;
+  export const ListItem: RichExtension;
+  export const TaskList: RichExtension;
+  export const TaskItem: RichExtension;
+  export const CodeBlock: RichExtension;
+  export const CodeBlockHighlight: RichExtension;
+  export const HardBreak: RichExtension;
+  export const HorizontalRule: RichExtension;
+  export const Bold: RichExtension;
+  export const Italic: RichExtension;
+  export const Strike: RichExtension;
+  export const Code: RichExtension;
+  export const Underline: RichExtension;
+  export const RichLink: RichExtension;
+  export const Highlight: RichExtension;
+  export const Subscript: RichExtension;
+  export const Superscript: RichExtension;
+  export const RichTextStyle: RichExtension;
+  export const TextAlign: RichExtension;
+  export const History: RichExtension;
+  export const TrailingNode: RichExtension;
+  export const Typography: RichExtension;
+  export const ListKeymap: RichExtension;
+  export const TableKit: RichExtension;
+  export interface RichSuggestionOptions {
+    key?:string; char?:string; allowSpaces?:boolean; allowToIncludeChar?:boolean; allowedPrefixes?:string[];
+    anyPrefix?:boolean; startOfLine?:boolean; captureKeys?:string[]; decorationClass?:string; decorationEmptyClass?:string;
+  }
+  export interface RichSuggestionState {
+    active:boolean; open:boolean; range:RichRange; query?:string; text?:string; decorationId?:string; lastKey?:string; keyCount:number;
+  }
+  export function suggestion(options?:RichSuggestionOptions): RichEditorPlugin;
+  export function replaceSuggestion(content:RichContent,key?:string): RichCommand;
+  export function setSuggestionOpen(open:boolean,key?:string): RichCommand;
+  export function exitSuggestion(key?:string): RichCommand;
   export function command(name:string,args?:Record<string,unknown>): RichCommand;
   export interface RichTransaction { meta?:Record<string,unknown>; doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
   export interface RichChange extends RichTransaction { revision: number; origin: string }
@@ -1929,6 +1978,7 @@ declare module "nsh/base" {
     getText(): string;
     getHTML(): string;
     getMarkdown(): string;
+    suggestion(key?:string): RichSuggestionState | null;
     getSearchState(): {query: Required<RichSearchQuery>;range:RichRange|null} | null;
     getMatchHighlights(): RichRange[];
     setContent(content:RichContent,format?:RichFormat): void;
@@ -1996,6 +2046,7 @@ declare module "nsh/base" {
   }
   export function RichEditor(props:RichEditorProps): JSX.Element;
   export const RichImage: {
+    configure(options?:Record<string,unknown>): RichExtension;
     extend(spec:{addNodeView:() => (props:{node:RichNodeJSON & {attrs:{src:string;alt?:string;title?:string}}}) => JSX.Element}): RichExtension;
   };
 

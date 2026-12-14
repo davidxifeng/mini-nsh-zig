@@ -58,6 +58,7 @@ base/base-popups
 base/base-progress
 base/base-radio
 base/base-resizable
+base/base-rich-editor-kit
 base/base-rich-editor-node-view
 base/base-rich-editor-paste-hooks
 base/base-rich-editor-search

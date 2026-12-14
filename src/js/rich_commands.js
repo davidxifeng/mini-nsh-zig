@@ -122,12 +122,20 @@ function richTransform(block,tail,rules) {
 }
 function richShortcuts(node,session) {
   const active = session.plugins.filter(p=>p.options?.bindings || p.keys);
-  if (!active.length) return;
+  if (!active.length && !session.suggestions) return;
   const normalize = name => name.toLowerCase().replace(/^arrow/,"").replace(/-/g,"+").split("+").sort().join("+");
   const commands = new Map();
   const captures = () => {
     commands.clear();
     const keys = [];
+    if (session.suggestions) for (const [key,entry] of session.suggestions) {
+      const enabled = entry.capture();
+      if (!enabled) continue;
+      for (const name of ["Escape",...enabled === 2 ? entry.options.captureKeys ?? [] : []]) {
+        keys.push(name.replace(/^Arrow/,""));
+        commands.set(normalize(name),()=>session.run(name === "Escape" ? exitSuggestion(key) : {type:"suggestionKey",key,value:name}));
+      }
+    }
     for (const p of active) {
       const bindings = p.options?.bindings;
       const names = bindings ? Object.keys(bindings) : p.capturing ? p.keys : [];

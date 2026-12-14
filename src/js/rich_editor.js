@@ -171,17 +171,9 @@ function richRewrite(node,changes) {
 function richSelection(anchor,head=anchor) {
   return {type:"text",kind:"text",anchor,head,from:Math.min(anchor,head),to:Math.max(anchor,head),empty:anchor === head};
 }
-const richKit = name => ({name,configure:options => ({name,options})});
-export const StarterKit = richKit("starterKit");
-export const TableKit = richKit("tableKit");
-export const TextAlign = {...richKit("textAlign"),extend:spec => ({name:"textAlign",...spec})};
-export function defineExtension(spec) {
-  return {...spec,options:spec.addOptions?.() ?? {}};
-}
 export const chain = commands => ({type:"chain",commands});
 export const setNodeAttribute = (pos,name,value) => ({type:"attributes",pos,attrs:{[name]:value}});
 export const setNodeSelection = pos => ({type:"nodeSelection",pos});
-export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
   appendTransaction(fn) { this.append = fn; return this; }
@@ -236,9 +228,7 @@ function richMarksAt(row,pos) {
 export class RichEditorSession {
   constructor(options={}) {
     this.schema = options.schema && (options.schema instanceof RichSchema ? options.schema : defineSchema(options.schema));
-    this.plugins = options.plugins ?? [];
-    this.extensions = options.extensions ?? [];
-    this.inputRules = this.extensions.some(e => e.name === "starterKit") || options.extensions == null;
+    richInstall(this,options);
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
     this.keys = new WeakMap();
     this.lastKey = 0;
@@ -251,7 +241,12 @@ export class RichEditorSession {
     this.searchOptions = this.plugins.find(p=>p.key === "search")?.options;
     if (this.searchOptions)
       this.searchState = richSearchState(this.searchOptions.initialQuery,this.searchOptions.initialRange);
-    this.trailing = this.plugins.some(p=>p.key === "starterKit");
+    for (const p of this.plugins) if (p.key === "suggestion") {
+      this.suggestions ??= new Map();
+      const key = p.options.key ?? "suggestion";
+      if (this.suggestions.has(key)) throw Error("Duplicate suggestion key "+key);
+      this.suggestions.set(key,{options:p.options,capture:signal(0)});
+    }
     for (const p of this.plugins)
       for (const binding of Object.values(p.options?.bindings ?? {})) this.validateCommand(binding);
     this.snapshot = options.doc != null;
@@ -267,6 +262,7 @@ export class RichEditorSession {
     this.listeners = new Map();
     this.decorations = new Map();
     this.revision = 0;
+    if (this.suggestions) richUpdateSuggestions(this);
   }
   prepareNodes(doc) {
     if (this.atomTypes.size > 1) {
@@ -329,6 +325,10 @@ export class RichEditorSession {
       node = entry.parent;
     }
     return null;
+  }
+  suggestion(key="suggestion") {
+    const state = this.suggestions?.get(key)?.state;
+    return state ? {...state,range:{...state.range}} : null;
   }
   getSearchState() {
     return this.searchState ? richSearchState(this.searchState.query,this.searchState.range) : null;
@@ -551,7 +551,21 @@ export class RichEditorSession {
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
     let pop, push, prepared;
-    if (type === "searchState") {
+    if (this.custom && Object.hasOwn(this.custom,type)) {
+      const custom = this.custom[type];
+      if (this.resolving?.has(type)) throw TypeError("Recursive command "+type);
+      (this.resolving ??= new Set()).add(type);
+      try { return this.applyCommand(typeof custom === "function" ? custom(cmd.args) : custom,commit); }
+      finally { this.resolving.delete(type); }
+    }
+    if (type === "dismiss" || type === "suggestionOpen" || type === "replaceSuggestion" || type === "suggestionKey") {
+      const key = cmd.key ?? "suggestion", state = this.suggestions?.get(key)?.state;
+      if (!state?.active) return false;
+      if (type === "replaceSuggestion")
+        return this.applyCommand({...insertContent(cmd.content),range:state.range},commit);
+      cmd = {...cmd,suggestion:{...cmd,key}};
+      stored = this.storedMarks;
+    } else if (type === "searchState") {
       if (!this.searchOptions) return false;
       cmd = {...cmd,searchState:richSearchState(cmd.query,cmd.range)};
       stored = this.storedMarks;
@@ -594,7 +608,7 @@ export class RichEditorSession {
       stored = draft.storedMarks;
     } else if (type === "insertContent" || type === "replace") {
       if (typeof cmd.content === "string" && !cmd.format)
-        return this.applyCommand({...insertText(cmd.content),origin:cmd.origin},commit);
+        return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin},commit);
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > size) return false;
       if (typeof cmd.content === "string" && cmd.format === "json") cmd = {...cmd,content:JSON.parse(cmd.content)};
       const tree = Array.isArray(cmd.content) && !cmd.content.length ?
@@ -748,6 +762,7 @@ export class RichEditorSession {
       } else if (type === "toggleNode" || type === "setBlockType") {
         const off = type === "toggleNode" && this.isActive(name,attrs);
         const target = off ? cmd.fallback : name;
+        if (target === "heading" && this.levels && !this.levels.includes(attrs?.level ?? 1)) return false;
         if (!richTextBlock({type:target})) throw TypeError("Unknown textblock "+target);
         for (const row of rows) if (!row.atom && row.to >= from && row.from <= to)
           changes.set(row.node,richContainer(target,row.node.content ?? [],off ? null : attrs));
@@ -777,9 +792,9 @@ export class RichEditorSession {
     }
     const changed = doc !== this._doc;
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState) return true;
+    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion) return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,searchState:cmd.searchState,revision:this.revision};
+    const entry = {tr,prepared,moved,stored,pop,push,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
     if (this.dispatcher && !cmd.bypass) {
       this.pending ??= new Map();
       this.nextId = (this.nextId ?? 0)+1;
@@ -790,7 +805,7 @@ export class RichEditorSession {
     }
     return this.commit(entry);
   }
-  commit({tr,prepared,moved,stored,pop,push,searchState}) {
+  commit({tr,prepared,moved,stored,pop,push,searchState,suggestion}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
@@ -809,8 +824,9 @@ export class RichEditorSession {
     this.selection = selection;
     this.storedMarks = stored;
     tr.revision = ++this.revision;
+    if (this.suggestions) richUpdateSuggestions(this,suggestion);
     this.emit("transaction",tr);
-    if (searchState || (moved && !changed && this.searchState?.query.search)) this.emit("decorations");
+    if (searchState || this.suggestions && !changed || (moved && !changed && this.searchState?.query.search)) this.emit("decorations");
     if (changed) this.emit("change",tr);
     if (moved) this.emit("selectionChange",tr);
     if (this.listeners.get("revision")?.size)
@@ -867,6 +883,11 @@ function richViewDecorations(session,buffer,styles,viewSizes) {
         out.push({range:range(at,end),style,fontSize:style.fontSize,fontFamily:style.fontFamily});
       at = end;
     }
+  }
+  if (session.suggestions) for (const {state,options} of session.suggestions.values()) {
+    if (!state.active || !options.decorationClass) continue;
+    const a = richOffset(session.index,state.range.from), b = richOffset(session.index,state.range.to);
+    out.push({range:range(a,b),class:options.decorationClass+(state.query ? "" : " "+(options.decorationEmptyClass ?? ""))});
   }
   for (const hit of richMatches(session)) {
     const active = hit.from === session.selection.from && hit.to === session.selection.to;
