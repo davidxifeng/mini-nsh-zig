@@ -120,7 +120,7 @@ The [call report](PUBLIC_CONTRACTS.md#declared-method-calls) groups methods by t
 - **Wheel routing** (`0b426d9`). The upstream `crates/nsh-testing/tests/testing/wheel/App.tsx` originally stopped at `NotScrollable`. Following `nsh-core/src/input.rs` and the macOS adapter, the first moving sample chooses the recipient through momentum. Discrete steps share a 200 ms latch. [WheelRouting](../tests/compat/WheelRouting.tsx) checks takeover, scroll observation, direction, modifiers and local positions. The automation injects events offscreen. Physical trackpad delivery, system gesture arbitration and real window focus remain unverified.
 - **Component hosts** (`46584e1`, `d6468b5`). The [shared forwarder](../src/js/component_host.js) follows `nsh-core/src/element/component.rs` and `nsh-js/src/components.rs`. Bind the existing node and keep the handlers owned by the control. [ComponentHost](../tests/compat/ComponentHost.tsx) and [PlotHost](../tests/compat/PlotHost.tsx) reproduce the installed SDK's resize and hover results, including the plot's internal hover updates. Only representative interactions were exercised. Native accessibility relationships such as `accessibilityControls` and `accessibilityActiveDescendant` still need implementation and validation.
 - **Event inventory at `398eaed`.** The installed SDK marks `ContextMenu.onPreviewPress` as iOS only. [Later work](#m41-macos-event-delivery-and-stream-lifetime) covers the three outstanding macOS events for List and RichEditor.
-- **Transactions** (`398eaed`). The original `base-rich-editor-session` case commits inside its handler. [RichTransactions](../tests/compat/RichTransactions.tsx) also defers, replays, drops and redispatches edits. Before the fix the handler saw the live document and resetting it lost pending edits. Following `nsh-base/src/rich_editor/js/mod.rs` and `state/editor_state.rs`, keep up to 32 pending transactions per editor, deliver detached JSON and check the original document before commit. Only intercepted transactions need this serialization. The fixture passed in the installed `nsh test` and both Zig loaders. The supported JSON step is a closed `replace`. Structural edits may use an equivalent block replacement. Other step kinds, exact transformation histories and timing of native typing callbacks still need comparison.
+- **Transactions** (`398eaed`). The original `base-rich-editor-session` case commits inside its handler. [RichTransactions](../tests/compat/RichTransactions.tsx) also defers, replays, drops and redispatches edits. Before the fix the handler saw the live document and resetting it lost pending edits. Following `nsh-base/src/rich_editor/js/mod.rs` and `state/editor_state.rs`, keep up to 32 pending transactions per editor, deliver detached JSON and check the original document before commit. Only intercepted transactions need this serialization. The fixture passed in the installed `nsh test` and both Zig loaders. That increment supported a closed `replace`. The [later editor comparison](#m41-rich-replacement-typing-and-history) covers open slices and `replaceAround`. Structural edits may use an equivalent block replacement. Other step kinds, exact transformation histories and timing of native typing callbacks still need comparison.
 
 ### M4.1 precompiled base module
 
@@ -258,6 +258,58 @@ Default build, 201/201 Zig tests, strict declaration checks, nonactivating AppKi
 | Showcase scroll median / p95 (µs) | 52 / 106.5 | 52 / 102.5 |
 
 Pipe time moved in opposite directions at the two water marks. Peak process RSS rose by 0.16–0.17 MiB. These short runs do not establish a general speedup. The blocked writer fixture independently verifies backpressure. Over 100 frames the steady list still created no nodes, laid out no cells and emitted no mount items. Pool reuse still required four nodes and two cell layouts. Neither performed any outer layouts. See the [remaining M4.1 work](ROADMAP.md#m41-delivery-order).
+
+### M4.1 rich replacement, typing and history
+
+On 2026-12-14, `7da3de7` ran on macOS 27.0.1 arm64 with Zig 0.17.1. The implementation reference was `d9266d3fc` under `crates/nsh-base/src/rich_editor`. The paired runtime and SDK used `nsh 0.9.0 (24aaed6)`. The CLI type check used `tsc` 7.0.2 and the [SDK comparison](PUBLIC_CONTRACTS.md) used TypeScript 6.0.3. The five new behavior fixtures passed in the installed CLI and both Zig loaders. For the desktop comparison, place each fixture at `App.tsx` in a temporary project, open it with `nsh/test` for `platform:"macos"` and inspect the final texts. Press **Type** then **Read** for RichTyping and **Replace** then **Inspect** for RichRanges. Inspect the mounted state after the next action because ref commands need not complete in the calling JS turn.
+
+| Probe | Reference, previous failure and implementation |
+| --- | --- |
+| [RichSlices](../tests/compat/RichSlices.tsx) | `model/node.rs` tests `replace_basic`, `replace_open_slices_nested` and `replace_utf16`. Zig used to reject open slices and move an unrelated cursor. Resolve the two paths with the document index, rebuild the joined edges, validate closed content and map both endpoints. Check structural protection, reversed selections, surrogate pairs, rollback and undo. |
+| [RichAround](../tests/compat/RichAround.tsx) | `transform/replace_step.rs` and `model/slice.rs`. A previously unsupported `replaceAround` keeps a flat gap while wrapping, lifting or replacing text. Map the two ranges around the gap independently. Reject non-flat gaps, bad offsets and invalid guarded steps. |
+| [RichTyping](../tests/compat/RichTyping.tsx) | `model/resolved.rs` and `state/transaction.rs`. Inserting over a bold run used the preceding plain run. A link also extended at its outer edges. Inherit the marks of the selected content and require a non-inclusive mark to continue at the far boundary. Check stored marks, reversed ranges, UTF-16 position shifts and offscreen ref input. |
+| [RichRanges](../tests/compat/RichRanges.tsx) | `transform/replace.rs`, including `must_move_inline` and `delete_range`. Text input crossing different parents used to fail. Fit single-line input and deletion across quotes and lists, preserve following siblings and avoid empty first blocks on start-to-start deletion. Compare preview, intercepted commit, undo, redo and JSON replay in a second editor. An additional 33-case exploratory comparison of tree shapes and cursor positions agreed with the installed runtime. |
+| [RichHistory](../tests/compat/RichHistory.tsx) | `js/mod.rs` and `extensions/history.rs`. Explicit plugin lists used to retain undo snapshots without history. Install only the configured plugins or the default kit. Group adjacent edits by time, honor `closeHistory$` and composition IDs, and clear the redo branch on a new local edit. For `non_history_changes_are_mapped_over`, typing `abc`, prepending `X` outside history and undoing previously dropped `X`. Keep disjoint replacements with the exposed snapshot and remap them lazily on undo and redo. |
+
+The [SDK calls](../tests/compat/SDKCalls.ts) exercise both replacement forms and a missing step kind. Zig's `RichStepJSON` explicitly types the two implemented kinds. The installed interface allows additional keys. Shared `nsh/base` type names rose from 283 to 284 of 371. The 256-source comparison still reports 213 clean files, 31 with diagnostics in the installed SDK only, 12 on both and none in Zig alone.
+
+**Scope.** Strict step application, fitting a user edit and the selection after typing are separate operations. Cross-parent fitting currently covers ordinary single-line edits. Multiline cross-parent fitting, cuts across different containers, isolating table and details boundaries, custom content grammars, other JSON steps and physical IME timing remain open. History uses persistent document snapshots with span tracking for adjacent typing and replacements. Skipped-edit replay covers disjoint single replacements on mapped events. Overlapping changes, compound mappings and collaborative rebasing remain unverified.
+
+Reproduce with the [previous stream release](#m41-stream-ownership-reloads-and-hmac-keys) at `$previous`. Use `$before_index` for `db6711c` built with the same ReleaseFast options.
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+mise exec -- node scripts/public_contracts.cjs --root ../native-shell --json .cache/public-contracts.json --markdown docs/PUBLIC_CONTRACTS.md
+mise exec -- zig build -Doptimize=ReleaseFast
+python3 scripts/bench_editor.py --rich --baseline "$previous" --runs 9
+python3 scripts/bench_editor.py --rich --baseline "$before_index" --runs 9
+python3 scripts/bench_editor.py --memory --baseline "$previous" --runs 9
+python3 scripts/tsx/lists.py "$previous"
+```
+
+The default build, 201/201 Zig tests, strict declarations and upstream-enabled CI passed. The four replay reports identify the same executable (SHA-256 prefix `c2c97afe1c7a`) and source checkout. Both loaders passed all 27 macOS and 225 applicable shared scripts with the same four platform exclusions. Each loader verified 4,651 assertions over 5,755 isolated steps and again over 6,007 steps across nine galleries. All UI work used headless or nonactivating offscreen hosts. No product repositories changed. The optional adapter suites and physical foreground input were outside this run.
+
+[Rich typing](../tests/native/RichTyping.tsx) dispatches 512 successive single-character inserts into the middle of a 256-paragraph document. It checks the resulting text and cursor and reports undo depth. The installed NSH run also produced one undo event. Dispatch includes the JS checks and excludes native editor layout and painting. Process RSS includes startup. On accepted single-block edits in flat text documents the session reuses private row and container records, updates offsets and joins the full text on demand. It still walks the rows. Nested structures, atoms, command drafts and intercepted transactions keep the general index path.
+
+Timings and RSS use nine alternating pairs after warmup. List costs use ten measured runs per version.
+
+| Measure | `e892a2a` | `7da3de7` |
+| --- | ---: | ---: |
+| 512 rich edits, dispatch (ms) | 194.248 | 19.263 |
+| Rich typing peak (MiB) | 28.156 | 22.125 |
+| Undo events | 512 | 1 |
+| ReleaseFast executable (bytes) | 15,139,936 | 15,156,448 |
+| EditorLarge NSHB (bytes) | 549,107 | 564,496 |
+| EditorLarge first offscreen mount (ms) | 22.716 | 22.486 |
+| Full edit TSX / NSHB peak (MiB) | 60.328 / 59.203 | 60.234 / 59.188 |
+| Text plus base TSX / NSHB wall (ms) | 20.943 / 18.512 | 20.362 / 18.227 |
+| Pool scroll median / p95 (µs) | 12 / 13 | 12 / 13 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Showcase scroll median / p95 (µs) | 52 / 103.5 | 52 / 103 |
+
+A second comparison isolates index reuse. With grouping already enabled on both sides, `db6711c` (SHA-256 prefix `9ea4d0340064`) took 189.017 ms and 23.719 MiB against 19.063 ms and 22.109 MiB. This workload measures a flat document on one Mac. It gives no frame-time guarantee for nested editors. The executable grew by 16,512 bytes and the EditorLarge archive by 15,389 bytes. The steady list still required zero new nodes, cell layouts and mount items. Pool reuse still required four nodes and two cell layouts, with no outer layout on either list. The [next checks](ROADMAP.md#m41-delivery-order) continue M4.1.
 
 ## M4 results
 
