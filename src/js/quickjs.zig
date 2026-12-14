@@ -1753,25 +1753,27 @@ pub const QuickJsRuntime = struct {
         return entry.bytes.ptr;
     }
 
-    export fn nsh_register_font(userdata: ?*anyopaque, handle: *anyopaque, bytes: [*]const u8, len: usize) ?[*:0]const u8 {
-        const self = fromPtr(userdata);
-        self.renders.font(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, bytes[0..len]) catch |err| return switch (err) {
+    // A platform without a font provider infers only error.Unavailable.
+    // Keep the JS mapping common to both kinds of render job.
+    fn renderJobError(err: anyerror) [*:0]const u8 {
+        return switch (err) {
             error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
             error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            error.InvalidSize => "RangeError",
             else => "EIO",
         };
+    }
+
+    export fn nsh_register_font(userdata: ?*anyopaque, handle: *anyopaque, bytes: [*]const u8, len: usize) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        self.renders.font(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, bytes[0..len]) catch |err| return renderJobError(err);
         return null;
     }
 
     export fn nsh_canvas_render(userdata: ?*anyopaque, handle: *anyopaque, data: ?[*]const u8, bytes: usize, w: f32, h: f32, scaled: bool, scale: f32) ?[*:0]const u8 {
         const self = fromPtr(userdata);
         const ops_bytes = if (data) |d| d[0..bytes] else "";
-        self.renders.submit(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, ops_bytes, w, h, if (scaled) scale else null) catch |err| return switch (err) {
-            error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
-            error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-            error.InvalidSize => "RangeError",
-            else => "EIO",
-        };
+        self.renders.submit(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, ops_bytes, w, h, if (scaled) scale else null) catch |err| return renderJobError(err);
         return null;
     }
 

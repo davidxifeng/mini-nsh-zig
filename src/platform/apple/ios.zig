@@ -200,6 +200,10 @@ pub const IosBackend = struct {
             for (batch.items) |*item| {
                 switch (item.*) {
                     .component, .editor, .request_focus, .haptic, .ref_command, .accessibility_data, .inline_copy, .choice_value => {}, // macOS providers only
+                    // These mount operations have no UIKit consumer yet.
+                    .key_capture, .key_listeners, .hit_slop, .hit_overflow, .gesture => {},
+                    .transform, .keyframes, .image_position, .video_fit => {},
+                    .edit_colors, .input_options => {},
                     .create => |c| ios_c.ios_view_create(surface, c.id, @backingInt(c.tag)),
                     .insert => |ins| ios_c.ios_view_insert(
                         surface,
