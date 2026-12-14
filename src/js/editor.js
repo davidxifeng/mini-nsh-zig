@@ -425,6 +425,7 @@ export function Editor(props) {
     forward(node,props,k);
   forwardClasses(node, props);
   prop(node,"onInputChange",receive);
+  if (adapter) prop(node,"onPaste",adapter.receivePaste);
   bindProp(node,"style",() => {
     const rows = props.minRows || props.maxRows;
     const min = props.minRows || 1, max = Math.max(min, props.maxRows || Infinity);
@@ -453,7 +454,8 @@ export function Editor(props) {
       folding:props.folding !== false,
       whitespaces:!!props.showWhitespaces,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
-      hasBlocks:"blocks" in props,rich:!!adapter,autoCorrect:adapter?.autoCorrect,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
+      hasBlocks:"blocks" in props,rich:!!adapter,autoCorrect:adapter?.autoCorrect,
+      pasteMaxSize:adapter?.pasteMaxSize,pasteFiles:adapter?.pasteFiles,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
       digit:props.lineNumbers===false || props.fontFamily ? 0 : editorWidth("0".repeat(32),size,true)/32,
       strip:props.gutterDecorationsWidth??3,inset:props.scrollbarInset,
       size, lineHeight:lineHeight(), family:props.fontFamily || "",

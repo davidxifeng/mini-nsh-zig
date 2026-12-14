@@ -1352,6 +1352,18 @@ export function RichEditor(props) {
       if (alive) props.onCompositionChange?.({composing:value});
     },
     readonlyInput() { props.onReadonlyInput?.(); },
+    get pasteMaxSize() {
+      const n = props.pasteMaxSize;
+      return n >= 0 && n <= Number.MAX_SAFE_INTEGER ? Math.floor(n) : -1;
+    },
+    get pasteFiles() { return typeof props.onPasteFiles === "function"; },
+    receivePaste(paste) {
+      if (!alive || !editable()) return;
+      if (paste.files.length || paste.tooLarge.length || paste.uris.length) {
+        props.onPasteFiles?.({paste});
+      } else if (paste.html) session.pasteHTML(paste.html);
+      else if (paste.text) session.pasteText(paste.text);
+    },
     paste(text) { return editable() && session.pasteText(text); },
     edited(changes,pasting) {
       if (applying) return;

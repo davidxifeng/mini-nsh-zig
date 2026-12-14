@@ -387,6 +387,17 @@ run_case tests/compat/RefFocus.tsx --press first --expect-text 'events A' --pres
 run_case tests/compat/RichRef.tsx --press go --expect-text 'ref passed' --editor 'doc {"expect":"aBc"}'
 run_case tests/compat/RichMarks.tsx --expect-text "rich marks passed"
 run_case tests/compat/RichDelete.tsx --expect-text "rich deletion passed"
+run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
+  --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/sample.png","type":"public.png","data":"AQI="}]}}' \
+  --expect-text '1|draft?|<b>img</b>|file:///tmp/sample.png|1|image.png|image/png|1|image.jpg|image/jpeg|5|draft' \
+  --press-id bytes --expect-text 'true:0,0,128,255' --press-id zero \
+  --editor 'doc {"paste":{"items":[{"type":"public.png","data":"AQI="}]}}' \
+  --expect-text '2||||0|||1|image.png|image/png|2|draft' \
+  --press-id lock --editor 'doc {"paste":{"text":"skip","items":[{"file":"file:///tmp/locked"}]}}' \
+  --press-id lock --press-id toggle --editor 'doc {"paste":{"text":"skip","items":[{"file":"file:///tmp/off"}]}}' \
+  --press-id read --expect-text '2/draft' --press-id toggle \
+  --editor 'doc {"paste":{"text":"A"}}' --editor 'doc {"paste":{"text":"ignored","html":"<b>B</b>"}}' \
+  --press-id read --expect-text '2/ABdraft'
 run_case tests/compat/RichTransactions.tsx --expect-text "transactions passed"
 run_case tests/compat/RichLists.tsx --expect-text "rich lists passed"
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"

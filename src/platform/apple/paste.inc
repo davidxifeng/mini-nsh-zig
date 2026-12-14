@@ -4,7 +4,8 @@ extern void nsh_macos_paste(void *userdata, uint32_t node, void *packet);
 // on delivery or discard, and a File retained by JS keeps just its own data.
 static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArray<NSPasteboardItem *> *items) {
     NshMacSurface *s = host.surfacePtr;
-    if (!s || !(host.inputFlags & NshObservePaste)) return;
+    BOOL rich = host.editor.richGeometry;
+    if (!s || (!rich && !(host.inputFlags & NshObservePaste))) return;
     NSMutableArray *uris = [NSMutableArray array], *files = [NSMutableArray array], *large = [NSMutableArray array];
     NSMutableArray *packet = [NSMutableArray arrayWithObject:NSNull.null];
     NSArray *types = @[@"public.png",@"public.jpeg",@"com.compuserve.gif",@"org.webmproject.webp",@"com.microsoft.bmp",@"public.tiff"];
@@ -16,6 +17,7 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
         NSURL *file = raw.length ? [NSURL URLWithString:raw] : nil;
         // Finder can offer an icon for the same file. Do not attach both.
         if (file.isFileURL && file.path.isAbsolutePath) {
+            if (rich && !host.editor.pasteFiles) return;
             [uris addObject:file.absoluteString];
             continue;
         }
@@ -23,6 +25,7 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
         NSData *bytes = nil;
         for (; i < types.count; ++i) {
             if (![item.types containsObject:types[i]]) continue;
+            if (rich && !host.editor.pasteFiles) return;
             bytes = [item dataForType:types[i]];
             if (bytes.length) break;
         }
@@ -32,10 +35,11 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
             NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
             if (png.length) { bytes = png; i = 0; }
         }
-        NSDictionary *meta = @{@"name":[@"image." stringByAppendingString:extensions[i]],@"type":mimes[i],@"size":@(bytes.length)};
+        NSString *name = [@"image." stringByAppendingString:extensions[i]];
+        NSDictionary *meta = @{@"name":name, (rich ? @"mime" : @"type"):mimes[i], @"size":@(bytes.length)};
         if (limit >= 0 && bytes.length > (uint64_t)limit) [large addObject:meta];
         else {
-            [files addObject:meta];
+            [files addObject:rich ? @{@"name":name,@"mime":mimes[i]} : meta];
             [packet addObject:bytes.copy];
         }
     }
@@ -49,7 +53,7 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
 static void paste_into(NshHostView *host, NSTextView *editor, NSString *text, NSString *html, NSArray *items) {
     if (!editor.editable || host.disabled || host.inputFlags & NshReadOnly) return;
     post_paste(host,text,html,items);
-    if (!(host.inputFlags & NshReportPaste) && text.length)
+    if (!host.editor && !(host.inputFlags & NshReportPaste) && text.length)
         [editor insertText:text replacementRange:NSMakeRange(NSNotFound,0)];
 }
 

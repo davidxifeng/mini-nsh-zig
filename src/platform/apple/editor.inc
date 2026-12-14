@@ -1,5 +1,7 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
+static void post_paste(NshHostView *,NSString *,NSString *,NSArray<NSPasteboardItem *> *);
+static BOOL test_paste(NshHostView *,NSTextView *,NSDictionary *);
 @class NshCompletionList, NshSyntaxSession, NshGutter, NshOverview;
 typedef struct { double scroll, viewport, at, size; } NshEditorAxis;
 extern double nsh_editor_past_end(int64_t,double,double);
@@ -24,7 +26,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) NSEdgeInsets barInsets;
 @property(nonatomic) BOOL numbers, guides, highlightRow, whitespaces;
 @property(nonatomic) NSUInteger tabSize;
-@property(nonatomic) BOOL pairs, closerIndent, pasting;
+@property(nonatomic) BOOL pairs, closerIndent, pasting, pasteFiles;
 @property(nonatomic) uint8_t quotes;
 @property(nonatomic,copy) NSCharacterSet *wordExtras;
 @property(nonatomic,copy) NSDictionary *parts;
@@ -786,7 +788,11 @@ static void editor_fill_paths(NSArray *paths) {
 - (void)configure:(NSDictionary *)spec {
     [self configurePointer:spec];
     self.richGeometry = [spec[@"rich"] boolValue];
-    if (self.richGeometry) set_text_corrections(self,[spec[@"autoCorrect"] boolValue]);
+    if (self.richGeometry) {
+        set_text_corrections(self,[spec[@"autoCorrect"] boolValue]);
+        self.host.pasteMaxSize = spec[@"pasteMaxSize"];
+        self.pasteFiles = [spec[@"pasteFiles"] boolValue];
+    }
     self.observeMetrics = [spec[@"metrics"] boolValue];
     self.readOnly = [spec[@"readOnly"] boolValue];
     self.editable = !self.readOnly && !self.host.disabled;
@@ -1343,6 +1349,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"refreshedRuns"] || [key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"numberY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
+        } else if ([key isEqual:@"paste"]) {
+            if (!v.richGeometry || ![arg isKindOfClass:NSDictionary.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"pasteText"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
         } else if ([key isEqual:@"scrollY"] || [key isEqual:@"autoCorrect"] || [key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
@@ -1446,6 +1454,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         NSString *str = cmd[@"mark"];
         [v setMarkedText:str selectedRange:NSMakeRange(str.length,0) replacementRange:automatic];
     }
+    if (cmd[@"paste"] && !test_paste(v.host,v,cmd[@"paste"])) return false;
     if (cmd[@"pasteText"]) {
         v.pasting = YES;
         [v insertText:cmd[@"pasteText"] replacementRange:automatic];

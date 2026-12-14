@@ -156,6 +156,14 @@ extern NSUInteger nsh_editor_find_open(const unichar *,NSUInteger,unichar,NSUInt
     else [self editTyping:nil literal:NO];
 }
 - (void)paste:(id)sender {
+    if (self.richGeometry) {
+        NshMacSurface *s = self.host.surfacePtr;
+        if (!self.editable || !s || s->offscreen || self.host.disabled) return;
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        post_paste(self.host,[board stringForType:NSPasteboardTypeString],
+                   [board stringForType:NSPasteboardTypeHTML],board.pasteboardItems);
+        return;
+    }
     self.pasting = YES;
     [super paste:sender];
     self.pasting = NO;

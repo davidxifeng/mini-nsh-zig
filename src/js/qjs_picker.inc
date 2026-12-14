@@ -96,6 +96,18 @@ static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet) {
         CFDataRef data = CFArrayGetValueAtIndex(packet,i);
         JSValue meta = JS_GetPropertyUint32(ctx,files,i-1);
         if (JS_IsException(meta)) goto fail;
+        // Rich editors receive mutable bytes. Copy the native snapshot once
+        // into QuickJS, keeping both the file data and the JSON path bounded.
+        JSValue mime = JS_GetPropertyStr(ctx,meta,"mime");
+        bool rich = JS_IsString(mime);
+        JS_FreeValue(ctx,mime);
+        if (rich) {
+            JSValue bytes = JS_NewUint8ArrayCopy(ctx,CFDataGetBytePtr(data),CFDataGetLength(data));
+            int rc = JS_IsException(bytes) ? -1 : JS_SetPropertyStr(ctx,meta,"data",bytes);
+            JS_FreeValue(ctx,meta);
+            if (rc < 0) goto fail;
+            continue;
+        }
         JSValue args[] = {JS_GetPropertyStr(ctx,meta,"name"), JS_GetPropertyStr(ctx,meta,"type"),
                           JS_NewInt64(ctx,CFDataGetLength(data)), JS_UNDEFINED, picked_reader(ctx,data)};
         JS_FreeValue(ctx,meta);

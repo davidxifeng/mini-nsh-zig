@@ -2366,6 +2366,15 @@ declare module "nsh/base" {
     nodes?: Record<string,import("nsh").TextStyle & {borderLeftColor?:Style["color"];borderLeftWidth?:number}>;
     marks?: Record<string,import("nsh").TextStyle>;
   }
+  export interface RichEditorFile { name:string; mime:string; data:Uint8Array }
+  export interface RichEditorUnreadFile { name:string; mime:string; size:number }
+  export interface RichEditorPastedFiles {
+    files:RichEditorFile[];
+    tooLarge:RichEditorUnreadFile[];
+    uris:string[];
+    text:string;
+    html:string;
+  }
   export interface RichEditorProps extends Omit<ViewProps,"ref"|"children"|"onSelectionChange">, RichEditorOptions {
     ref?: import("nsh").Ref<RichEditorRef>;
     editor?: RichEditorSession;
@@ -2391,6 +2400,8 @@ declare module "nsh/base" {
     onReadonlyInput?: () => void;
     onContentSizeChange?: (event:{contentSize:{width:number;height:number}}) => void;
     onSelectionChange?: (event:{selection:RichEditorSelection}) => void;
+    pasteMaxSize?: number;
+    onPasteFiles?: (event:{paste:RichEditorPastedFiles}) => void;
     onScroll?: (event:import("nsh").ScrollEvent) => void;
   }
   export function RichEditor(props:RichEditorProps): JSX.Element;
