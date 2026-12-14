@@ -29,7 +29,7 @@ pub fn props(alloc: mem.Allocator, out: *std.ArrayList(u8), attrs: anytype) !boo
             return false;
         if (seen.contains(kind)) return false;
         seen.insert(kind);
-        const raw = mem.trim(u8, attr.original orelse attr.value_expr, " \r\n\t");
+        const raw = mem.trim(u8, attr.original orelse attr.value_expr.bytes, " \r\n\t");
         var literal = Literal{ .rest = raw };
         const valid = switch (kind) {
             .style => literal.object(0) and literal.rest.len == 0,

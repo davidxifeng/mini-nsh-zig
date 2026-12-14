@@ -125,6 +125,7 @@ run_case tests/compat/ListSelection.tsx --viewport 300x240 --select-text 'k1 1 �
   --scroll-id 'list 1500' --editor 'k51 {"extendTo":5}' --expect-text 'k1/1/k51/5' \
   --scroll-id 'list 2400' --expect-id k1 --expect-id k51 --expect-no-id k0 --expect-no-id k50 \
   --editor 'list {"clearSelection":true}' --expect-text clear --expect-no-id k1 --expect-no-id k51
+run_case tests/compat/ExprFold.tsx --expect-text 1/1/true --press-id inc --expect-text 2/2/true
 run_case tests/compat/DynamicHandler.tsx --press Run --expect-text "0 calls" --press Toggle --press Run --expect-text "1 calls" --press Toggle --press Run --expect-text "1 calls"
 run_case tests/compat/SelectionEvents.tsx --viewport 240x240 \
   --expect-text idle --select-text $'card 1 🌸\nbe' --expect-text "1 🌸/be 1 row10@1 row11@2 true false" \

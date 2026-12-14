@@ -236,6 +236,7 @@ typedef struct NshJsHostCallbacks {
     uint64_t (*signal_create)(void* userdata);
     void (*signal_track)(void* userdata, uint64_t sig_id);
     void (*signal_notify)(void* userdata, uint64_t sig_id);
+    int (*probe_binding)(void* userdata, void* binding);
     int (*effect_create)(void* userdata, uint32_t cb_handle, uint64_t output);
     uint8_t (*set_tracking)(void* userdata, uint8_t enabled);
     int (*on_cleanup)(void* userdata, void* callback);
@@ -288,6 +289,8 @@ typedef struct NshJsListBind {
     uint32_t index;
 } NshJsListBind;
 
+void qjs_binding_run(void* ptr);
+int qjs_binding_save(void* ptr, uint32_t* handle);
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_run_cleanup(void* callback);
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);

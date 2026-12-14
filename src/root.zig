@@ -3587,3 +3587,73 @@ test "verified extensions activate once in order and isolate a failed trial" {
     );
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
+
+test "tsx: side offsets survive NUL and reordering, fold only unsealed reads" {
+    const src = "const nul = '\x00';\n" ++
+        \\const el = <View onPress={ (/*x*/ run) } ref={() => read()} renderItem={() => read()}
+        \\ keyExtractor={() => read()} fallback={() => read()} filter={(x: Item) => x.ok}
+        \\ sealed={{ fmt: x => x.ok && read(), get prop() { return read() }, method() { return read() } }}
+        \\ mixed={{fmt:x=>x.ok, val: count()}} call={a()} opt={a?.()} obj={new E()} tagged={tag`x`}
+        \\ prop={a.p} p={a?.p} k={a[k]} key={a?.[k]} record={{...a}} array={[...a]}
+        \\ disabled={((/*getter*/ () => active()) as any)!}>
+        \\ <If when={ok()}><Text>{( ( ) => title() ) satisfies Getter}</Text></If></View>;
+    ;
+    const a = testing.allocator;
+    const plain = try tsx.compile(a, src);
+    defer a.free(plain);
+    var anchors: std.ArrayList(core.diagnostic.Anchor) = .empty;
+    defer anchors.deinit(a);
+    var offset: usize = 0;
+    const mapped = try tsx.compileLocated(a, src, &offset, &anchors);
+    defer a.free(mapped);
+    try testing.expectEqualStrings(plain, mapped);
+    try testing.expectEqual(12, std.mem.count(u8, plain, "__rt.bindProp("));
+    try testing.expect(std.mem.indexOf(u8, plain, "__rt.bindText(_el1, ( ( ) =>") != null);
+    var found: usize = 0;
+    for (anchors.items) |m| {
+        for ([_][]const u8{ "count()", "ok()", "title()" }) |key| {
+            if (!std.mem.startsWith(u8, src[m.original..], key)) continue;
+            const pos = std.mem.indexOf(u8, mapped, key).?;
+            try testing.expectEqual(std.mem.countScalar(u8, mapped[0..pos], '\n') + 1, m.line);
+            try testing.expectEqual(pos - std.mem.lastIndexOfScalar(u8, mapped[0..pos], '\n').?, m.column);
+            found += 1;
+        }
+    }
+    try testing.expectEqual(3, found);
+}
+
+test "QuickJS: first binding publishes before flush, drops static callbacks and retains cleanup" {
+    const a = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(a);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(a, .{ .w = 120, .h = 120 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(a, &eng.ui);
+    defer rt.deinit();
+    const initial = eng.graph.owners.items[0].effects.items.len;
+    try rt.evalModule("probe.js",
+        \\import {bindText,bindProp,element} from "nsh:rt";
+        \\import {signal,cleanup} from "nsh";
+        \\const el=element("text"), value=signal(0);
+        \\let reads=0;
+        \\for(let i=0;i<100;i++){
+        \\  bindProp(el,"disabled",()=>{reads++;return false});
+        \\  bindText(el,()=>{reads++;return "test"});
+        \\}
+        \\if(reads!==200)throw Error("one shot");
+        \\bindText(el,()=>{cleanup(()=>{});return "cleanup"});
+        \\let seen=[];
+        \\bindText(el,()=>{const v=value(); seen.push(v); if(!v)value.set(1); return v});
+        \\value.set(2);
+        \\if(seen.join()!=="0,1,2")throw Error(seen);
+    );
+    try rt.evalModule("throw.js",
+        \\import {bindText,element} from "nsh:rt";
+        \\bindText(element("text"),()=>{throw Error("first run")});
+    );
+    try testing.expectError(error.JsCallbackFailed, rt.checkCallbacks());
+    try testing.expectEqual(initial + 2, eng.graph.owners.items[0].effects.items.len);
+    try testing.expect(eng.graph.current_effect == null);
+    try testing.expectEqual(0, eng.graph.batch_depth);
+}

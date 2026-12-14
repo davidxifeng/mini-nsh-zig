@@ -1170,6 +1170,7 @@ const NshJsHostCallbacks = extern struct {
     signal_create: *const fn (?*anyopaque) callconv(.c) u64,
     signal_track: *const fn (?*anyopaque, u64) callconv(.c) void,
     signal_notify: *const fn (?*anyopaque, u64) callconv(.c) void,
+    probe_binding: *const fn (?*anyopaque, *anyopaque) callconv(.c) c_int,
     effect_create: *const fn (?*anyopaque, u32, u64) callconv(.c) c_int,
     set_tracking: *const fn (?*anyopaque, u8) callconv(.c) u8,
     on_cleanup: *const fn (?*anyopaque, *anyopaque) callconv(.c) c_int,
@@ -1234,6 +1235,8 @@ const NshJsListBind = extern struct {
     index: u32,
 };
 
+extern fn qjs_binding_run(ptr: *anyopaque) void;
+extern fn qjs_binding_save(ptr: *anyopaque, handle: *u32) c_int;
 extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
@@ -1387,6 +1390,7 @@ pub const QuickJsRuntime = struct {
             .signal_create = cbSignalCreate,
             .signal_track = cbSignalTrack,
             .signal_notify = cbSignalNotify,
+            .probe_binding = cbProbeBinding,
             .effect_create = cbEffectCreate,
             .set_tracking = cbSetTracking,
             .on_cleanup = cbOnCleanup,
@@ -3196,6 +3200,38 @@ pub const QuickJsRuntime = struct {
             }
         };
         fromPtr(userdata).graph.onCleanup(callback, Cleanup.run) catch return -1;
+        return 0;
+    }
+
+    fn cbProbeBinding(userdata: ?*anyopaque, binding: *anyopaque) callconv(.c) c_int {
+        const State = struct {
+            rt: *NshQjsRuntime,
+            payload: union(enum) { borrowed: *anyopaque, saved: u32 },
+            fn run(ptr: *anyopaque, _: *reactive.Graph) void {
+                const s: *@This() = @ptrCast(@alignCast(ptr));
+                switch (s.payload) {
+                    .borrowed => |p| qjs_binding_run(p),
+                    .saved => |h| qjs_rt_invoke_effect(s.rt, h),
+                }
+            }
+            fn destroy(ptr: *anyopaque, a: std.mem.Allocator) void {
+                const s: *@This() = @ptrCast(@alignCast(ptr));
+                qjs_rt_release_effect(s.rt, s.payload.saved);
+                a.destroy(s);
+            }
+            fn promote(ptr: *anyopaque, a: std.mem.Allocator) error{OutOfMemory}!reactive.Graph.Callback {
+                const s: *@This() = @ptrCast(@alignCast(ptr));
+                const saved = try a.create(@This());
+                errdefer a.destroy(saved);
+                var h: u32 = undefined;
+                if (qjs_binding_save(s.payload.borrowed, &h) != 0) return error.OutOfMemory;
+                saved.* = .{ .rt = s.rt, .payload = .{ .saved = h } };
+                return .{ .ctx = saved, .run = run, .destroy = destroy };
+            }
+        };
+        const self = fromPtr(userdata);
+        var borrowed = State{ .rt = self.qjs, .payload = .{ .borrowed = binding } };
+        self.graph.probeBinding(&borrowed, State.run, State.promote) catch return -1;
         return 0;
     }
 

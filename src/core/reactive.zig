@@ -380,6 +380,38 @@ pub const Graph = struct {
         return eid;
     }
 
+    pub const Callback = struct {
+        ctx: *anyopaque,
+        run: EffectFn,
+        destroy: *const fn (*anyopaque, std.mem.Allocator) void,
+    };
+
+    /// Borrow the normal tracking slot so reads, nested cleanup and writes
+    /// observe the same id as a retained effect. Never flush a stack callback.
+    pub fn probeBinding(self: *Graph, ctx: *anyopaque, first: EffectFn, promote: *const fn (*anyopaque, std.mem.Allocator) error{OutOfMemory}!Callback) !void {
+        const owner = self.current_owner;
+        if (!self.ownerAlive(owner)) return error.DisposedOwner;
+        const before = self.lastChild(owner);
+        const pos = self.owners.items[index(owner)].effects.items.len;
+        self.beginBatch();
+        defer self.endBatch();
+        const id = try self.createEffect(ctx, first, null);
+        if (!live(self.effects.items, id)) return; // first run disposed its own owner
+        var retained = false;
+        defer if (!retained) {
+            _ = self.owners.items[index(owner)].effects.orderedRemove(pos);
+            self.disposeEffect(id);
+        };
+        const e = self.effects.items[index(id)];
+        if (e.deps.items.len == 0 and e.cleanups.items.len == 0 and self.lastChild(owner) == before) return;
+        const cb = try promote(ctx, self.alloc);
+        const slot = &self.effects.items[index(id)];
+        slot.ctx = cb.ctx;
+        slot.run_fn = cb.run;
+        slot.ctx_deinit = cb.destroy;
+        retained = true;
+    }
+
     pub fn batch(self: *Graph, ctx: *anyopaque, func: *const fn (*anyopaque, *Graph) void) void {
         self.batch_depth += 1;
         defer {

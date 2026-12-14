@@ -558,7 +558,7 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
     return obj;
 }
 
-static JSValue register_effect(JSContext* ctx, JSValue fn, uint64_t output) {
+static JSValue save_effect(JSContext* ctx, JSValue fn, uint32_t* out) {
     NshQjsRuntime* rt = get_rt(ctx);
     if (!rt->free_effect && rt->effects_len == rt->effects_cap) {
         if (rt->effects_len > INT32_MAX) return JS_ThrowOutOfMemory(ctx);
@@ -578,6 +578,15 @@ static JSValue register_effect(JSContext* ctx, JSValue fn, uint64_t output) {
         handle = (uint32_t)rt->effects_len++;
     }
     rt->effects[handle] = saved;
+    *out = handle;
+    return JS_UNDEFINED;
+}
+
+
+static JSValue register_effect(JSContext* ctx, JSValue fn, uint64_t output) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t handle;
+    if (JS_IsException(save_effect(ctx, fn, &handle))) return JS_EXCEPTION;
     if (rt->cbs.effect_create(rt->userdata, handle, output)) {
         qjs_rt_release_effect(rt, handle);
         return JS_ThrowOutOfMemory(ctx);
@@ -3320,6 +3329,39 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     return JS_HasException(ctx) ? JS_EXCEPTION : JS_UNDEFINED;
 }
 
+// Arguments stay rooted by the active QuickJS call until probe_binding
+// returns. Only a retained subscriber needs a JS function and scope handle.
+typedef struct {
+    JSContext* ctx;
+    JSCFunctionData* call;
+    int magic, count;
+    JSValue* data;
+} Binding;
+
+void qjs_binding_run(void* ptr) {
+    Binding* b = ptr;
+    JSValue result = b->call(b->ctx, JS_UNDEFINED, 0, NULL, b->magic, b->data);
+    if (JS_IsException(result)) report_callback_error(b->ctx, "effect");
+    else JS_FreeValue(b->ctx, result);
+}
+
+int qjs_binding_save(void* ptr, uint32_t* handle) {
+    Binding* b = ptr;
+    JSValue cb = JS_NewCFunctionData(b->ctx, b->call, 0, b->magic, b->count, b->data);
+    if (JS_IsException(cb)) return -1;
+    JSValue res = save_effect(b->ctx, cb, handle);
+    JS_FreeValue(b->ctx, cb);
+    return JS_IsException(res) ? -1 : 0;
+}
+
+static JSValue probe_binding(JSContext* ctx, JSCFunctionData* call, int magic, int count, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    Binding b = { ctx, call, magic, count, data };
+    if (rt->cbs.probe_binding(rt->userdata, &b))
+        return JS_HasException(ctx) ? JS_EXCEPTION : JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id = 0;
@@ -3340,11 +3382,7 @@ static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JS
 
 static JSValue js_rt_bind_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     if (argc < 3 || !JS_IsFunction(ctx, argv[2])) return JS_ThrowTypeError(ctx, "bindProp(id, name, fn)");
-    JSValue data[3] = { argv[0], argv[1], argv[2] };
-    JSValue cb = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, 0, 3, data);
-    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
-    JS_FreeValue(ctx, cb);
-    return res;
+    return probe_binding(ctx, js_rt_bind_prop_cb, 0, 3, argv);
 }
 
 // Copy descriptors, never values read through getters. The last occurrence
@@ -3482,9 +3520,7 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
             result = JS_EXCEPTION;
         } else if ((d.flags & JS_PROP_GETSET) && !ref) {
             JSValue data[] = {target, key, props};
-            JSValue fn = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, part ? part : 1, 3, data);
-            result = JS_IsException(fn) ? JS_EXCEPTION : js_nsh_effect(ctx, JS_UNDEFINED, 1, &fn);
-            JS_FreeValue(ctx, fn);
+            result = probe_binding(ctx, js_rt_bind_prop_cb, part ? part : 1, 3, data);
         } else {
             if (d.flags & JS_PROP_GETSET) d.value = JS_GetProperty(ctx, props, atom);
             JSValue args[] = {target, key, d.value, argc > 2 ? argv[2] : JS_UNDEFINED};
@@ -3527,11 +3563,7 @@ static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JS
 
 static JSValue js_rt_bind_text(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     if (argc < 2 || !JS_IsFunction(ctx, argv[1])) return JS_ThrowTypeError(ctx, "bindText(id, fn)");
-    JSValue data[2] = { argv[0], argv[1] };
-    JSValue cb = JS_NewCFunctionData(ctx, js_rt_bind_text_cb, 0, 0, 2, data);
-    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
-    JS_FreeValue(ctx, cb);
-    return res;
+    return probe_binding(ctx, js_rt_bind_text_cb, 0, 2, argv);
 }
 
 static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
