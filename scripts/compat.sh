@@ -113,6 +113,13 @@ run_case tests/compat/RevealRef.tsx --viewport 320x400 --reduce-motion off \
   --press-id side --expect-layer "strip offsetX 100" --press-id align --expect-layer "strip offsetX 135" \
   --press-id zoomed --expect-layer "zoom offsetY 100" \
   --reduce-motion on --press-id end --press-id animate --expect-layer "outer offsetY 160" --expect-layer "inner offsetY 160"
+run_case tests/compat/ListSelectionGap.tsx --viewport 480x520 --select-text 'k1 10 🌸!' \
+  --scroll-id 'list 1500' --editor 'k51 {"extendTo":5}' --expect-no-id k45 \
+  --expect-text 'k1/10/k51/5/"🌸!\n\nitem 46\nitem 47\nitem 48\nitem 49\nitem 50\nitem "' \
+  --editor 'area {"selectionText":"🌸!\n\nitem 46\nitem 47\nitem 48\nitem 49\nitem 50\nitem "}' \
+  --scroll-id 'list 2400' --expect-no-id k50 --expect-text 'k1/10/k51/5/"🌸!\n\nitem "' \
+  --editor 'area {"selectionText":"🌸!\n\nitem "}' --editor 'area {"clearSelection":true}' \
+  --expect-no-id k1 --expect-no-id k51
 run_case tests/compat/ListSelection.tsx --viewport 300x240 --select-text 'k1 1 🌸' --expect-text 'k1/1/k1/3' \
   --editor 'k0 {"extendTo":0}' --expect-text 'k1/1/k0/0' --editor 'list {"selectionText":"A🌸\nA"}' \
   --scroll-id 'list 1500' --editor 'k51 {"extendTo":5}' --expect-text 'k1/1/k51/5' \
