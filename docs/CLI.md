@@ -1,0 +1,97 @@
+# macOS project CLI
+
+Build once from the repository root with Zig 0.17.1. The executable contains the TSX compiler, runtime, templates, editor declarations and Zig extension SDK. It can run outside the checkout. Use a fresh folder for the example.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+app="$PWD/zig-out/bin/mini-nsh-zig"
+work=$(mktemp -d)
+mise exec -- "$app" init "$work/Counter" --name Counter --template zig
+mise exec -- "$app" check "$work/Counter"
+mise exec -- "$app" run "$work/Counter" --headless --press Tap --expect-text 1
+mise exec -- "$app" build "$work/Counter" --release
+mise exec -- "$app" run "$work/Counter/.nsh/out/App.nshbc" --headless --expect-text 0
+mise exec -- "$app" package "$work/Counter" --target macos -o "$work/Counter.app"
+"$work/Counter.app/Contents/MacOS/mini-nsh-app" --headless --expect-text 0
+```
+
+To edit interactively, run `mise exec -- "$app" dev "$work/Counter"`. This opens a normal window. The automated examples use `--headless`. For a TSX-only project omit `--template zig`.
+
+## Project inputs
+
+`run`, `dev`, `check`, `build` and `package` accept a project directory or entry file. The default directory is the current one. Set `"entry": "src/Main.tsx"` in `nsh.json` for a nested entry. The default is `App.tsx`. Relative paths in the manifest, project permissions, `locales/` and `.nsh/` belong to the project root. A nested file passed directly can inherit an ancestor manifest when that manifest names the file as its entry. Absolute and parent-traversing manifest entries are rejected. External local packages require explicit `--dependency-root DIR` grants.
+
+Use only trusted projects, native code and compatible bytecode. Project commands can execute Zig build scripts and load dynamic libraries with the privileges of the CLI, including when preparing type declarations. Application capability flags govern calls made by the JS application. They do not sandbox native code.
+
+| Command | Behavior |
+| --- | --- |
+| `init [dir]` | Create a TSX counter, `nsh.json`, `.gitignore`, editor files and a missing `tsconfig.json`. Set `--name` and `--id` to override defaults. The default TS template preserves existing user files and native declarations without running a native build. The native template refuses conflicts with its three source and manifest files. |
+| `dev [entry]` | Refresh declarations, start the app and watch source dependencies. A failed TSX edit keeps the previous tree and shows the error overlay. A successful edit replaces the tree and resets component state. Native edits have a separate restart path described below. |
+| `run [entry]` | Launch a source project or trusted `.nshbc`. Supports `--trace`, `--fps`, `--name`, `--window-size 960x640`, `--headless` and the existing UI steps. `--release` sets source `appInfo().development` to false. Archives retain their build settings. |
+| `check [entry]` | Refresh the SDK and extension declarations, then run TypeScript 7 with `--noEmit`. Supports `--format json`, `--tsc PATH` and extra compiler arguments after `--`. A directory without an entry can still be checked as a TS project. |
+| `build [entry]` | Validate named imports and serialize QuickJS bytecode in one module traversal. Defaults to `.nsh/out/App.nshbc`. Use `-o DIR` or `-o FILE.nshbc`, `--release`, `--trace` or `--check-imports` for validation alone. Publish the archive atomically. |
+| `package [entry]` | Create a signed macOS bundle at `.nsh/out/<name>.app` or `-o DIR` / `-o PATH.app`. Defaults to release app metadata and ad hoc signing. Use a new destination. |
+
+The project CLI accepts `--target macos` for run, development, build and packaging. `dev --headless` runs a single test pass. The `--watch-editor` test driver exercises reload inside the nonactivating AppKit host. Interactive development uses a local watcher, with no HTTP or LAN dev server. Native window tests, screenshots and the lower-level loader flags are described in the [README](../README.md).
+
+Type checking stays outside startup and hot reload. The checker defaults to `.nsh/tsc.tsbuildinfo` and respects an explicit incremental setting or build-info path. `types [entry]` regenerates editor files without invoking tsc. See [project types](../README.md#project-types) for compiler installation and custom configurations. For a release gate, run `check` first and continue only on success. `build` and `package` validate the runtime's named imports without invoking or downloading tsc. Upstream `nsh` additionally runs an advisory type check on configured projects. The `nsh/test` driver remains [deferred](BACKLOG.md), so upstream projects importing that driver may report type diagnostics.
+
+## Zig extensions
+
+`init --template zig` creates a mixed TSX/Zig project. `--template mixed` selects the same template. The manifest field is `"zig": "native.zig"`. Its [Zig entry](../src/cli/native.zig) exports functions directly through the existing [native ABI](../src/js/native.h).
+
+```zig
+const nsh = @import("nsh");
+
+comptime {
+    nsh.module("app/native", struct {
+        pub fn increment(value: f64) f64 {
+            return value + 1;
+        }
+    });
+}
+```
+
+```tsx
+import { increment } from "app/native";
+import { mount, Text } from "nsh";
+
+mount(() => <Text>{increment(41)}</Text>);
+```
+
+The [SDK](../src/cli/sdk.zig) derives a flat module and TypeScript signatures from public functions. It supports `f64`, `bool`, `[]const u8` and `void` returns. Inputs use the first three types. Calls are synchronous on the engine thread. Strings are borrowed for the duration of the call. Keep expensive work off this path. Native classes, async operations and GPU providers can still use the full ABI and `--native LIB`. `init --template zig`, `dev`, `types` and `check` write the registered module declarations to `.nsh/types/nsh/native.d.ts`.
+
+The `zig` field accepts one path, an object, or an array. Use paths relative to the project inside its root.
+
+| Value | How it is resolved |
+| --- | --- |
+| `"ext/native.zig"` | Build a dynamic library and supply `@import("nsh")`. Development uses ReleaseSafe, release uses ReleaseFast. |
+| `"ext/mylib"` or `"."` | Run `zig build` in the directory with `-Doptimize` and an isolated install prefix under the app's `.nsh/zig/`. Install one dylib in `lib/`. See the [project build fixture](../tests/native/zig/build.zig) for importing the generated SDK from a root project. |
+| `{"path":"ext/mylib","library":"libsample.dylib"}` | Select a specific file relative to the project's installed `lib/` directory. |
+| `"ext/module.dylib"` | Load a prebuilt local module. |
+| `{"path":"native-zig","kind":"bridge","library":"libsakura_native.dylib"}` | Supply a single C-ABI bridge through `NSH_ZIG_LIB` for a separate adapter such as Sakura's `nsh-zig`. The adapter still needs to be loaded. |
+
+To include a prebuilt adapter and its companion bridge in the same project, put both libraries inside the project and list the adapter as a module. The CLI takes TypeScript exports from the adapter descriptor, wraps them with its module name and supplies the bridge path at runtime.
+
+```json
+{
+  "name": "Bridge",
+  "id": "com.example.bridge",
+  "zig": [
+    "ext/nsh-zig.dylib",
+    { "path": "ext/libsakura_native.dylib", "kind": "bridge" }
+  ]
+}
+```
+
+The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions importing only `nsh`, `std` and `builtin` use a content key including the SDK, target CPU architecture, compiler version used to build the CLI, configured Zig command, mode, path and source. A cache hit skips the compiler process. For other imports, embedded files and directory projects, Zig checks the dependency graph. `--trace` shows single-file build and cache hits. The app owns `.nsh/`. It can be regenerated after changing toolchains.
+
+`dev` watches the configured Zig sources at startup. For a project tree it records existing Zig, ZON, C, Objective-C and header files, skipping hidden folders, `node_modules` and `zig-out`. A native edit triggers an isolated build and import check. A failed check reports the error in the terminal and leaves the old app running. On success the host shuts down the engines, watchers and native contexts, then replaces its process image with the original command. This resets in-memory state. Restart `dev` manually when adding the first native extension or changing files outside the watch set.
+
+## Shipping the result
+
+When `build` includes native code, move the archive **and its sibling `.nsh-libs/` directory**. The archive lists BLAKE3 digests. `run` verifies all matching libraries before loading them. A digest detects an inconsistent set of files. It does not establish authorship. Low-level `--bytecode` and embedded VM loads do not opt into this mechanism. Applications using those paths must register native code explicitly. The NSHB and upstream NSHC formats are independent.
+
+`package` copies the current executable, bytecode, URL schemes, locales, bundled notification sounds and required native libraries into a staging directory. It signs the library copies and app, verifies the result with `codesign --verify --deep --strict` and publishes it without replacing an existing bundle. No Python or source checkout is needed to package a project with the installed CLI. Use a ReleaseFast CLI for distribution measurements. `--release` controls project metadata and native compilation, and cannot change how the CLI itself was compiled.
+
+Use `--name`, `--id`, `--app-version` and `--build` to override manifest metadata, `--sign` for a local signing identity, `--microphone` for a usage description and `--app-window` for [a paired engine](../README.md#macos-host-messages). `--development` preserves development app metadata. Packaging uses the specified bundle identifier. Choose a distinct ID for a test install. Notarization, provisioning, store submission, a remote development server and non-macOS targets are outside this phase.

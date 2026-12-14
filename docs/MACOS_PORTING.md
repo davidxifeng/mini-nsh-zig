@@ -2,6 +2,46 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
 
+## CLI phase 1 acceptance
+
+The [macOS project workflow](CLI.md) passed on 2026-12-14. Host and reference versions match [M4.1](#m41-acceptance). Before this series, `init` and `run` failed with `InvalidArguments` and `check App.tsx` treated the file as a directory.
+
+- **Project lifecycle.** `e65a9b0` and `e89238c` follow `nsh-cli/src/{init,entry,check}.rs` and `nsh-bundler/src/app_dir.rs` for scaffolding, manifest entry selection and the incremental TypeScript cache. The [CLI tests](../scripts/test_cli.py) initialize outside the checkout, preserve user files, resolve a nested entry, break an imported module, observe the overlay on the old tree and recover on the next edit. Repeating plain `init` on a mixed project initially erased the 84-byte native declaration. `4f31cae` preserves it without running any existing native build.
+- **Build and package.** `92933ea` and `949e0dc` take the project metadata and bundle layout from the workflows in `nsh-cli/src/{build,package}.rs`. The Zig host links and emits the same QuickJS graph, publishes NSHB atomically and signs the staged app. A missing export leaves the previous archive usable. The original `examples/keyboard-capture` in a temporary copy passed `check`, `run` (Count 0 → 1), `dev --headless`, `build --release`, archive replay and `package --target macos`. The moved app started after deletion of the source copy.
+- **Native lifecycle.** `5e2fe97`, `b3de45c` and `c76137b` implement manifest-driven Zig builds, native declarations, watch recovery and detached libraries. The restart boundary follows the native-change path in `nsh-cli/src/dev.rs`. A failed preflight left the old app alive. Correcting the Zig source caused one restart. The mixed project tested a cache hit, source invalidation, a type mismatch (TS2345), number, boolean, Unicode string and void calls, a `build.zig` project and relocation. Replacing a companion library failed with `NativeLibraryChanged`. The low-level loader required manual registration.
+- **Adapter declarations.** `a522367` fixes a TS2307 failure with Sakura's prebuilt `nsh-zig` adapter. A real adapter provides TypeScript exports without an ambient wrapper. The SDK and CLI now use that convention, as in [build_native.py](../scripts/build_native.py). With only the two dylibs in a temporary project, the CLI generated declarations, checked the TSX file and loaded the bridge from the project directory, detached `.nsh-libs` and packaged `Contents/Frameworks`. All three reported dynamic mode and ABI 1. The latter two ran after deletion of the source project.
+
+The default build, 211 Zig tests, TypeScript contracts and upstream CI passed at `a522367`, including the bridge regression. All four replay reports matched the ReleaseFast executable used for the timings below. The 434 compatibility runs and the original 252 applicable scripts across nine galleries remained green. Isolated replay and complete galleries each retained 4,651 assertions per loader. CI at `c76137b` also exercised the optional app adapters. mymd passed 22/22 and Sakura passed 7/7 framework checks. LivLiv kept one layer and released all handles over ten swaps per loader. Studio recovered from the failed edit. The upstream run at `4f31cae` passed after the initialization fix.
+
+### CLI costs
+
+ReleaseFast `a522367` was 15,389,008 bytes (SHA-256 prefix `2ac4829b0e48`), up 132,224 bytes from M4.1. Timings are median wall-clock milliseconds including process launch on the same machine. Each series used one warmup per case, alternating case order and separate temporary copies of `keyboard-capture` for the Zig CLI and installed `nsh 0.9.0 (24aaed6)`. Both used TypeScript 7.0.2.
+
+| Command or workflow | `4f31cae` (21 runs) | `a522367` (21 runs) |
+| --- | ---: | ---: |
+| Low-level `--tsx` headless | 20.06 | 21.27 |
+| `run` headless | 20.31 | 19.55 |
+| `--check-imports` followed by `--compile` | 21.53 | 20.20 |
+| `build` | 10.66 | 10.23 |
+| Incremental `check` | 29.66 | 30.00 |
+| `check` followed by `build` | 39.85 | 39.81 |
+| `nsh check` | 54.46 | 52.45 |
+| `nsh build` | 34.19 | 34.94 |
+| Zig template, cached `run` and one press | 18.99 | 17.91 |
+
+`build` produced byte-identical NSHB to the two-process flow in both series. The upstream build includes an advisory type check for configured projects and emits different artifacts. At `a522367`, Zig's `check` followed by `build` used two processes and took 4.87 ms longer than `nsh build`. A type error fails the explicit check. Plain `build` and `package` only validate runtime imports and compilation. Initializing the Zig template in a fresh directory, compiling its native module and generating declarations took 4.57 and 4.98 seconds. The system compiler cache was left intact. The cached case checked `[zig] hit` and the counter value. No timing is a frame-rate or physical-window measurement.
+
+Run the [M4.1 build and CI commands](#reproduce-m41-acceptance) through the ReleaseFast build. Set the four plugin variables to include the application checks. To run only the extra bridge regression with the CLI suite, supply `NSH_ZIG_PLUGIN` and `SAKURA_LIBRARY`. For the CLI suite and [timings](../scripts/bench_cli.py) alone, use the following from the repository root.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+NSH_ROOT=../native-shell mise exec -- python3 scripts/test_cli.py
+tsc="$HOME/Library/Caches/mini-nsh-zig/typescript-7.0.2-darwin-arm64/lib/tsc"
+NSH_ROOT=../native-shell mise exec -- python3 scripts/bench_cli.py --reference nsh --tsc "$tsc" --runs 21
+```
+
+**Scope.** The tests use headless and nonactivating offscreen hosts with temporary project directories. Native reload replaces the host process after shutdown and resets in-memory state. The embedded SDK covers synchronous functions. Interactive focus, Developer ID signing, notarization and deployment to a second Mac remain outside these results.
+
 ## M4.1 acceptance
 
 The [four frozen exit checks](ROADMAP.md#m41-frozen-exit-checks) passed on 2026-12-14. The host was arm64 macOS 27.0.1 with Zig 0.17.1. The source reference was Native Shell `d9266d3fc` and the installed SDK was `nsh 0.9.0 (24aaed6)`. The [backlog](BACKLOG.md) separates follow-up work from these results.

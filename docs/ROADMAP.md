@@ -2,7 +2,7 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**M0 through M4.1 have passed framework acceptance.** See the [M4.1 acceptance report](MACOS_PORTING.md#m41-acceptance) for the final CI and ReleaseFast measurements. The next work is CLI phase 1 with first-class `nsh.json` `"zig"` extensions and M5 interactive qualification on macOS. The [M4 report](MACOS_PORTING.md#m4-results) covers 252 applicable scripts across nine galleries, the [shared case breakdown](SHARED_PORTING.md#acceptance-at-d9266d3fc) and [public SDK differences](PUBLIC_CONTRACTS.md). The [M3 report](MACOS_PORTING.md#m3-results) covers both original Mac galleries, isolated replay and separate native checks. See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). The [mymd fix](MACOS_PORTING.md#mymd-follow-up) protects pending edits during note switches and quit requests. The [M2.2 report](MACOS_PORTING.md#m22-results) covers windows, tray, application lifetime, audio, streaming and asynchronous resources. Sakura `ddbbf23` passes the [three product checks](MACOS_PORTING.md#sakura-follow-up). [M2.3](MACOS_PORTING.md#m23-results) covers GPU lifetime, Studio interaction and reload. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0 through M4.1 have passed framework acceptance.** See the [M4.1 acceptance report](MACOS_PORTING.md#m41-acceptance) for the final CI and ReleaseFast measurements. [CLI phase 1](MACOS_PORTING.md#cli-phase-1-acceptance) has also passed, including `nsh.json` `"zig"` extensions. Next is M5 interactive qualification on macOS. The [M4 report](MACOS_PORTING.md#m4-results) covers 252 applicable scripts across nine galleries, the [shared case breakdown](SHARED_PORTING.md#acceptance-at-d9266d3fc) and [public SDK differences](PUBLIC_CONTRACTS.md). The [M3 report](MACOS_PORTING.md#m3-results) covers both original Mac galleries, isolated replay and separate native checks. See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). The [mymd fix](MACOS_PORTING.md#mymd-follow-up) protects pending edits during note switches and quit requests. The [M2.2 report](MACOS_PORTING.md#m22-results) covers windows, tray, application lifetime, audio, streaming and asynchronous resources. Sakura `ddbbf23` passes the [three product checks](MACOS_PORTING.md#sakura-follow-up). [M2.3](MACOS_PORTING.md#m23-results) covers GPU lifetime, Studio interaction and reload. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Build a Zig-first implementation of Native Shell for macOS. The first product mi
 | M3 (complete) | Close the remaining macOS-specific gaps | Pass both complete upstream `macos` and `desktop` scripts in their original domain apps, with TSX and detached NSHB. At the pinned revision this is 26 cases, including the eight initial link failures. Verify native presentation separately. |
 | M4 (complete) | Extend coverage to the shared framework | Classify the 227 shared cases at the M3 baseline and the two later additions against macOS. Pass each applicable script and test uncovered public contracts from the registry, declarations, examples and app usage. Publish exclusions and remaining gaps by subsystem. |
 | M4.1 (complete) | Stabilize the macOS compiler, runtime and public declarations | All [four frozen checks](#m41-frozen-exit-checks) passed in order. See [results](MACOS_PORTING.md#m41-acceptance). |
-| CLI phase 1 | Make `init`, `dev`, `run`, `check`, `build` and `package` a single project workflow | Exercise the commands on an original project and treat the `zig` extension in `nsh.json` as a first-class build input. |
+| [CLI phase 1](CLI.md) (complete) | Make `init`, `dev`, `run`, `check`, `build` and `package` a single project workflow | Exercise the commands on an original project and treat the `zig` extension in `nsh.json` as a first-class build input. |
 | M5 | Qualify a macOS release | Repeat the app workflows on a second Mac with clean, signed bundles, verify deployment and embedding, and close the [interactive checks](MACOS_PORTING.md#native-and-performance-checks). Publish reproducible performance comparisons and limitations. |
 
 **Priority during every milestone.** A regression involving data loss, permission escape, crash, stalled shutdown or unexpected window activation takes precedence. Pull forward the smallest shared dependency that blocks a real workflow. Measure performance with each relevant change. A missing component used by neither a target app nor a current dependency can wait.
@@ -57,7 +57,7 @@ The following four groups are the complete exit criteria. Each group requires a 
 3. **QuickJS, plugin ABI and core lifetime.** Cover reentrant references, callbacks, JSON boundaries, plugin shutdown, failed commits, list selection holds, window reload and storage retry.
 4. **Declarations and release checks.** Complete Image, Input and SVG styles, separate platform and driver exclusions in the [SDK report](PUBLIC_CONTRACTS.md), pass upstream-enabled CI and rerun comparative measurements.
 
-M4.1 is closed. Keep deferred compatibility work in the backlog. CLI phase 1 and M5 are next.
+M4.1 is closed. Keep deferred compatibility work in the backlog. CLI phase 1 is complete. M5 is next.
 
 ## Architecture commitments
 
@@ -117,7 +117,8 @@ The earlier phases below preserve the engineering checklist. Use M0–M5 above f
 - [x] Stream request bodies through a bounded pipe. Tie `resource` cancellation to the reactive owner and verify pending reads, stale completions and renderer disposal.
 - [ ] Complete the remaining stream APIs and remote audio playback. Verify long-running voice and model-management workflows with real services.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
-- [ ] Provide project commands for creation, development, tracing, testing and release builds.
+- [x] Provide `init`, `dev`, `run`, `check`, `build` and `package` with tracing, headless steps and native Zig extensions.
+- [ ] Provide a dedicated project test command.
 
 **Exit check** — Create a project outside this repository, split it into typed components, recover from a broken edit and launch its release build on another Mac without the source tree.
 

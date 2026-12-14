@@ -2,6 +2,24 @@
 
 A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). The goal is to build complete applications in TSX or Zig with shared behavior and platform-native rendering. **macOS is the primary development target.** Web is planned and iOS has a UIKit simulator prototype. See the [roadmap](docs/ROADMAP.md) for release criteria.
 
+## Project CLI on macOS
+
+Follow the [build prerequisites](#run-on-macos), then try a TSX app backed by a [Zig extension](docs/CLI.md#zig-extensions). Omit `--template zig` for a TSX-only project. The last command opens a development window.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+app="$PWD/zig-out/bin/mini-nsh-zig"
+work=$(mktemp -d)
+mise exec -- "$app" init "$work/Counter" --template zig
+mise exec -- "$app" check "$work/Counter"
+mise exec -- "$app" run "$work/Counter" --headless --press Tap --expect-text 1
+mise exec -- "$app" build "$work/Counter" --release
+mise exec -- "$app" package "$work/Counter" -o "$work/Counter.app"
+mise exec -- "$app" dev "$work/Counter"
+```
+
+The [CLI guide](docs/CLI.md) covers entry resolution, native builds, reload, archive relocation and package signing. Use trusted projects only. Project commands can build and load native code, including during type generation.
+
 ## Run on macOS
 
 The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, html5ever 0.27.0, regex 1.13.2 and the nsh-i18n 0.9.0 locale packer, so populate Cargo's cache once on a new machine.
@@ -28,11 +46,11 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 
 ## Modules and packaging
 
-- Import the native API from `nsh`. The compiler generates calls to `nsh:rt`. Static relative imports and re-exports stay inside the entry file's directory tree. Resolution tries `.tsx`, `.ts`, `.js` and then the corresponding directory index files. Explicit extensions work too.
+- Import the native API from `nsh`. The compiler generates calls to `nsh:rt`. Static relative imports and re-exports stay inside the project root (the entry directory for low-level source loads). Resolution tries `.tsx`, `.ts`, `.js` and then the corresponding directory index files. Explicit extensions work too.
 - The Zig compiler strips a subset of TypeScript and lowers JSX. Use `import type` for type-only dependencies. Type checking is separate. Package resolution from npm, dynamic code splitting and full TypeScript syntax are outside the current implementation.
 - `appInfo()` reads `id`, `name`, `version` and `build` from the entry project's `nsh.json`. Missing fields are `null`. Source runs and archives default to `development: true`. Pass `--release` with `--tsx`, `--js` or `--compile` to set it to `false`. Bytecode retains its build metadata after relocation. This flag does not sign or verify a package.
 - `--dump-js` prints the lowered entry module. `--compile` includes the reachable static code graph. Code-only builds use NSHB v1 for single files and v2 for multiple files. NSHB v3 adds named binary resources in a separate section. The code limit is 16 MiB and a complete archive can occupy up to 512 MiB. Archives keep source positions for stack traces. Functions from embedded framework modules omit their source text and display `[native code]` in `toString()`. Functions in projects and local dependencies retain their compiled JavaScript source. Only load trusted bytecode built with a compatible QuickJS version.
-- A local dependency in `nsh.json` may declare `"path": "ext/kit"` and publish TSX modules through its own `"exports": {"kit/views": "tsx/views.tsx"}`. Only referenced exports are bundled. Importing the same file by a relative path shares its state. For a sibling package, pass its exact directory with `--dependency-root ../livliv-nsh/ext/livliv-nsh-native`. Repeat for each external package. Relative imports and symlinks stay inside each granted directory. Only build-time source access is granted. Archives replay with no source directories, while trusted native modules still require `--native`.
+- A local dependency in `nsh.json` may declare `"path": "ext/kit"` and publish TSX modules through its own `"exports": {"kit/views": "tsx/views.tsx"}`. Only referenced exports are bundled. Importing the same file by a relative path shares its state. For a sibling package, pass its exact directory with `--dependency-root ../livliv-nsh/ext/livliv-nsh-native`. Repeat for each external package. Relative imports and symlinks stay inside each granted directory. Only build-time source access is granted. Archives replay without source directories. Low-level `--bytecode` requires explicit native registration. Project `run` verifies and loads [companion libraries](docs/CLI.md#shipping-the-result) published by `build`.
 - Import JSON by default export. Image imports carry `url`, point `size` and optional `scales`. Audio and video imports and explicit `?url` imports return project-relative `asset:/` URLs. Bytecode archives include the imported bytes once per URL, separate from the JS heap. Use `await fetch(url)` for GET or HEAD on these bundled URLs. Metadata and Blob slices stay lazy. Reading an ArrayBuffer copies only the requested range. Missing or unsafe paths reject. Use the HTTP grants below for remote content and `fs/promises` for local files.
 - `--watch` rebuilds on changes to the entry, imported source files or bundled assets. A replacement VM must link, evaluate and prepare its first nonempty mount batch before the engine retires the previous VM. Failed builds and reloads can be retried by saving a watched source file.
 - Source runs retain per-build source snapshots. QuickJS stacks are mapped to TSX token locations with a code excerpt when available. Generated wrappers can have approximate positions. Release NSHB files retain QuickJS locations without bundling source text or mappings.
@@ -41,9 +59,11 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 
 ### macOS development bundles
 
+The built-in [`package` command](docs/CLI.md#shipping-the-result) defaults to the manifest identifier and `development: false`. The following Python workflow remains available for the development bundles used in the application checks.
+
 On macOS, ReleaseFast and ReleaseSmall omit DWARF and local Mach-O symbols by default. Use `-Dstrip=false` to keep them. Run `mise exec -- zig build -Doptimize=ReleaseFast`, then `python3 scripts/package_macos.py path/to/App.tsx -o zig-out/MyApp.app`. The entry needs a neighboring `nsh.json` with `name` and `id`. Choose a new output path for each build. The [packager](scripts/package_macos.py) checks imports, compiles the archive, copies the Zig runtime and supplied native libraries, and signs the copies ad hoc for local use. It does not install, launch, notarize or publish the application.
 
-The runtime resolves resources from its executable path. The default identifier appends `.mini-nsh-dev` to the project id. It also keys the normal runtime's storage and cache so moving the bundle preserves its data. Pass only trusted libraries to `--native` and `--zig-lib`. Any additional dynamic dependencies must be available on the destination Mac. See the [three application recipes and headless checks](docs/MACOS_PARITY.md#development-bundles).
+The runtime resolves resources from its executable path. The Python packager's default identifier appends `.mini-nsh-dev` to the project id. It also keys the normal runtime's storage and cache so moving the bundle preserves its data. Pass only trusted libraries to `--native` and `--zig-lib`. Any additional dynamic dependencies must be available on the destination Mac. See the [three application recipes and headless checks](docs/MACOS_PARITY.md#development-bundles).
 
 ## TSX support
 
@@ -59,7 +79,7 @@ The runtime resolves resources from its executable path. The default identifier 
 
 ## Project types
 
-Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prepare editor support offline. `check` performs this step automatically. Both commands default to the current directory. Source loading, hot reload and headless runs never write these files or start a type checker.
+Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prepare editor support offline. `init`, `dev` and `check` also prepare editor files. For projects with `zig` extensions, `init --template zig`, `types`, `dev` and `check` derive `.nsh/types/nsh/native.d.ts` from the registered modules. Only `check` starts the type checker.
 
 - `.nsh/types/nsh/` contains the public module, JSX runtime types and native globals. Native refs expose a read-only node ID and asynchronous layout measurement.
 - `.nsh/tsconfig.json` maps the modules, selects strict JSX inference and excludes ambient DOM and Node libraries. Add `.nsh/` to the app's ignore file. Generated files are replaced atomically only when their contents change.
@@ -84,7 +104,7 @@ mise exec -- zig build
 ./zig-out/bin/mini-nsh-zig check tests/compat --format json -- --skipLibCheck false
 ```
 
-`check [directory]` runs `tsc -p . --noEmit` in the project, independently of QuickJS, UI startup and hot reload. The macOS CLI downloads TypeScript 7.0.2 for arm64 or x64 on first use via system curl, verifies the pinned SHA-512 before extraction and caches it under `~/Library/Caches/mini-nsh-zig` (or `$MINI_NSH_CACHE/.mini-nsh-zig` with a custom cache root). For an offline compiler use `--tsc /path/to/tsc` or `NSH_TSC`. Arguments following `--` go to tsc.
+`check [entry|directory]` runs `tsc -p . --noEmit` in the project without opening a window. It caches the incremental graph in `.nsh/tsc.tsbuildinfo` by default. The macOS CLI downloads TypeScript 7.0.2 for arm64 or x64 on first use via system curl, verifies the pinned SHA-512 before extraction and caches it under `~/Library/Caches/mini-nsh-zig` (or `$MINI_NSH_CACHE/.mini-nsh-zig` with a custom cache root). For an offline compiler use `--tsc /path/to/tsc` or `NSH_TSC`. Arguments following `--` go to tsc.
 
 `--format json` writes one version 1 report to stdout with `ok`, error and warning counts, the project root and diagnostics. Positions are one-based and paths are relative to that root. A failed check exits nonzero. CI runs both projects and verifies the failure cases with `python3 scripts/check_contract.py`. Run `MINI_NSH_TEST_INSTALL=1 python3 scripts/check_contract.py` to also exercise concurrent downloads into an empty project-local cache and a subsequent offline check.
 
@@ -272,6 +292,8 @@ Following NSH, a standalone app without a capabilities section can access both s
 Interactive macOS sessions share the store across reloads and persist under `~/Library/Application Support/mini-nsh-zig/<entry-path-hash>/`. Test runs use isolated in-memory stores. Pass `--storage-dir <directory>` to explicitly share data between a source entry and its archive across launches. A malformed file rejects operations and is left intact. Engines sharing one storage instance can subscribe with `const stop = Storage.on("change", ({key, value}) => { ... })`. A removal sends a null value and a clear sends a null key and value. The writer receives no echo, unchanged writes are silent and new listeners receive no history. Call `stop()` to unsubscribe early. Disposing the owner also stops delivery. Cross-process access to the same file is unsupported.
 
 ## Native macOS extensions
+
+Declare `"zig": "native.zig"` in `nsh.json` to build a native module with the embedded Zig SDK. The [extension guide](docs/CLI.md#zig-extensions) also covers `build.zig` projects, prebuilt libraries and bridges.
 
 Build a trusted NSH 0.8 or 0.9 application crate exporting `__nsh_native_module` with Python 3.11+ and Cargo. This optional adapter lets existing Rust code run alongside the Zig compiler and engine. It writes a dylib and a matching ambient TypeScript declaration under `.cache/native/<package>/`. Use `--offline` with a populated Cargo cache.
 
