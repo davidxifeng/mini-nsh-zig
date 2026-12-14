@@ -8,6 +8,8 @@ static BOOL ax_send(NshHostView *, NSString *);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @implementation NshInputField
+NSH_FIELD_FOCUS
+#undef NSH_FIELD_FOCUS
 NSH_CONFIRM_ACTIONS
 #undef NSH_CONFIRM_ACTIONS
 + (Class)cellClass { return NshInputCell.class; }

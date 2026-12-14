@@ -28,6 +28,22 @@ NSH_CONFIRM \
     return actions; \
 }
 
+// A field can have the first responder for an entire Tab visit without
+// NSControlTextDidBeginEditing ever firing. Match AppKit's responder and
+// end-editing callbacks for both plain and secure single-line inputs.
+#define NSH_FIELD_FOCUS \
+- (BOOL)becomeFirstResponder { \
+    if (![super becomeFirstResponder]) return NO; \
+    if ([self.delegate isKindOfClass:NshHostView.class]) \
+        [(NshHostView *)self.delegate controlTextDidBeginEditing:nil]; \
+    return YES; \
+} \
+- (void)textDidEndEditing:(NSNotification *)note { \
+    [super textDidEndEditing:note]; \
+    if ([self.delegate isKindOfClass:NshHostView.class]) \
+        [(NshHostView *)self.delegate controlTextDidEndEditing:nil]; \
+}
+
 @interface NshSecureCell : NSSecureTextFieldCell
 @property(nonatomic) NSEdgeInsets padding;
 @property(nonatomic) NSSize reportedSize;
@@ -41,6 +57,7 @@ NSH_CONFIRM_CELL
 @property(nonatomic) BOOL invalid;
 @end
 @implementation NshSecureField
+NSH_FIELD_FOCUS
 NSH_CONFIRM
 + (Class)cellClass {return NshSecureCell.class;}
 @end

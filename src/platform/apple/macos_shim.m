@@ -116,7 +116,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL trackHover;
 @property (nonatomic, assign) BOOL trackActive, listenTap, listenLong;
 @property (nonatomic, assign) float longDelay;
-@property (nonatomic, assign) BOOL trackFocus;
+@property (nonatomic, assign) BOOL trackFocus, inputFocused;
 @property (nonatomic, assign) BOOL disabled;
 @property (nonatomic, assign) uint8_t choice, windowParts, axRole, blendMode;
 @property (nonatomic) NshAccessibility access;
@@ -1046,14 +1046,17 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
     return [self control:self.textField textView:editor doCommandBySelector:command];
 }
 - (void)controlTextDidBeginEditing:(NSNotification*)obj {
-    if (obj) apply_input_range(self,(NSTextView *)self.textField.currentEditor,YES);
+    if (self.inputFocused) return;
+    self.inputFocused = YES;
+    if (!self.inputArea) apply_input_range(self,(NSTextView *)self.textField.currentEditor,YES);
     if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
         self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 1);
     }
 }
 
 - (void)controlTextDidEndEditing:(NSNotification*)obj {
-    (void)obj;
+    if (!self.inputFocused) return;
+    self.inputFocused = NO;
     if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
         self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 0);
     }
