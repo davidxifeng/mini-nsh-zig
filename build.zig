@@ -102,18 +102,14 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     apple_shims_mod.addIncludePath(b.path("src/platform/apple"));
-    apple_shims_mod.addCSourceFile(.{
-        .file = b.path("src/platform/apple/text_coretext.m"),
-        .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
-    });
-    apple_shims_mod.addCSourceFile(.{
-        .file = b.path("src/platform/apple/macos_shim.m"),
-        .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
-    });
-    apple_shims_mod.addCSourceFile(.{
-        .file = b.path("src/platform/apple/desktop.m"),
-        .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
-    });
+    // A newer SDK can silently leave unguarded weak imports on older hosts.
+    const objc_flags = [_][]const u8{ "-fobjc-arc", "-fblocks", "-Werror=unguarded-availability", "-Werror=unguarded-availability-new" };
+    for ([_][]const u8{ "text_coretext.m", "macos_shim.m", "desktop.m" }) |file| {
+        apple_shims_mod.addCSourceFile(.{
+            .file = b.path(b.pathJoin(&.{ "src/platform/apple", file })),
+            .flags = &([_][]const u8{ "-O2", "-Wall", "-Wextra" } ++ objc_flags),
+        });
+    }
     apple_shims_mod.addCSourceFile(.{
         .file = b.path("src/cli/deployment.c"),
         .flags = &.{ "-O2", "-Wall", "-Wextra", "-fblocks" },
@@ -140,13 +136,13 @@ pub fn build(b: *std.Build) void {
     }
     if (target.result.os.tag == .macos) {
         quickjs_mod.linkFramework("ImageIO", .{});
-        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/http.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/http.m"), .flags = &objc_flags });
         quickjs_mod.linkFramework("AVFoundation", .{});
         quickjs_mod.linkFramework("Network", .{});
         quickjs_mod.linkFramework("AudioToolbox", .{});
         quickjs_mod.linkFramework("Foundation", .{});
-        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/fonts.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
-        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/audio.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/fonts.m"), .flags = &objc_flags });
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/audio.m"), .flags = &objc_flags });
         quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/image_metadata.c") });
     }
     quickjs_mod.addIncludePath(b.path("vendor/quickjs"));

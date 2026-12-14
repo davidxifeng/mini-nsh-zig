@@ -50,7 +50,8 @@ NSH_CONFIRM_ACTIONS
 static NSString *ax_role(uint8_t role) {
     switch (role) {
         case NshAxButton: return NSAccessibilityButtonRole;
-        case NshAxHeader: return NSAccessibilityHeadingRole;
+        // Match nsh's AX name without dereferencing a macOS 26 weak import.
+        case NshAxHeader: return @"AXHeading";
         case NshAxTab: case NshAxRadio: return NSAccessibilityRadioButtonRole;
         case NshAxImage: return NSAccessibilityImageRole;
         case NshAxText: return NSAccessibilityStaticTextRole;

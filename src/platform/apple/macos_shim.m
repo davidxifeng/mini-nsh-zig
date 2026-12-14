@@ -2841,7 +2841,7 @@ void macos_view_set_events(
         } else if (choice == 21 || choice == 27) {
             v.accessibilityRole = NSAccessibilityListRole;
         } else if (choice == 25 || choice == 26) {
-            v.accessibilityRole = choice == 25 ? NSAccessibilityHeadingRole : NSAccessibilityGroupRole;
+            v.accessibilityRole = choice == 25 ? ax_role(NshAxHeader) : NSAccessibilityGroupRole;
         } else {
             v.accessibilityRole = NSAccessibilityRowRole;
             v.accessibilitySelected = choice == 23;
