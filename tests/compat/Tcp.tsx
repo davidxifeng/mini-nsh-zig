@@ -31,10 +31,22 @@ async function run() {
   socket.close();
   socket.close();
   check(await code(socket.write("x")) === "ERR_SOCKET_CLOSED", "late write");
+  check(socket.dispose === socket[Symbol.dispose], "disposal alias");
+  socket.dispose();
+  socket[Symbol.dispose]();
+  let stale = false;
+  try { socket.close(); } catch (e) { stale = e instanceof TypeError; }
+  check(stale, "stale socket");
   const other = await connect(endpoint);
   const interrupted = other.read();
   other.close();
   check(await interrupted === null && await other.read() === null, "interrupted read");
+  const draining = await connect(endpoint);
+  const sent = draining.write("queued\n");
+  const reply = draining.read(1);
+  draining.dispose();
+  await sent;
+  check((await reply)?.[0] === 65, "pending read outlives handle");
   // Leave a connected socket alive at VM destruction.
   const last = await connect(endpoint);
   await last.write("dispose\n");

@@ -272,6 +272,8 @@ declare var WebSocket: typeof globalThis extends {onmessage: any; WebSocket: inf
 declare module "net" {
   export interface ConnectOptions { host: string; port: number }
   export class Socket {
+    dispose(): void;
+    [Symbol.dispose](): void;
     private constructor();
     read(size?: number): Promise<Uint8Array | null>;
     write(data: string): Promise<void>;
@@ -3888,6 +3890,8 @@ declare module "process" {
   export type ExitEvent = "exit";
   export type ChildEvent = OutputEvent | ExitEvent;
   export class ChildProcess {
+    dispose(): void;
+    [Symbol.dispose](): void;
     private constructor();
     readonly pid: number;
     on(event: OutputEvent, handler: (text: string) => void): this;

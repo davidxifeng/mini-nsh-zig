@@ -70,6 +70,13 @@ async function test() {
   child.on("exit", e => { late = e.code === 0; });
   check(late, "late listener");
   thrown(() => child.write(""), "TypeError");
+  const released = spawn("/usr/bin/false");
+  const completion = wait(released);
+  check(released[Symbol.dispose] === released.dispose, "process alias");
+  released[Symbol.dispose]();
+  released.dispose();
+  thrown(() => released.pid, "TypeError");
+  check((await completion).code === 1, "exit listener survived release");
   const timer = spawn("/bin/sleep", ["30"], {timeoutMs:40});
   thrown(() => timer.write(""), "TypeError");
   for (let i=0;i<64;i++) timer.on("stdout", () => {});

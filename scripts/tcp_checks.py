@@ -39,12 +39,14 @@ with socket.socket() as server, tempfile.TemporaryDirectory() as tmp:
             manifest.unlink()
         with subprocess.Popen(command(mode, src, True)) as proc:
             try:
-                for message in ("桜!\n".encode(), b"", b"dispose\n"):
+                for message in ("桜!\n".encode(), b"", b"queued\n", b"dispose\n"):
                     with server.accept()[0] as peer:
                         peer.settimeout(6)
                         with peer.makefile("rb") as stream:
                             assert stream.readline() == message, message
-                            if message.startswith("桜".encode()):
+                            if message == b"queued\n":
+                                peer.sendall(b"A")
+                            elif message.startswith("桜".encode()):
                                 peer.sendall(b"AB")
                                 peer.shutdown(socket.SHUT_WR)
                             assert stream.read(1) == b""

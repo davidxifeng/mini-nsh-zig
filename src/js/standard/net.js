@@ -54,6 +54,8 @@ function receive(id, event, value) {
     case 17: // TcpFailure
       finish(s, error(value, {syscall:s.open ? "connect" : s.reads.length ? "read" : "write"}));
   }
+  // An operation already submitted owns the connection until it settles.
+  if (s.released && !s.reads.length && !s.writes.length) finish(s);
 }
 
 export class Socket {
@@ -63,8 +65,20 @@ export class Socket {
     this.#state = state;
     forgotten.register(this, state, this);
   }
+  get #live() {
+    if (!this.#state) throw TypeError("Socket is disposed");
+    return this.#state;
+  }
+  dispose() {
+    const state = this.#state;
+    if (!state) return;
+    forgotten.unregister(this);
+    this.#state = null;
+    state.released = true;
+    if (!state.reads.length && !state.writes.length) finish(state);
+  }
   async read(size = 65536) {
-    const s = this.#state;
+    const s = this.#live;
     if (!Number.isInteger(size) || size < 0 || size > limit) throw range();
     if (s.failure) throw s.failure;
     if (!size || s.eof) return null;
@@ -73,7 +87,7 @@ export class Socket {
     });
   }
   async write(data) {
-    const s = this.#state;
+    const s = this.#live;
     if (typeof data !== "string") throw TypeError("Expected a string");
     if (!live.has(s.id)) throw s.failure ?? closed();
     if (data.length > limit) throw range();
@@ -87,9 +101,11 @@ export class Socket {
   }
   close() {
     forgotten.unregister(this);
-    finish(this.#state);
+    finish(this.#live);
   }
 }
+
+Object.defineProperty(Socket.prototype,Symbol.dispose,{value:Socket.prototype.dispose});
 
 export async function connect({host, port}) {
   if (typeof host !== "string" || !host || !Number.isInteger(port) || port < 1 || port > 65535)

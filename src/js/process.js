@@ -99,8 +99,13 @@
       };
       [this.#id, this.#pid] = launch(command, args, options, false, receive);
     }
-    get pid() { return this.#pid; }
+    #check() { if (this.#id === null) throw TypeError("ChildProcess is disposed"); }
+    // As with nsh's Rc<Child>, the VM task still owns the child and its
+    // listeners until exit. Dropping the JS handle is independent of kill().
+    dispose() { this.#id = null; }
+    get pid() { this.#check(); return this.#pid; }
     on(event, handler) {
+      this.#check();
       const index = ["stdout","stderr","exit"].indexOf(event);
       if (index < 0 || typeof handler !== "function") throw new TypeError("invalid process listener");
       if (this.#exit) {
@@ -121,16 +126,19 @@
       }
     }
     write(text) {
+      this.#check();
       if (!this.#open || typeof text !== "string") throw new TypeError("write needs stdin pipe and a string");
       const code = control(this.#id, 0, text);
       if (code) throw failure(code);
     }
     end() {
+      this.#check();
       if (this.#open) control(this.#id, 1);
       this.#open = false;
     }
-    kill() { if (!this.#exit) control(this.#id, 2); }
+    kill() { this.#check(); if (!this.#exit) control(this.#id, 2); }
   }
+  Object.defineProperty(ChildProcess.prototype,Symbol.dispose,{value:ChildProcess.prototype.dispose});
   function spawn(command, args = [], options = {}) {
     return new ChildProcess(command, args, options);
   }
