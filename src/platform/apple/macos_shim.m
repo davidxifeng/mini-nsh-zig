@@ -651,7 +651,7 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
     cell.options=flags;
     cell.requested=NSMakeRange(MIN(start,end),MAX(start,end)-MIN(start,end));
     if (focused && field.enabled) [field.window makeFirstResponder:field];
-    apply_input_range(host,host.inputArea ?: (NSTextView *)field.currentEditor,NO);
+    apply_input_range(host,s->offscreen ? field_editor(host) : (host.inputArea ?: (NSTextView *)field.currentEditor),NO);
 }
 
 #include "../../core/cursor.h"

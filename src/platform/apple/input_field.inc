@@ -236,6 +236,7 @@ static void set_text_corrections(NSTextView *editor, BOOL correct) {
 
 @interface NshInputCell : NSTextFieldCell
 @property(nonatomic, strong) NshFieldEditor *editor;
+- (NshFieldEditor *)editorForHost:(NshHostView *)host;
 @property(nonatomic) uint8_t options;
 @property(nonatomic) NSRange requested;
 @property(nonatomic) NSEdgeInsets padding;
@@ -245,19 +246,25 @@ static void set_text_corrections(NSTextView *editor, BOOL correct) {
 @implementation NshInputCell
 - (NSTextView *)fieldEditorForView:(NSView *)view {
     if (![view.superview isKindOfClass:NshHostView.class]) return nil;
+    NshHostView *host = (NshHostView *)view.superview;
+    // AppKit asks for a field editor even while just attaching an idle
+    // control. A hidden window has no editing session. Synthetic input
+    // obtains its private editor explicitly when editing actually starts.
+    if (host.surfacePtr && host.surfacePtr->offscreen) return _editor;
+    return [self editorForHost:host];
+}
+- (NshFieldEditor *)editorForHost:(NshHostView *)host {
     if (!_editor) {
         _editor = [[NshFieldEditor alloc] initWithFrame:NSZeroRect];
         _editor.fieldEditor = YES;
         _editor.richText = NO;
-        // AppKit may query the editor while attaching a replacement field.
-        // An offscreen field never starts editing, so AppKit will not seed it.
-        NshMacSurface *s=((NshHostView *)view.superview).surfacePtr;
-        if(s && s->offscreen){
-            _editor.string=[(NSTextField *)view stringValue];
-            _editor.selectedRange=NSMakeRange(_editor.string.length,0);
+        if (host.surfacePtr && host.surfacePtr->offscreen) {
+            _editor.string = host.textField.stringValue;
+            _editor.selectedRange = NSMakeRange(_editor.string.length,0);
+            apply_input_range(host,_editor,NO);
         }
     }
-    _editor.host = (NshHostView *)view.superview;
+    _editor.host = host;
     apply_corrections(_editor.host,_editor);
     return _editor;
 }
@@ -334,8 +341,16 @@ static void apply_input_range(NshHostView *host,NSTextView *editor,BOOL focus) {
     }
 }
 
-static void insert_input_text(NshHostView *host, NSString *text) {
+static NshFieldEditor *editing_input(NshHostView *host) {
     NshFieldEditor *editor = field_editor(host);
+    if (!editor && host.surfacePtr && host.surfacePtr->offscreen &&
+        [host.textField.cell isKindOfClass:NshInputCell.class])
+        editor = [(NshInputCell *)host.textField.cell editorForHost:host];
+    return editor;
+}
+
+static void insert_input_text(NshHostView *host, NSString *text) {
+    NshFieldEditor *editor = editing_input(host);
     if (!editor || host.disabled || (host.inputFlags & NshReadOnly)) return;
     [editor insertText:text replacementRange:NSMakeRange(NSNotFound,0)];
 }
@@ -355,12 +370,8 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
         return YES;
     }
     if (![field.cell isKindOfClass:NshInputCell.class]) return NO;
-    NshFieldEditor *v = field_editor(host);
-    if (!v) {
-        v = (NshFieldEditor *)[field.cell fieldEditorForView:field];
-        v.string = field.stringValue;
-        v.selectedRange = NSMakeRange(v.string.length,0);
-    }
+    NshFieldEditor *v = editing_input(host);
+    if (!v) return NO;
     v.editable = field.isEnabled && field.isEditable;
     NSRange automatic = NSMakeRange(NSNotFound,0);
     for (NSString *key in cmd) {
