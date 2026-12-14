@@ -128,13 +128,16 @@ function register(mark) {
 }
 function canvas(mark,paint) {
   register(mark);
-  return plotCanvas({
-    get testID(){return mark.props.testID;},style:cover,pointerEvents:"none",
+  const node = plotCanvas({
+    style:cover,pointerEvents:"none",
+    onLayout(e) { mark.props.onLayout?.(e); },
     draw(ctx,_,ops) {
       const s=mark.p.layout(),m=s?.data.get(mark);
       if (m) paint(ctx,m,s,ops);
     }
   });
+  hostAttributes(node,mark.props,["onLayout"]);
+  return node;
 }
 export function Plot(props) {
   const root=createView(),size=signal(),marks=signal([]);
@@ -142,15 +145,15 @@ export function Plot(props) {
   const p={size,marks,rows,props,xValues:computed(()=>column(rows(),props.x)),hover:signal(null)};
   p.appear=appear(p);
   p.layout=computed(()=>size() && project(p,size(),marks()));
-  for (const k of ["style","testID","focusStyle","accessibilityLabel","accessibilityValue"]) {
-    if (k in props) bindProp(root,k,()=>props[k]);
-  }
-  bindProp(root,"class",()=>props.class??props.className);
-  prop(root,"role","image");
-  prop(root,"accessible",true);
+  hostAttributes(root,props,["onLayout","onMouseMove","onMouseLeave","onAccessibilityAction"]);
+  forward(root,props,"style");
+  forwardClasses(root,props);
+  if (!("role" in props)) prop(root,"role","image");
+  if (!("accessible" in props)) prop(root,"accessible",true);
   prop(root,"onLayout",e=>{
     const next=e.bounds.size, last=size.peek();
     if (next.width>0 && next.height>0 && (last?.width!==next.width || last?.height!==next.height)) size.set(next);
+    props.onLayout?.(e);
   });
   child(root,()=>plots.Provider({value:p,get children(){return props.children;}}));
   installHover(p,root);
@@ -574,6 +577,7 @@ function installHover(p,root) {
     }
   }
   prop(root,"onMouseMove",e=>{
+    q.onMouseMove?.(e);
     if (!active() || e.pressedButton!=null) return;
     const {x,y}=e.position,s=p.layout();
     if (!s) return;
@@ -586,15 +590,19 @@ function installHover(p,root) {
     } else index=nearest().nearest(s.across?y:x);
     select(index,e.position);
   });
-  prop(root,"onMouseLeave",()=>select(null,null));
-  if (!active()) return;
-  bindProp(root,"focusable",active);
+  prop(root,"onMouseLeave",e=>{ select(null,null); q.onMouseLeave?.(e); });
+  if (!active()) {
+    forward(root,q,"onAccessibilityAction");
+    return;
+  }
+  if (!("focusable" in q)) bindProp(root,"focusable",active);
   prop(root,"onFocus",()=>focused.set(true));
   prop(root,"onBlur",()=>{focused.set(false);if (!pointer.peek()) select(null,null);});
-  prop(root,"accessibilityActions",[{name:"increment"},{name:"decrement"}]);
+  if (!("accessibilityActions" in q)) prop(root,"accessibilityActions",[{name:"increment"},{name:"decrement"}]);
   prop(root,"onAccessibilityAction",e=>{
     if (e.actionName==="increment") step(1);
     if (e.actionName==="decrement") step(-1);
+    q.onAccessibilityAction?.(e);
   });
   cond(root,()=>focused() && active(),()=>{
     keymap.bind({left:()=>arrow(-1),right:()=>arrow(1),
@@ -768,6 +776,7 @@ function pieLabels(s,mark,names) {
 }
 export function PlotLabel(props) {
   const p=plots(),box=layer();
+  hostAttributes(box,props);
   each(box,()=>{
     const s=p?.layout();
     if (!s) return [];
@@ -899,6 +908,7 @@ function axisPart(q,name,s,at) {
 }
 export function PlotAxis(q) {
   const mark=add("axis",q,()=>({})),box=layer(),heights=new Map();
+  hostAttributes(box,q);
   const inset=mark.inset=signal([0,0]);
   register(mark);
   const model=computed(()=>{
@@ -1335,7 +1345,9 @@ export function RadialLine(props) {
 const appearanceScope=context(null);
 export function PlotAppearScope(props) {
   const root=createView();
-  for (const key of ["style","class","testID"]) if (key in props) bindProp(root,key,()=>props[key]);
+  hostAttributes(root,props);
+  forward(root,props,"style");
+  forwardClasses(root,props);
   const id=computed(()=>props.id);
   const memory=computed(()=>({id:id(),finished:new Set(),replaces:new Map()}));
   child(root,()=>appearanceScope.Provider({value:memory,get children(){return props.children;}}),true);
@@ -1585,7 +1597,7 @@ function treeLabel(q,v,alpha,moving,progress) {
 }
 export function Treemap(q) {
   const mark=add("treemap",q,forest),p=mark.p,root=layer();
-  bindProp(root,"testID",()=>q.testID);
+  hostAttributes(root,q,["hoverStyle"]);
   const layout=computed(()=>treeLayout(q,mark.data(),p.size()));
   const {moving,progress}=movePoses(p,layout);
   const alpha=rowOpacity(mark,i=>layout()?.byRow[i]);
@@ -1768,7 +1780,7 @@ function flowLabel(mark,layout,motion,i) {
 export function Sankey(q) {
   const mark=add("sankey",q,(p,q,rows)=>({rows,links:q.links??[]}));
   const root=layer(),p=mark.p;
-  bindProp(root,"testID",()=>q.testID);
+  hostAttributes(root,q);
   const layout=computed(()=>{
     const m=mark.data();
     return flowLayout(q,m.rows,m.links,p.size());

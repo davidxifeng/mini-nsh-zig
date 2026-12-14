@@ -432,6 +432,8 @@ const Graph = struct {
                 if (self.source == null) return error.FileNotFound;
                 const code = if (comptime std.mem.eql(u8, name, "nsh/base"))
                     base_source
+                else if (comptime std.mem.eql(u8, name, "nsh/base/plot"))
+                    @embedFile("classes.js") ++ @embedFile("component_host.js") ++ @embedFile("plot.js")
                 else if (comptime std.mem.eql(u8, name, "nsh/desktop"))
                     @embedFile("menu.js") ++ @embedFile("desktop.js")
                 else

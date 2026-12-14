@@ -1401,6 +1401,9 @@ run_case tests/compat/PlotAxes.tsx --expect-drawing 'prices moveTo 50 86' --expe
   --focus-id map --key home --expect-text 'Selected 1' --key right --expect-text 'Selected 0' \
   --key down --expect-text 'Selected 0' --key left --key down --expect-text 'Selected 2' \
   --expect-animated 'parent:text:"Bred" opacity 0.2' --key escape --expect-text 'Selected null'
+run_case tests/compat/PlotHost.tsx --viewport 480x520 --expect-text '200/200/200 - -1' --press Resize \
+  --expect-text '240/240/240 - -1' --mouse 'move id:chart 120 60' --expect-text '240/240/240 120/60 0' \
+  --mouse 'exit 350 150' --expect-text '240/240/240 out -1'
 run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id graph \
   --key home --key left --key right --key end --key escape --expect-text '0103-' \
   --view-event $'graph\tonMouseMove\t{"position":{"x":125,"y":15}}' --expect-text 'Index 0' \

@@ -1784,7 +1784,7 @@ declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
 
 declare module "nsh/base/plot" {
-  import type { JSX, Color, Style, ViewProps, TimingConfig, SpringConfig } from "nsh";
+  import type { JSX, Color, Style, ViewProps, TimingConfig, SpringConfig, ComponentHostProps } from "nsh";
   export type RowAccessor<D = any> = string | ((row:D,index:number)=>number | null | undefined);
   export type RowText<D = any> = string | ((row:D,index:number)=>string | null | undefined);
   export type Curve = "linear" | "natural" | "stepAfter";
@@ -1813,7 +1813,7 @@ declare module "nsh/base/plot" {
   export type SankeyValueScale = "linear"|"sqrt";
   export type SankeyLinkClass = RowClass<SankeyLink>;
   export type SankeyValueLabel<D = any> = (row:D,value:number)=>string;
-  export interface SankeyProps<D = any> {
+  export interface SankeyProps<D = any> extends ComponentHostProps {
     testID?:string; links:SankeyLinks; nodeWidth?:number; nodePadding?:number; nodeAlign?:SankeyAlign;
     iterations?:number; valueScale?:SankeyValueScale; minLinkWidth?:number; nodeCornerRadius?:number;
     nodeClass?:RowClass<D>; nodeStyle?:PaintStyle; linkClass?:SankeyLinkClass; linkStyle?:PaintStyle;
@@ -1826,7 +1826,7 @@ declare module "nsh/base/plot" {
   export type TreemapSort = "value" | "data";
   export type TreemapLabelPlacement = "start" | "center";
   export type TreemapValueLabel<D = any> = (row:D,value:number)=>string;
-  export interface TreemapProps<D = any> {
+  export interface TreemapProps<D = any> extends Omit<ComponentHostProps,"hoverStyle"> {
     testID?:string; id?:RowText<D>; parent?:RowText<D>; value?:RowAccessor<D>; sort?:TreemapSort; ratio?:number;
     paddingInner?:TreemapPadding; paddingOuter?:TreemapPadding; paddingTop?:TreemapPadding; cornerRadii?:CornerRadii;
     color?:RowText<D>; colorValue?:RowAccessor<D>; leafClass?:RowClass<D>; leafStyle?:PaintStyle;
@@ -1844,13 +1844,13 @@ declare module "nsh/base/plot" {
     fill?:Color; stroke?:Color; strokeWidth?:number; strokeDasharray?:string;
     strokeLinecap?:"butt"|"round"|"square"; strokeLinejoin?:"miter"|"round"|"bevel";
   }
-  export interface MarkProps { testID?:string; class?:string; className?:string; style?:PaintStyle; }
+  export interface MarkProps extends ComponentHostProps { testID?:string; class?:string; className?:string; style?:PaintStyle; }
   export type AppearKey = string | number;
-  export interface PlotAppearScopeProps extends Pick<ViewProps,"testID"|"class"|"style"|"children"> {
+  export interface PlotAppearScopeProps extends ComponentHostProps, Pick<ViewProps,"children"> {
     id?:AppearKey;
   }
   export function PlotAppearScope(props:PlotAppearScopeProps):JSX.Element;
-  export interface PlotProps<D = any> extends MarkProps {
+  export interface PlotProps<D = any> extends Omit<MarkProps,"focusStyle"> {
     data:readonly D[]; x?:RowAccessor<D>; y?:RowAccessor<D>;
     xScale?:Scale; yScale?:Scale; y2Scale?:LinearScale; alignTicks?:boolean; colorScale?:ColorScale;
     interactive?:boolean; accessibilityLabel?:string; accessibilityValue?:ViewProps["accessibilityValue"];
@@ -1910,7 +1910,7 @@ declare module "nsh/base/plot" {
   export function Grid(props:GridProps):JSX.Element;
   export type AxisPlacement = "bottom"|"left"|"top"|"right";
   export type AxisLabelPlacement = "inside"|"outside";
-  export interface PlotAxisProps {
+  export interface PlotAxisProps extends ComponentHostProps {
     placement?:AxisPlacement; labelPlacement?:AxisLabelPlacement; scale?:ValueScale;
     ticks?:number; tickValues?:readonly number[]; format?:(value:number,index:number)=>string;
     labelClass?:string; labelStyle?:Style; tickClass?:string; tickStyle?:Style;
