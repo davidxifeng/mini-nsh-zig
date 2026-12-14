@@ -427,6 +427,61 @@ The CLI grew by 33,392 bytes. The template archive stayed at 36,030 bytes and tw
 
 The automated comparison covers framework behavior. Signed sandbox access, physical Finder or trackpad input and focus during external drags remain unverified. Promised files via `NSFilePromiseReceiver` and embedded image extraction from WebArchive or RTF remain open. Mixed regular files currently get their content type from the filename. The upstream picker uses recognized image signatures first, so mislabeled images can still differ. The optional product adapters were outside this run.
 
+### M4.1 promised files and rich transactions
+
+Compared `d4c2e09` (the runtime at `5957133`) and `1526b96` on arm64 macOS 27.0.1 with Zig 0.17.1. The source reference was Native Shell `d9266d3fc`. Desktop comparisons used the separately installed `nsh 0.9.0 (24aaed6)`.
+
+**File delivery.** The earlier host had no receiver for files written on demand. [FileContents](../tests/compat/FileContents.tsx) failed at drag enter. Dropping a regular file named `shot.dat` with a PNG header also returned a generic type.
+
+- `2561cf4` follows `nsh-core/src/picker.rs` for picked files and mixed drops. Hover uses name metadata. The reader inspects bytes already in memory, retaining names and falling back to the content suffix list. The tests cover a PNG with the wrong suffix, an extensionless JPEG, a short header, AVIF and an MP4. The host requires a recognized still-image brand for HEIF to avoid labeling every ISO media container with an `ftyp` box as HEIC.
+- `c0dc08d` follows `nsh-platform-macos/src/file_drop.rs` for offer precedence, receiver indexing and delivery order. The host checks the pasteboard version before pairing a receiver with an item. AppKit starts the write synchronously inside the drop callback. The reader serializes results, counts failures against each receiver's advertised total, ignores surplus callbacks and dispatches once in drag order. Delivery checks the original view and listener. Promised files only become contents. Each drop uses a private directory and reads direct regular children through its directory descriptor without following a final symlink. The last reader releases the folder.
+
+[The private AppKit test](../tests/file_promise.m) writes a real `NSFilePromiseProvider` and an unrelated link to a uniquely named board. It checks indexing and stale-version rejection without requesting bytes. A standalone attempt to request the bytes on a private board raised an AppKit exception because reception requires a system drag callback. The [offscreen replays](../scripts/compat.sh) use controlled writers on the reader path for reverse completion, multiple files per sender, cancellation, failed and surplus callbacks, mixed links and a replaced target. An additional 64 rounds per loader queued a stale target, an error and a missing callback in each round, then one valid delivery. Both passed all 327 actions and left zero drop folders under isolated `TMPDIR` roots.
+
+**Rich editor.** The reference sources are under `nsh-base/src/rich_editor`, in `extensions/history.rs`, `transform/{map,replace_step,mark_step,attr_step}.rs` and `js/{json,commands}.rs`. Each fixture below ran in an isolated `nsh/test` macOS host and both Zig loaders.
+
+| Fixture | Behavior verified |
+| --- | --- |
+| [RichMappedHistory](../tests/compat/RichMappedHistory.tsx) | `5d4e764` retains persistent snapshots for ordinary undo. When an edit skips history, store coordinate changes on the exposed groups. At undo, map inverse steps backwards, pairing changed ranges with their inverses to recover selections. Eleven overlap and compound cases cover partial loss, complete overwrite, coincident endpoints and multi-step changes. A separate case edits with a redo pending. |
+| [RichFormatSteps](../tests/compat/RichFormatSteps.tsx) | `478986f` applies `addMark`, `removeMark`, `addNodeMark`, `removeNodeMark`, `attr` and `docAttr` on the transaction draft. Check mark order, exclusion, code blocks, inline nodes, schema-defined attributes, rollback on an invalid final step and undo across an external insertion. [SDKCalls](../tests/compat/SDKCalls.ts) checks the open `RichStepJSON` shape and required discriminator against both SDKs. |
+| [RichRanges](../tests/compat/RichRanges.tsx) | `07f98da` keeps literal LF and CRLF in `insertText`. Plain-text paste and `insertContent` fit multiple blocks through paragraphs, quotes and lists. Check split commands, empty lines, emitted-step replay, selection and undo. |
+| [RichAround](../tests/compat/RichAround.tsx) | `1526b96` maps both sides of a retained range in `replaceAround`. Inserting text inside a quote, removing the wrapper, editing again and restoring it preserves both edits and the reversed selection. Inline ranges and open slices follow the same path. |
+
+For an additional differential run, start at position 3 in `abcdef`. Apply one local replacement from the set `(3,3,"XY")`, `(3,5,"XY")`, `(3,5,"")`, `(2,6,"X")`. For every subsequent valid inline range, replace with `R` or delete a nonempty range using `addToHistory:false`. Start each pair in a fresh session. At each of 171 pairs, both loaders matched all three reference states after the skipped edit, undo and redo (513 exact comparisons per loader of text, anchor, head and both stack depths).
+
+**Reproduce.** Run the [macOS gate](#reproduce-m4) with `NSH_ROOT=../native-shell` and the [SDK comparison](PUBLIC_CONTRACTS.md#reproduce). The seven original Rust tests below passed. The reference CLI can run each rich fixture copied to `App.tsx` in an isolated project with `open("./App.tsx",{platform:"macos",width:480,height:520})`.
+
+```sh
+export CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+mise exec -- cargo test --manifest-path ../native-shell/Cargo.toml --locked --offline -j 3 \
+  -p nsh-platform-macos --lib -- promised_files_drop_in_order_once_all_are_written \
+  surplus_promise_callbacks_do_not_complete_another_receivers_work_or_redeliver \
+  promised_types_are_mime_types only_regular_files_are_read_and_no_more_than_drop \
+  offers_drop_as_urls_only_when_all_are_files --test-threads=1
+mise exec -- cargo test --manifest-path ../native-shell/Cargo.toml --locked --offline -j 3 \
+  -p nsh-core --lib -- types_of_files picked_files_keep_their_names_and_bytes --test-threads=1
+```
+
+**Regression and cost.** The default build, 205/205 unit tests, strict type checks and upstream-enabled CI passed. The 433 compatibility runs used TSX and NSHB. All four upstream reports identify `1526b96` and ReleaseFast SHA-256 prefix `bde60f65374a`. Each loader passed 27 macOS and 225 applicable shared scripts with four platform exclusions. The 4,651 assertions per loader passed in 5,755 isolated steps and again in 6,007 steps across nine galleries. Tests used headless or nonactivating offscreen hosts.
+
+Use the [same-machine measurements](#m41-reactive-lifetimes-and-list-selection) with `$previous` set to `d4c2e09` (SHA-256 prefix `50ae7b3f5e30`). The table uses 20 template samples, ten list samples, nine editor samples and five reactive samples per point.
+
+| Median unless noted | `d4c2e09` | `1526b96` |
+| --- | ---: | ---: |
+| ReleaseFast executable (bytes) | 15,222,928 | 15,256,464 |
+| 1,000-row initial mount (ms) | 23.293 | 23.514 |
+| Pool scroll median / p95 (µs) | 12.5 / 13 | 13 / 13.5 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Signal dispatch to 1,024 readers (µs) | 47 | 46 |
+| EditorLarge first offscreen mount (ms) | 22.632 | 23.229 |
+| Full edit TSX / NSHB peak (MiB) | 60.109 / 59.062 | 60.141 / 59.156 |
+| 512 rich edits, dispatch (ms) | 19.084 | 19.359 |
+| 16,384 branch / keyed row replacements, peak (MiB) | 21.531 / 21.969 | 21.625 / 22.031 |
+
+The CLI grew by 33,536 bytes. The 1,000-row template archive remained at 36,030 bytes and two operations. Steady scroll produced no new nodes or mount items. Effect slots stayed at 5 and 10 with signal capacity 74. A second comparison with `--runs 21` measured 23.282 → 23.368 ms for initial mount and 19.122 → 19.413 ms for 512 edits. Both edit samples were about 1.5% slower, with one undo event in each run. Profile the dispatch path before adding more per-keystroke bookkeeping.
+
+**Scope.** Actual Safari or Mail writes, physical drags, focus and signed sandbox behavior were outside the offscreen run. Embedded WebArchive and RTF picture extraction remains open. On text nodes the installed CLI's `addNodeMark` probe at position 1 changed `abc` to `abcbc`. The Zig host rejects node-level marks on text and supports text ranges through `addMark` and `removeMark`. History remapping still needs coverage for structural commands without step maps and for collaborative rebasing. Complex custom mark rules, isolating table and details boundaries and physical IME timing remain open.
+
 ## M4 results
 
 **M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.
