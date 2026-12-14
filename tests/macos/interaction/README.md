@@ -27,7 +27,7 @@ mise exec -- zig build -Doptimize=ReleaseFast
 mise exec -- python3 scripts/check_macos_live.py --activate
 ```
 
-探测使用原版 `App.tsx` 和临时存储。检查 Tab 聚焦、标记文本的插入点坐标、原生确认动作、提交和窗口级快捷键，再退出并离屏复查累计次数。它不会切换输入法、启用 VoiceOver 或发送全局按键。系统候选窗和实际朗读仍需人工观察。
+探测使用原版 `App.tsx` 和临时存储。检查 Tab 聚焦、标记文本的插入点坐标、原生确认动作、提交和窗口级快捷键，再退出并离屏复查累计次数。还会检查显示回调和 Core Animation 事务完成回调，分别汇总耗时。多个挂载可共享同一显示回调，结果不能用于推算实际掉帧。它不会切换输入法、启用 VoiceOver 或发送全局按键。系统候选窗和实际朗读仍需人工观察。
 
 如果当前输入法已处于拼音模式，可单独探测 `nihao` 和空格选词。若输入框只收到拉丁字母，会在同一窗口的原生 `NSTextField` 中复试。两者都未进入组合时以 77 退出，表示未验证。若只有原生对照组能组合则报告失败。
 
@@ -35,7 +35,7 @@ mise exec -- python3 scripts/check_macos_live.py --activate
 mise exec -- python3 scripts/check_macos_live.py --activate --pinyin
 ```
 
-在源仓库中也可以独立测试双视图嵌入。此项会激活临时 AppKit 宿主，验证键盘焦点、快捷键、滚动路由和两个引擎的并发动画。
+在源仓库中也可以独立测试双视图嵌入。此项会激活临时 AppKit 宿主，验证键盘焦点、快捷键、滚轮、捏合和旋转的路由，以及两个引擎的并发动画。
 
 ```sh
 mise exec -- zig build embed -Doptimize=ReleaseFast

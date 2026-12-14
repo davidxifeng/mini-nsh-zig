@@ -4,6 +4,7 @@ import json
 import os
 import re
 from pathlib import Path
+import statistics
 import subprocess
 import tempfile
 import time
@@ -40,6 +41,15 @@ def run_host(args, home, *, pinyin=False):
         raise SystemExit(77)  # Unavailable input method, never a passing assertion.
     if result.returncode or not re.search(r"^\[live\] step=\d+ passed$", result.stderr, re.M):
         raise RuntimeError(f"Interaction probe failed, exit {result.returncode}")
+    if "--trace" in args:
+        # Multiple mounts can share one display tick. Neither signal is a
+        # timestamp for physical pixel presentation.
+        ticks = re.findall(r"\[trace\] display_tick=\d+ mounts=\d+ since_mount_us=(\d+)", result.stderr)
+        completions = re.findall(r"\[trace\] ca_complete=\d+ since_begin_us=(\d+)", result.stderr)
+        if not ticks or not completions:
+            raise RuntimeError("Missing display link or Core Animation callback")
+        print(f"Display ticks {len(ticks)}, median since mount {statistics.median(map(int, ticks))} µs. "
+              f"CA completions {len(completions)}, median since begin {statistics.median(map(int, completions))} µs.")
 
 
 def interaction(home, *, pinyin=False):
@@ -51,7 +61,10 @@ def interaction(home, *, pinyin=False):
     data = home / "data"
     data.mkdir()
     args = [cli, "--home-dir", home, "--data-dir", data, "--tsx", source / "App.tsx"]
-    run_host([cli, "--native", plugin, *args[1:]], home, pinyin=pinyin)
+    probe = [cli, "--native", plugin, *args[1:]]
+    if not pinyin:
+        probe.append("--trace")
+    run_host(probe, home, pinyin=pinyin)
     count = "1" if pinyin else "2"
     if json.loads((data / "storage.json").read_text()) != {"submits": count}:
         raise RuntimeError("Unexpected storage after shutdown")
