@@ -35,3 +35,7 @@ unicode-width = "=0.2.2"
 vte = { version = "=0.15.0", default-features = false }
 # Same WHATWG domain/IDNA and file path conversion as nsh-js.
 url = "=2.5.8"
+# LLRT's streaming codecs. Share flate2 with the font and syntax engines.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+brotli = "=9.1.3"
+zstd = { version = "=0.14.3", default-features = false }

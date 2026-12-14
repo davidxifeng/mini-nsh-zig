@@ -94,3 +94,38 @@ static const JSCFunctionListEntry codec_globals[] = {
     JS_CGETSET_MAGIC_DEF("btoa", js_codec, NULL, 7),
     JS_CGETSET_MAGIC_DEF("atob", js_codec, NULL, 8),
 };
+
+#if TARGET_OS_OSX
+extern uint32_t nsh_compress(uint32_t, const uint8_t *, size_t, int32_t, size_t, void *,
+                             void (*)(void *, const uint8_t *, size_t));
+typedef struct { JSContext *ctx; JSValue result; } CodecOutput;
+static void codec_output(void *opaque, const uint8_t *data, size_t len) {
+    CodecOutput *out = opaque;
+    out->result = JS_NewArrayBufferCopy(out->ctx, data, len);
+}
+#endif
+
+static JSValue js_compress(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+#if TARGET_OS_OSX
+    uint32_t op, limit;
+    int32_t level;
+    if (argc != 4 || JS_ToUint32(ctx, &op, argv[0]) || op > 9 ||
+        JS_ToInt32(ctx, &level, argv[2]) || JS_ToUint32(ctx, &limit, argv[3]))
+        return JS_ThrowTypeError(ctx, "Invalid codec parameters");
+    // Even operations compress. Odd operations must never expand beyond
+    // either the caller's limit or the VM's ceiling, even via private calls.
+    size_t heap = get_rt(ctx)->mem_limit_bytes;
+    if (heap && heap < limit) limit = (uint32_t)heap;
+    if ((op & 1) && limit > (64u << 20)) limit = 64u << 20;
+    size_t len = 0;
+    const uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[1]);
+    if (!bytes && JS_HasException(ctx)) return JS_EXCEPTION;
+    CodecOutput out = { ctx, JS_UNDEFINED };
+    uint32_t status = nsh_compress(op, bytes ? bytes : (const uint8_t *)"", len, level, limit, &out, codec_output);
+    if (status == 1) return JS_ThrowRangeError(ctx, "Cannot create a Buffer larger than %u bytes", limit);
+    if (status) return JS_ThrowTypeError(ctx, "Invalid compression stream");
+    return out.result;
+#else
+    return JS_ThrowTypeError(ctx, "Compression unavailable");
+#endif
+}

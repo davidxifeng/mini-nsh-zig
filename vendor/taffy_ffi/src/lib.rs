@@ -488,3 +488,6 @@ mod vt_bridge;
 
 #[cfg(target_os = "macos")]
 mod url_bridge;
+
+#[cfg(target_os = "macos")]
+mod compression;

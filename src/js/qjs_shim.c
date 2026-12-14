@@ -63,6 +63,7 @@ struct NshQjsRuntime {
     MeasureRequest *measures, *last_measure;
     Rejection* rejections;
     JSRuntime* js_rt;
+    size_t mem_limit_bytes;
     JSContext* ctx;
     NshJsHostCallbacks cbs;
     void* userdata;
@@ -4347,6 +4348,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("editorStyle", 1, js_editor_style),
     JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),
     JS_CFUNC_DEF("richText", 3, js_rich_text),
+    JS_CFUNC_DEF("compress", 4, js_compress),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
     JS_CFUNC_DEF("urlConvert", 2, js_url_convert),
@@ -4687,6 +4689,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 
     rt->js_rt = JS_NewRuntime();
     if (!rt->js_rt) { free(rt); return NULL; }
+    rt->mem_limit_bytes = mem_limit_bytes;
     if (mem_limit_bytes > 0) {
         JS_SetMemoryLimit(rt->js_rt, mem_limit_bytes);
     }

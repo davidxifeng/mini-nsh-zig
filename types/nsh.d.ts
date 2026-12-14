@@ -3869,6 +3869,51 @@ declare module "url" {
   };
   export default url;
 }
+declare module "zlib" {
+  import { Buffer } from "buffer";
+  export interface BrotliOptions { maxOutputLength?: number }
+  export interface ZlibOptions extends BrotliOptions { level?: number }
+  export interface ZstdOptions extends ZlibOptions {}
+  export type InputType = string | ArrayBuffer | ArrayBufferView;
+  export type CompressCallback = (error: Error | null, result: Buffer) => void;
+  interface Codec<Options> {
+    (input: InputType, callback: CompressCallback): void;
+    (input: InputType, options: Options, callback: CompressCallback): void;
+  }
+  export const deflate: Codec<ZlibOptions>;
+  export function deflateSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const inflate: Codec<ZlibOptions>;
+  export function inflateSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const deflateRaw: Codec<ZlibOptions>;
+  export function deflateRawSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const inflateRaw: Codec<ZlibOptions>;
+  export function inflateRawSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const gzip: Codec<ZlibOptions>;
+  export function gzipSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const gunzip: Codec<ZlibOptions>;
+  export function gunzipSync(input: InputType, options?: ZlibOptions): Buffer;
+  export const brotliCompress: Codec<BrotliOptions>;
+  export function brotliCompressSync(input: InputType, options?: BrotliOptions): Buffer;
+  export const brotliDecompress: Codec<BrotliOptions>;
+  export function brotliDecompressSync(input: InputType, options?: BrotliOptions): Buffer;
+  export const zstdCompress: Codec<ZstdOptions>;
+  export function zstdCompressSync(input: InputType, options?: ZstdOptions): Buffer;
+  export const zstdDecompress: Codec<ZstdOptions>;
+  export function zstdDecompressSync(input: InputType, options?: ZstdOptions): Buffer;
+  const zlib: {
+    deflate: typeof deflate; deflateSync: typeof deflateSync;
+    inflate: typeof inflate; inflateSync: typeof inflateSync;
+    deflateRaw: typeof deflateRaw; deflateRawSync: typeof deflateRawSync;
+    inflateRaw: typeof inflateRaw; inflateRawSync: typeof inflateRawSync;
+    gzip: typeof gzip; gzipSync: typeof gzipSync;
+    gunzip: typeof gunzip; gunzipSync: typeof gunzipSync;
+    brotliCompress: typeof brotliCompress; brotliCompressSync: typeof brotliCompressSync;
+    brotliDecompress: typeof brotliDecompress; brotliDecompressSync: typeof brotliDecompressSync;
+    zstdCompress: typeof zstdCompress; zstdCompressSync: typeof zstdCompressSync;
+    zstdDecompress: typeof zstdDecompress; zstdDecompressSync: typeof zstdDecompressSync;
+  };
+  export default zlib;
+}
 declare module "buffer" {
   export type Buffer = InstanceType<BufferConstructor>;
   export const Buffer: BufferConstructor;

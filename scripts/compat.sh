@@ -1047,6 +1047,28 @@ run_case tests/compat/DesktopPopup.tsx \
   --choose-menu '{"path":["App","Open"]}' --press Copy --expect-menu '{"performed":"copy"}' \
   --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app" \
   --press Empty --await-native 500 --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app empty"
+run_case tests/compat/Compression.tsx --expect-text 'compression 2'
+# A small gzip expands to one byte past QuickJS's 32 MiB ceiling.
+python3 - "$tmp/ceiling.tsx" <<'PYCODE'
+import base64, sys, zlib
+from pathlib import Path
+encoder = zlib.compressobj(9, wbits=31)
+data = b''.join(encoder.compress(bytes(32768)) for _ in range(1024))
+data += encoder.compress(b'x') + encoder.flush()
+Path(sys.argv[1]).write_text('''
+import {mount,Text} from "nsh";
+import {gunzipSync} from "zlib";
+import {Buffer} from "buffer";
+let result = "unbounded";
+try {
+  gunzipSync(Buffer.from("%s", "base64"), {maxOutputLength:Infinity});
+} catch (error) {
+  result = String(error);
+}
+mount(() => <Text>{result}</Text>);
+''' % base64.b64encode(data).decode())
+PYCODE
+run_case "$tmp/ceiling.tsx" --expect-text 'RangeError: Cannot create a Buffer larger than 33554432 bytes'
 run_case tests/compat/UrlModule.tsx --expect-text 'URL utilities passed'
 run_case tests/compat/StandardMenu.tsx \
   --expect-menu '{"standard":true,"path":[0,0],"role":"about"}' \
