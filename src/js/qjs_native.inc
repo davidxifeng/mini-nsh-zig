@@ -71,6 +71,13 @@ const char *qjs_register_plugin(MiniLoad load) {
     return NULL;
 }
 
+// Plugin descriptors live until process exit. The CLI can generate types
+// without opening a VM or invoking application code.
+const char *qjs_plugin_declarations(size_t index) {
+    if (index >= plugin_count) return NULL;
+    return plugins[index]->declarations ? plugins[index]->declarations : "";
+}
+
 static uint32_t native_kind(JSContext *ctx, JSValue v) {
     if (JS_IsUndefined(v)) return 0;
     if (JS_IsNull(v)) return 1;

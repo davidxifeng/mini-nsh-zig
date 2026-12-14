@@ -162,7 +162,9 @@ pub fn main(init: std.process.Init) !void {
             if (args.len == 3 and std.mem.eql(u8, args[2], "--help")) return;
             return error.InvalidArguments;
         }
-        try @import("cli/project_types.zig").generate(init.io, if (args.len == 3) args[2] else ".");
+        const app = try @import("cli/entry.zig").resolve(init, if (args.len == 3) args[2] else ".", true);
+        _ = try @import("cli/zig_extension.zig").prepare(init, app, false, false);
+        try @import("cli/project_types.zig").generate(init.io, app.root);
         return;
     }
 
@@ -382,6 +384,7 @@ pub fn main(init: std.process.Init) !void {
                 std.debug.print("[{s}] {s}: {s}\n", .{ @tagName(cmd), path, @errorName(err) });
                 return err;
             };
+            _ = try @import("cli/zig_extension.zig").prepare(init, app, release_build, trace != null);
             entry = app;
             js_path = app.file;
             is_tsx = !std.ascii.endsWithIgnoreCase(app.file, ".js");

@@ -57,6 +57,12 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !v
         }
     }
     const entry = try Entry.resolve(init, input orelse ".", false);
+    const native = try @import("zig_extension.zig").prepare(init, entry, release, trace);
+    try libs.appendSlice(a, native.libs.items);
+    if (native.bridge) |lib| {
+        if (options.bridge != null) return error.DuplicateZigBridge;
+        options.bridge = lib;
+    }
     const info = if (package) try options.metadata(entry.manifest, !release) else null;
     const opts = mini.js.project.Options{ .app_info = info, .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
     const start = if (trace) mini.core.trace.now() else 0;

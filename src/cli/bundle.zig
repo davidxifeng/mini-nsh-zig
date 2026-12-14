@@ -7,6 +7,10 @@ const Z = [:0]const u8;
 
 extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
 
+pub fn setBridge(bridge: Z) !void {
+    if (setenv("NSH_ZIG_LIB", bridge.ptr, 1) != 0) return error.BridgeEnvironment;
+}
+
 pub const Bundle = struct {
     name: Z,
     identifier: []const u8,
@@ -36,7 +40,7 @@ pub fn load(init: std.process.Init) !?Bundle {
     if (config.bridge) {
         const bridge = try std.fmt.allocPrintSentinel(arena, "{s}/Contents/Frameworks/bridge.dylib", .{root}, 0);
         try std.Io.Dir.cwd().access(init.io, bridge, .{});
-        if (setenv("NSH_ZIG_LIB", bridge.ptr, 1) != 0) return error.BridgeEnvironment;
+        try setBridge(bridge);
     }
     for (0..config.adapters) |i| {
         const lib = try std.fmt.allocPrintSentinel(arena, "{s}/Contents/Frameworks/adapter-{d}.dylib", .{ root, i }, 0);

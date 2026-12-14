@@ -127,6 +127,7 @@ fn execute(init: std.process.Init, report: *Report, path: Str, override: ?Str, e
     report.root = root;
     const entry = try @import("entry.zig").resolve(init, path, true);
     report.root = entry.root;
+    _ = try @import("zig_extension.zig").prepare(init, entry, false, false);
     try @import("project_types.zig").generate(init.io, entry.root);
     const tsc = try typescript.resolve(init, override);
     var argv: std.ArrayList(Str) = .empty;

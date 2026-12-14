@@ -22,7 +22,7 @@ const base =
     \\      "nsh/jsx-runtime": ["./types/nsh/jsx-runtime.d.ts"]
     \\    }
     \\  },
-    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts", "./types/nsh/translations.d.ts"]
+    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/native.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts", "./types/nsh/translations.d.ts"]
     \\}
     \\
 ;
@@ -34,12 +34,12 @@ const app =
     \\
 ;
 
-fn subdir(io: std.Io, parent: Dir, name: []const u8) !Dir {
+pub fn subdir(io: std.Io, parent: Dir, name: []const u8) !Dir {
     parent.createDir(io, name, .default_dir) catch |err| if (err != error.PathAlreadyExists) return err;
     return parent.openDir(io, name, .{ .follow_symlinks = false });
 }
 
-fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
+pub fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
     const buf = try std.heap.page_allocator.alloc(u8, data.len + 1);
     defer std.heap.page_allocator.free(buf);
     if (dir.readFile(io, name, buf)) |old| {
@@ -50,6 +50,8 @@ fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
     try file.file.writeStreamingAll(io, data);
     try file.replace(io);
 }
+
+extern fn qjs_plugin_declarations(index: usize) ?[*:0]const u8;
 
 pub fn generate(io: std.Io, path: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -63,6 +65,13 @@ pub fn generate(io: std.Io, path: []const u8) !void {
     defer types.close(io);
     const module = try subdir(io, types, "nsh");
     defer module.close(io);
+    var native: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (qjs_plugin_declarations(i)) |defs| : (i += 1) {
+        try native.appendSlice(arena.allocator(), std.mem.span(defs));
+        try native.append(arena.allocator(), '\n');
+    }
+    try update(io, module, "native.d.ts", native.items);
     try update(io, module, "index.d.ts", declarations);
     try update(io, module, "tokens.d.ts", project.tokens);
     try update(io, module, "translations.d.ts", project.translations);

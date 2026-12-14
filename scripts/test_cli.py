@@ -107,3 +107,56 @@ if "NSH_ROOT" in os.environ:
         shutil.rmtree(project)
         subprocess.run([moved / "Contents/MacOS/mini-nsh-app", "--headless", "--expect-text", "Keyboard capture"],
                        check=True, timeout=15, cwd=base)
+
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp).resolve()
+    root = base / "Zig 桜"
+    cli("init", "--template", "zig", root)
+    cli("init", "--template", "zig", root, fail=True)
+    native = root / "native.zig"
+    ts = root / ".nsh/types/nsh/native.d.ts"
+    assert "increment(arg0: number): number" in ts.read_text()
+    stamp = ts.stat().st_mtime_ns
+    cli("check", root)
+    assert stamp == ts.stat().st_mtime_ns
+    assert "[zig] hit" in cli("run", root, "--trace", "--headless", "--press", "Tap", "--expect-text", "1").stderr
+    original = native.read_text()
+    native.write_text(original.replace("value + 1", "value + 2"))
+    assert "[zig] built" in cli("dev", root, "--trace", "--headless", "--press", "Tap", "--expect-text", "2").stderr
+    app = root / "App.tsx"
+    app.write_text(app.read_text().replace("update(increment)", 'set(increment("bad"))'))
+    result = cli("check", root, "--format", "json", fail=True)
+    assert "TS2345" in result.stdout, result.stdout
+    native.write_text(original.replace("pub fn increment", """
+        pub fn echo(input: []const u8) []const u8 { return input; }
+        pub fn negate(input: bool) bool { return !input; }
+        pub fn nothing() void {}
+        pub fn increment"""))
+    app.write_text('''import {mount, Text} from "nsh";
+import {echo, negate, nothing, increment} from "app/native";
+nothing();
+mount(() => <Text>{echo("Zig 桜") + ":" + negate(false) + ":" + increment(41)}</Text>);''')
+    cli("check", root)
+    cli("run", root, "--headless", "--expect-text", "Zig 桜:true:42")
+    cli("build", root, "--release")
+    cli("package", root, "--trace", "-o", base / "Zig.app")
+    native.write_text("not valid zig")
+    assert "ZigExtensionBuildFailed" in cli("build", root, fail=True).stderr
+    config = root / "nsh.json"
+    config.write_text('{"zig":"../escape.zig"}')
+    assert "InvalidProjectPath" in cli("run", root, "--headless", fail=True).stderr
+    shutil.rmtree(root)
+    moved = (base / "Zig.app").rename(base / "Zig moved.app")
+    assert (moved / "Contents/Frameworks/adapter-0.dylib").is_file()
+    subprocess.run([moved / "Contents/MacOS/mini-nsh-app", "--headless", "--expect-text", "Zig 桜:true:42"],
+                   check=True, timeout=15, cwd=base)
+
+# Path-form build.zig projects use the same SDK and their own build graph.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve() / "workspace"
+    cli("init", root, "--template", "zig")
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "tests/native/zig/build.zig", root / "build.zig")
+    (root / "nsh.json").write_text(json.dumps({"zig": [{"path": ".", "library": "libsample.dylib"}]}))
+    cli("run", root, "--headless", "--press", "Tap", "--expect-text", "1")
+    (root / "nsh.json").write_text('{"zig":"."}')
+    cli("check", root)
