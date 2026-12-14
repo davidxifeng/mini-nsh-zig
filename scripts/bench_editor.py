@@ -12,8 +12,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--baseline", type=Path)
 parser.add_argument("--mymd", type=Path, help="measure decorated Markdown with the original mymd provider")
+parser.add_argument("--memory", action="store_true",
+                    help="include compiler, headless, first mount and bytecode process peaks for EditorLarge")
 parser.add_argument("--runs", type=int, default=7)
 args = parser.parse_args()
+if args.memory and args.mymd:
+    parser.error("--memory measures the framework EditorLarge fixture only")
 if args.runs < 1:
     parser.error("--runs must be positive")
 
@@ -47,24 +51,43 @@ def measure_markdown(binary):
     return values
 
 
+entry = "tests/compat/EditorLarge.tsx"
+steps = ["--press-id", "all", "--expect-text", "4096/81900",
+         "--editor", 'editor {"lines":[1,5,6,10,11,15,16,20,21,25]}',
+         "--press-id", "all", "--press-id", "clear", "--press-id", "end",
+         "--editor", 'editor {"selection":[90112,90112]}']
+
+
+def timed(binary, command, expected):
+    result = subprocess.run(["/usr/bin/time", "-l", binary.resolve(), *command],
+                            cwd=root, capture_output=True, text=True, timeout=30)
+    log = result.stderr
+    rss = re.search(r"(\d+)\s+maximum resident set size", log)
+    if result.returncode or not rss or expected not in log:
+        raise RuntimeError(log)
+    return int(rss[1]) / 1024**2, log
+
+
 def measure(binary):
     if args.mymd:
         return measure_markdown(binary)
-    result = subprocess.run([
-        "/usr/bin/time", "-l", binary.resolve(), "--headless", "--trace",
-        "--tsx", "tests/compat/EditorLarge.tsx", "--viewport", "480x300",
-        "--press-id", "all", "--expect-text", "4096/81900",
-        "--editor", 'editor {"lines":[1,5,6,10,11,15,16,20,21,25]}',
-        "--press-id", "all", "--press-id", "clear", "--press-id", "end",
-        "--editor", 'editor {"selection":[90112,90112]}',
-    ], cwd=root, capture_output=True, text=True, timeout=30)
-    log = result.stderr
-    rss = re.search(r"(\d+)\s+maximum resident set size", log)
+    common = ["--headless", "--trace", "--viewport", "480x300"]
+    source = [*common, "--tsx", entry]
+    peak, log = timed(binary, [*source, *steps], "steps=7 passed")
     mounts = dict(re.findall(r"mount=(\d+) backend=offscreen .*?mount_us=(\d+)", log))
     presses = re.findall(r"commit=(\d+) .*?trigger=press .*?dispatch_us=(\d+)", log)
-    if result.returncode or not rss or "steps=7 passed" not in log or len(presses) != 4:
+    if len(presses) != 4:
         raise RuntimeError(log)
-    values = {"peak MiB": int(rss[1]) / 1024**2, "initial mount ms": int(mounts["1"]) / 1000}
+    values = {"peak MiB": peak, "initial mount ms": int(mounts["1"]) / 1000}
+    # Compare fresh process high-water marks. They overlap and are not additive.
+    if args.memory:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "editor.nshbc"
+            values["compile MiB"] = timed(binary, ["--compile", entry, "-o", archive], "[compile]")[0]
+            for name, cmd in (("TSX", source), ("NSHB", [*common, "--bytecode", archive])):
+                values[name + " headless MiB"] = timed(binary, [*cmd, "--expect-id", "editor"], "[headless]")[0]
+                values[name + " mount MiB"] = timed(binary, [*cmd, "--editor", 'editor {"selection":[0,0]}'], "[offscreen]")[0]
+            values["NSHB full MiB"] = timed(binary, [*common, "--bytecode", archive, *steps], "steps=7 passed")[0]
     for label, (index, dispatch) in zip(("fold all", "repeat", "expand", "jump"), presses):
         values[label + " dispatch ms"] = int(dispatch) / 1000
         values[label + " mount ms"] = int(mounts[index]) / 1000
