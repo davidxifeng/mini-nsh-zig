@@ -12,11 +12,14 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--baseline", type=Path)
+parser.add_argument("--rich", action="store_true", help="measure 512 edits in a 256-paragraph rich document")
 parser.add_argument("--mymd", type=Path, help="measure decorated Markdown with the original mymd provider")
 parser.add_argument("--memory", action="store_true",
                     help="include process peaks for the compiler, both loaders, first mount and minimal imports")
 parser.add_argument("--runs", type=int, default=7)
 args = parser.parse_args()
+if args.rich and (args.mymd or args.memory):
+    parser.error("--rich measures standalone rich editing and includes peak memory")
 if args.memory and args.mymd:
     parser.error("--memory measures the framework EditorLarge fixture only")
 if args.runs < 1:
@@ -96,6 +99,15 @@ def measure_imports(binary, directory, values):
 
 
 def measure(binary):
+    if args.rich:
+        command = ["--headless", "--trace", "--tsx", root / "tests/native/RichTyping.tsx",
+                   "--press-id", "type", "--expect-text", "typing complete"]
+        peak, log = timed(binary, command, "steps=2 passed")
+        dispatch = re.search(r"trigger=press .*?dispatch_us=(\d+)", log)
+        events = re.search(r"undo_events=(\d+)", log)
+        if not dispatch or not events:
+            raise RuntimeError(log)
+        return {"512 edits ms": int(dispatch[1]) / 1000, "peak MiB": peak, "undo events": int(events[1])}
     if args.mymd:
         return measure_markdown(binary)
     common = ["--headless", "--trace", "--viewport", "480x300"]
