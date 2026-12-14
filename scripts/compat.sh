@@ -1069,6 +1069,10 @@ mount(() => <Text>{result}</Text>);
 ''' % base64.b64encode(data).decode())
 PYCODE
 run_case "$tmp/ceiling.tsx" --expect-text 'RangeError: Cannot create a Buffer larger than 33554432 bytes'
+run_case tests/compat/InlineCopy.tsx \
+  --editor 'formula {"selectAll":true,"selectionText":"🌸 $x²$+ end"}' \
+  --press Change --editor 'formula {"selectAll":true,"selectionText":"🌸 🍎+ end"}' \
+  --press Remove --editor 'formula {"selectAll":true,"selectionText":"🌸 + end"}'
 run_case tests/compat/UrlModule.tsx --expect-text 'URL utilities passed'
 run_case tests/compat/StandardMenu.tsx \
   --expect-menu '{"standard":true,"path":[0,0],"role":"about"}' \

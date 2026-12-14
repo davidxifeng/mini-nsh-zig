@@ -16,6 +16,11 @@ static NshHostView *selection_area(NshHostView *text) {
     return area ?: (mode == 3 ? text : nil);
 }
 
+void macos_inline_copy(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
+    NshHostView *host = surface->views[@(node_id)];
+    host.attachmentText = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
+}
+
 static NSString *selection_string(NshHostView *v) {
     return v.richView.string ?: v.axText ?: @"";
 }
@@ -198,7 +203,36 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
     return NSMakeRange(MIN(self.anchor,self.focus),MAX(self.anchor,self.focus)-MIN(self.anchor,self.focus));
 }
 - (NSString *)selectedText {
-    return [self.document substringWithRange:self.range] ?: @"";
+    NSRange selected = self.range;
+    NSString *text = [self.document substringWithRange:selected] ?: @"";
+    if (![text containsString:@"\uFFFC"]) return text;
+    // Keep hit testing, selection events and painting in original UTF-16
+    // coordinates. Only expand the placeholders as we read the selection.
+    NSMutableString *out = [NSMutableString stringWithCapacity:text.length];
+    NSUInteger cursor = 0, partIndex = 0;
+    while (cursor < text.length) {
+        NSRange next = [text rangeOfString:@"\uFFFC" options:NSLiteralSearch range:NSMakeRange(cursor,text.length-cursor)];
+        if (next.location == NSNotFound) break;
+        [out appendString:[text substringWithRange:NSMakeRange(cursor,next.location-cursor)]];
+        NSUInteger at = selected.location + next.location;
+        while (partIndex < self.parts.count && NSMaxRange(self.parts[partIndex].range) <= at) ++partIndex;
+        if (partIndex < self.parts.count) {
+            NshSelectionPart *part = self.parts[partIndex];
+            NSTextStorage *storage = part.host.richView.textStorage;
+            NSUInteger index = at - part.range.location;
+            if (index < storage.length) {
+                NSTextAttachment *attachment = [storage attribute:NSAttachmentAttributeName atIndex:index effectiveRange:NULL];
+                NshInlineBox *box = (NshInlineBox *)attachment.attachmentCell;
+                if ([box isKindOfClass:NshInlineBox.class] && box.nodeId && part.host.surfacePtr) {
+                    NshHostView *node = part.host.surfacePtr->views[@(box.nodeId)];
+                    if (node.attachmentText) [out appendString:node.attachmentText];
+                }
+            }
+        }
+        cursor = NSMaxRange(next);
+    }
+    [out appendString:[text substringFromIndex:cursor]];
+    return out;
 }
 - (void)report {
     NshHostView *area = self.area;

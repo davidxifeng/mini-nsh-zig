@@ -2741,11 +2741,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "style")) {
         apply_style(ctx,rt,id,val,false,false);
     } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription") ||
-               !strcmp(name, "accessibilityHint") || !strcmp(name, "__choiceValue")) {
+               !strcmp(name, "accessibilityHint") || !strcmp(name, "__choiceValue") || !strcmp(name, "copyText")) {
         size_t len = 0;
         const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
         const uint8_t kind = !strcmp(name, "accessibilityHint") ? 3 : !strcmp(name, "__choiceValue") ? 2 :
-                             !strcmp(name, "accessibilityDescription") ? 1 : 0;
+                             !strcmp(name, "accessibilityDescription") ? 1 : !strcmp(name, "copyText") ? 6 : 0;
         nsh_accessibility_label(rt->userdata, id, s ? s : "", len, kind);
         if (s) JS_FreeCString(ctx, s);
     } else if (rt->cbs.set_test_id && !strcmp(name, "testID")) {

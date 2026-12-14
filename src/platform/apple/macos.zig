@@ -298,6 +298,7 @@ const macos_c = struct {
     extern fn macos_input_options(surface: *NshMacSurface, id: u32, flags: u8, start: u32, end: u32) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32, bold: bool, semibold: bool, mono: bool, family: u32, top: f32, right: f32, bottom: f32, left: f32) void;
+    extern fn macos_inline_copy(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_haptic(surface: *NshMacSurface, pattern: u8) void;
     extern fn macos_ref_command(surface: *NshMacSurface, node_id: u32, action: u8) void;
@@ -1109,6 +1110,7 @@ pub const MacosBackend = struct {
                         }
                     },
                     .accessibility_data => |v| macos_c.macos_accessibility_data(self.surface, v.id, v.actions, v.json.ptr, v.json.len),
+                    .inline_copy => |v| macos_c.macos_inline_copy(self.surface, v.id, v.text.ptr, v.text.len),
                     .choice_value => |v| macos_c.macos_choice_value(self.surface, v.id, v.text.ptr, v.text.len),
                     .haptic => |h| macos_c.macos_haptic(self.surface, switch (h) {
                         .selection => 1,

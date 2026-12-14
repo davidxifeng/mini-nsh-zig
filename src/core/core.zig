@@ -3157,13 +3157,15 @@ pub const Core = struct {
             },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
-                if (op_label.kind == .choice_value or op_label.kind == .ax_actions or op_label.kind == .ax_value) {
+                if (op_label.kind == .inline_copy or op_label.kind == .choice_value or op_label.kind == .ax_actions or op_label.kind == .ax_value) {
                     const value = try self.alloc.dupe(u8, op_label.text);
                     owned_strings.append(self.alloc, value) catch |err| {
                         self.alloc.free(value);
                         return err;
                     };
-                    try items.append(self.alloc, if (op_label.kind == .choice_value)
+                    try items.append(self.alloc, if (op_label.kind == .inline_copy)
+                        .{ .inline_copy = .{ .id = op_label.id, .text = value } }
+                    else if (op_label.kind == .choice_value)
                         .{ .choice_value = .{ .id = op_label.id, .text = value } }
                     else
                         .{ .accessibility_data = .{ .id = op_label.id, .actions = op_label.kind == .ax_actions, .json = value } });

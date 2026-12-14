@@ -127,6 +127,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic,strong) NshBackdropHost *backdrop;
 @property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
 @property (nonatomic,copy) NSString *axText;
+@property (nonatomic,copy) NSString *attachmentText;
 @property (nonatomic,copy) NSArray<NSDictionary *> *axActions;
 @property (nonatomic,copy) NSDictionary *axValue;
 @property (nonatomic) CGFloat dragStripHeight;

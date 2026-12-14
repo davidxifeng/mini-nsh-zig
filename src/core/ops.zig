@@ -1307,7 +1307,7 @@ pub const ScrollTarget = union(enum) {
 };
 
 // Discriminants are shared with nsh_accessibility_label in qjs_shim.c.
-pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value };
+pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value, inline_copy };
 
 /// Shared with nsh/mobile. Keep the original impact or notification kind
 /// through commit so each platform can select its closest feedback.

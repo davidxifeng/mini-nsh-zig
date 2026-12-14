@@ -4,6 +4,7 @@
 // TextKit reserves an attachment glyph. The app's node view is rendered
 // in its sibling surface and provides its own image loading and fallback.
 @interface NshInlineBox : NSTextAttachmentCell
+@property(nonatomic) uint32_t nodeId;
 @property(nonatomic) NSSize extent;
 @property(nonatomic) CGFloat shift;
 @end
@@ -130,6 +131,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             const NshInlineMetrics *box = &paragraph->boxes->ptr[nextBox++];
             CGFloat ascent = nsh_inline_ascent(box,font.ascender,-font.descender,font.xHeight);
             NshInlineBox *cell = [NshInlineBox new];
+            cell.nodeId = box->id;
             cell.extent = NSMakeSize(box->width,box->height);
             cell.shift = ascent-box->height;
             NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithFileWrapper:nil];
