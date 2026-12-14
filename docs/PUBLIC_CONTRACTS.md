@@ -9,7 +9,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | Scope | Live | Extra live | Declared values | Declared types |
 | --- | ---: | ---: | ---: | ---: |
 | `global` | 32/52 | 0 | 34/52 | 29/56 |
-| `buffer` | 4/5 | 0 | 4/5 | 1/2 |
+| `buffer` | 5/5 | 0 | 5/5 | 2/2 |
 | `crypto` | 3/18 | 0 | 3/18 | 1/8 |
 | `path` | 13/13 | 0 | 13/13 | 1/3 |
 | `url` | 9/9 | 0 | 9/9 | 3/4 |
@@ -32,7 +32,6 @@ Each fraction counts shared names over the reference set within that row. The li
 
 ### Absent live names
 
-- **buffer** — `constants`
 - **crypto** — `Crc32`, `Crc32c`, `Md5`, `Sha1`, `Sha256`, `Sha384`, `Sha512`, `createHmac`, `crypto`, `getRandomValues`, `randomBytes`, `randomFill`, `randomFillSync`, `randomInt`, `webcrypto`
 - **nsh/base** — `clearNodes`, `cut`, `deleteCurrentNode`, `deleteNode`, `deleteRange`, `extendMarkRange`, `focus`, `joinItemBackward`, `joinItemForward`, `resetAttributes`, `scrollIntoView`, `setMeta`, `setNode`, `toggleList`, `toggleWrap`, `unsetAllMarks`, `updateAttributes`
 - **global** — `ByteLengthQueuingStrategy`, `CountQueuingStrategy`, `Crypto`, `CryptoKey`, `Each`, `If`, `ReadableByteStreamController`, `ReadableStreamBYOBReader`, `ReadableStreamBYOBRequest`, `ReadableStreamDefaultController`, `ReadableStreamDefaultReader`, `SubtleCrypto`, `TextDecoderStream`, `TextEncoderStream`, `TransformStream`, `TransformStreamDefaultController`, `WritableStream`, `WritableStreamDefaultController`, `WritableStreamDefaultWriter`, `crypto`
@@ -43,7 +42,7 @@ Count by public owner and member name, including inherited fields, aliases and p
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
-| methods | 945/1187 | `buffer.Buffer.allocUnsafe`, `buffer.Buffer.allocUnsafeSlow`, `buffer.Buffer.concat` |
+| methods | 953/1187 | `crypto.default.createHmac`, `crypto.default.getRandomValues`, `crypto.default.randomBytes` |
 | props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
 | payloads | 10063/11592 | `nsh.Canvas.onWheel.delta`, `nsh.Canvas.onWheel.deltaMode`, `nsh.Canvas.onWheel.modifiers` |

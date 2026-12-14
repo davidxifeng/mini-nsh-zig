@@ -3882,7 +3882,11 @@ interface BufferConstructor {
   from(input: ArrayLike<number>): Buffer;
   from(input: ArrayBufferLike, offset?: number, length?: number): Buffer;
   isBuffer(value: unknown): value is Buffer;
-  alloc(size: number, fill?: number): Buffer;
+  isEncoding(encoding: string): encoding is import("buffer").BufferEncoding;
+  alloc(size: number, fill?: string | Uint8Array | number, encoding?: import("buffer").BufferEncoding): Buffer;
+  allocUnsafe(size: number): Buffer;
+  allocUnsafeSlow(size: number): Buffer;
+  concat(list: readonly Uint8Array[], totalLength?: number): Buffer;
   byteLength(input: string | ArrayBufferLike | ArrayBufferView, encoding?: string): number;
 }
 declare function btoa(data:string): string;
@@ -3963,7 +3967,14 @@ declare module "buffer" {
   export const Buffer: BufferConstructor;
   export function btoa(data:string): string;
   export function atob(data:string): string;
-  const buffer: { Buffer: BufferConstructor; atob:typeof atob; btoa:typeof btoa };
+  export type BufferEncoding =
+    | "hex" | "base64" | "base64url" | "utf-8" | "utf8" | "unicode-1-1-utf8" | "unicode-1-1-utf-8"
+    | "ucs2" | "ucs-2" | "utf-16le" | "utf16le" | "utf-16" | "utf16" | "utf-16be" | "utf16be"
+    | "windows-1252" | "ansi_x3.4-1968" | "ascii" | "cp1252" | "cp819" | "csisolatin1" | "ibm819"
+    | "iso-8859-1" | "iso-ir-100" | "iso8859-1" | "iso88591" | "iso_8859-1" | "iso_8859-1:1987"
+    | "l1" | "latin1" | "us-ascii" | "x-cp1252";
+  export const constants: { MAX_LENGTH: number; MAX_STRING_LENGTH: number };
+  const buffer: { Buffer: BufferConstructor; atob:typeof atob; btoa:typeof btoa; constants:typeof constants };
   export default buffer;
 }
 type NshBlobPart = ArrayBuffer | ArrayBufferView<ArrayBuffer> | Blob | string;

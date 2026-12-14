@@ -2,6 +2,13 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
 
+## M4.1 progress
+
+The [public comparison](PUBLIC_CONTRACTS.md) tracks the current runtime. The M4 results below are the entry baseline.
+
+- **Buffer.** [BufferAllocation.tsx](../tests/compat/BufferAllocation.tsx) covers the four missing static methods, constants, zeroed unsafe allocations, partial pattern fills, view boundaries, truncation without padding and catchable allocation failures. Like `nsh-js/src/standard/bounds.rs`, each allocation is capped at the lower of the configured VM limit and 1 GiB, with 1 GiB for an unlimited VM. QuickJS zeroes new typed arrays. Concatenation sizes the result before copying. Standard module exports now cover 5/5 names. This does not establish prototype parity.
+- **Reference differences.** LLRT declares `MAX_LENGTH` as `u32::MAX`. The installed `nsh 0.9.0` probe reports the signed value `-1`. Zig exposes the unsigned value `4294967295`. Neither is the per-VM allocation limit. Zig also retains its existing `base64url` encoding extension.
+
 ## M4 results
 
 **M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.

@@ -1,5 +1,5 @@
 // Evaluated on first use in each VM. QuickJS handles the bulk byte conversions.
-(function (encode, decode, asset) {
+(function (encode, decode, asset, allocationLimit) {
   function utf8(value) {
     return /^(utf-?8|unicode-1-1-utf-8)$/i.test(value);
   }
@@ -61,20 +61,19 @@
     }
   }
   const win1252 = "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ";
-  function encodingName(name) {
-    name = String(name).trim().toLowerCase();
+  function textEncoding(name) {
     if (utf8(name)) return "utf-8";
     if (/^(utf-16(le)?|ucs-2|unicode|unicodefeff|csunicode|iso-10646-ucs-2)$/.test(name)) return "utf-16le";
     if (name === "utf-16be" || name === "unicodefffe") return "utf-16be";
     if (/^(windows-1252|cp1252|x-cp1252|latin1|l1|iso-?8859-1|ascii|us-ascii|ansi_x3.4-1968)$/.test(name)) return "windows-1252";
-    throw new RangeError("Unknown encoding "+name);
   }
   class TextDecoder {
     #encoding;
     #tail;
     #started = false;
     constructor(label = "utf-8", options = {}) {
-      this.#encoding = encodingName(label);
+      this.#encoding = textEncoding(String(label).trim().toLowerCase());
+      if (!this.#encoding) throw new RangeError("Unknown encoding "+label);
       this.fatal = !!options.fatal;
       this.ignoreBOM = !!options.ignoreBOM;
     }
@@ -134,13 +133,42 @@
       return strip ? text.slice(1) : text;
     }
   }
+  function bufferEncoding(label) {
+    const name = String(label).trim().toLowerCase();
+    if (name === "hex" || name === "base64" || name === "base64url") return name;
+    if (name === "ucs2" || name === "utf16le") return "utf-16le";
+    if (/^(buffer|unicode11utf8|unicode20utf8|x-unicode20utf8)$/.test(name)) return "utf-8";
+    if (/^(cp819|csisolatin1|ibm819|iso-ir-100|iso88591|iso_8859-1(:1987)?)$/.test(name)) return "windows-1252";
+    return textEncoding(name);
+  }
+  function allocate(size, name) {
+    if (typeof size !== "number" || size < 0) throw new TypeError("expected a nonnegative size");
+    if (size > allocationLimit) {
+      const err = new RangeError("Buffer." + name + ": the size " + size + " is over the VM's " + allocationLimit + "-byte limit");
+      err.code = "ERR_OUT_OF_RANGE";
+      throw err;
+    }
+    // QuickJS zeroes fresh typed arrays, including both unsafe variants.
+    return new Buffer(size);
+  }
   class Buffer extends Uint8Array {
     static from(value, encoding, length) {
       if (value instanceof ArrayBuffer) return new Buffer(value, encoding, length);
       if (typeof value === "string") {
         let bytes;
-        if (encoding == null || utf8(encoding)) bytes = encode(value.toWellFormed());
-        else switch (String(encoding).toLowerCase()) {
+        const label = encoding == null || encoding === "utf8" ? "utf-8" : bufferEncoding(encoding);
+        switch (label) {
+          // LLRT consumes UTF-8 string bytes for the Windows-1252 labels.
+          case "windows-1252":
+          case "utf-8": bytes = encode(value.toWellFormed()); break;
+          case "utf-16le":
+          case "utf-16be": {
+            const le = label === "utf-16le";
+            const out = new Buffer(value.length * 2);
+            const data = new DataView(out.buffer);
+            for (let i=0; i<value.length; ++i) data.setUint16(i*2, value.charCodeAt(i), le);
+            return out;
+          }
           case "base64":
           case "base64url":
             bytes = Uint8Array.fromBase64(value.replace(/-/g, "+").replace(/_/g, "/"));
@@ -154,15 +182,57 @@
       return new Buffer(value);
     }
     static isBuffer(value) { return value instanceof Buffer; }
-    static alloc(size, fill = 0) { return new Buffer(size).fill(fill); }
+    static isEncoding(value) { return typeof value === "string" && !!bufferEncoding(value); }
+    static allocUnsafe(size) { return allocate(size, "allocUnsafe"); }
+    static allocUnsafeSlow(size) { return allocate(size, "allocUnsafeSlow"); }
+    static alloc(size, fill = 0, encoding) {
+      const out = allocate(size, "alloc");
+      if (!out.length || !fill) return out;
+      if (typeof fill === "number") return out.fill(fill);
+      const pattern = typeof fill === "string" ? Buffer.from(fill, encoding) : view(fill);
+      if (!pattern.length) return out;
+      if (pattern.length === 1) return out.fill(pattern[0]);
+      out.set(pattern.length <= out.length ? pattern : pattern.subarray(0, out.length));
+      // Double the initialized prefix with bulk copies, including a partial tail.
+      for (let n = pattern.length; n < out.length; n *= 2) out.copyWithin(n, 0, n);
+      return out;
+    }
+    static concat(list, totalLength) {
+      if (!Array.isArray(list)) throw new TypeError("expected a list of byte arrays");
+      if (totalLength !== undefined && (!Number.isSafeInteger(totalLength) || totalLength < 0))
+        throw new RangeError("invalid totalLength");
+      let length = 0;
+      for (const part of list) {
+        if (!(part instanceof Uint8Array)) throw new TypeError("expected a Uint8Array");
+        length += part.length;
+        if (totalLength !== undefined && length >= totalLength) { length = totalLength; break; }
+      }
+      const out = allocate(length, "concat");
+      let at = 0;
+      for (const part of list) {
+        const left = length - at;
+        if (!left) break;
+        if (part.length > left) {
+          out.set(part.subarray(0, left), at);
+          break;
+        }
+        out.set(part, at);
+        at += part.length;
+      }
+      return out;
+    }
     static byteLength(value, encoding) {
       return typeof value === "string" ? Buffer.from(value, encoding).length : view(value).byteLength;
     }
     slice(start, end) { return this.subarray(start, end); }
     toString(encoding = "utf8", start = 0, end = this.length) {
       const bytes = start === 0 && end === this.length ? this : this.subarray(Math.max(0, start), Math.max(0, end));
-      if (utf8(encoding)) return decode(bytes, false);
-      switch (String(encoding).toLowerCase()) {
+      const label = encoding === "utf8" ? "utf-8" : bufferEncoding(encoding);
+      switch (label) {
+        case "utf-8": return decode(bytes, false);
+        case "windows-1252":
+        case "utf-16le":
+        case "utf-16be": return new TextDecoder(label, {ignoreBOM:true}).decode(bytes);
         case "base64": return bytes.toBase64();
         case "base64url": return bytes.toBase64({alphabet:"base64url", omitPadding:true});
         case "hex": return bytes.toHex();

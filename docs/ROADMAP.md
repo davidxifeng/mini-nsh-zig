@@ -13,6 +13,7 @@ Build a Zig-first implementation of Native Shell for macOS. The first product mi
 | M2 | Make the three apps usable for daily development | Complete the [three app checks](#application-acceptance) below, including reload, fault recovery and relocated bundles. Report framework readiness and unmodified app readiness separately. |
 | M3 (complete) | Close the remaining macOS-specific gaps | Pass both complete upstream `macos` and `desktop` scripts in their original domain apps, with TSX and detached NSHB. At the pinned revision this is 26 cases, including the eight initial link failures. Verify native presentation separately. |
 | M4 (complete) | Extend coverage to the shared framework | Classify the 227 shared cases at the M3 baseline and the two later additions against macOS. Pass each applicable script and test uncovered public contracts from the registry, declarations, examples and app usage. Publish exclusions and remaining gaps by subsystem. |
+| M4.1 (in progress) | Close public contract gaps and reduce memory and executable growth | Compare live exports and method behavior, test declarations on both sets of inputs, preserve the 252 applicable scripts and measure size, RSS and latency against M4. |
 | M5 | Qualify a macOS release | Repeat the app workflows on a second Mac with clean, signed bundles, verify deployment and embedding, and close the [interactive checks](MACOS_PORTING.md#native-and-performance-checks). Publish reproducible performance comparisons and limitations. |
 
 **Priority during every milestone.** A regression involving data loss, permission escape, crash, stalled shutdown or unexpected window activation takes precedence. Pull forward the smallest shared dependency that blocks a real workflow. Measure performance with each relevant change. A missing component used by neither a target app nor a current dependency can wait.
@@ -45,6 +46,12 @@ Preserve the [M3 gate](MACOS_PORTING.md#reproduce-m3) with both loaders. Every o
 2. **Exercise shared dependencies.** Start with the newly linkable navigation, dock, scrollbar, link, image and WebView cases. Verify behavior, permission denials and disposal before adding further names. Then prioritize shared module and binding failures by the number of affected runnable cases.
 3. **Expand coverage.** Group forms, collections, tables, text and fonts, media, Canvas, plot, standard modules, extensions and remaining host services by common state, layout and disposal rules. Recompute dependencies after each group.
 4. **Beyond the sampled cases.** Compare globals, methods, declarations, events and payloads, styles, Tailwind, assets, diagnostics, resource limits, plugin and host interfaces and CLI workflows. Keep a separate decision and test plan for upstream binary/package interchange. Source compatibility and working Zig NSHB archives alone do not establish it.
+
+### M4.1 delivery order
+
+1. **Standard library.** Start with bounded Buffer operations, random data and typed views. Follow with remaining crypto and stream globals. Use the [public comparison](PUBLIC_CONTRACTS.md) to find omissions, then exercise the same small programs in Native Shell, Zig TSX and detached NSHB.
+2. **Editor and SDK.** Verify the 17 missing `nsh/base` editor exports against command state, selection and undo. Check signatures, events and payloads separately from namespace counts.
+3. **Resource costs.** Attribute the [M4 growth](MACOS_PORTING.md#m4-performance) in executable size and peak RSS to linked code, data and live allocations. Compare like builds, preserve list work and first-mount latency, and report any remaining tradeoffs before M5.
 
 ## Architecture commitments
 

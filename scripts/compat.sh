@@ -1652,6 +1652,7 @@ run_case tests/compat/Input.tsx --expect-input 'query start' --expect-input 'ren
   --fill-id 'legacy plain' --expect-text 'legacy plain' --fill-id 'query' --expect-input 'query'
 run_case tests/compat/Blob.tsx --expect-text "blob passed"
 run_case tests/compat/Buffer.tsx --expect-text "bytes passed"
+run_case tests/compat/BufferAllocation.tsx --expect-text "Buffer allocation passed"
 run_case tests/compat/Crypto.tsx --expect-text "crypto passed"
 echo "== file permissions and off-thread I/O =="
 data="$PWD/$tmp/files"

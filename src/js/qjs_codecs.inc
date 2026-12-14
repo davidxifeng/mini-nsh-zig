@@ -70,11 +70,15 @@ static JSValue js_codec(JSContext *ctx, JSValue self, int index) {
         const char *source = nsh_codec_source(&len);
         JSValue init = JS_Eval(ctx, source, len, "nsh:codecs", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(init)) return JS_EXCEPTION;
+        // Same per-allocation ceiling as nsh-js/standard/bounds.rs.
+        size_t limit = rt->mem_limit_bytes;
+        if (!limit || limit > (1u << 30)) limit = 1u << 30;
         JSValue args[] = {JS_NewCFunction(ctx, js_encode_utf8, "encode", 1),
                           JS_NewCFunction(ctx, js_decode_utf8, "decode", 2),
-                          JS_NewCFunction(ctx, js_asset, "asset", 1)};
+                          JS_NewCFunction(ctx, js_asset, "asset", 1),
+                          JS_NewUint32(ctx, (uint32_t)limit)};
         JSValue value = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2]) ? JS_EXCEPTION :
-                        JS_Call(ctx, init, JS_UNDEFINED, 3, args);
+                        JS_Call(ctx, init, JS_UNDEFINED, 4, args);
         JS_FreeValue(ctx, args[2]);
         JS_FreeValue(ctx, args[0]);
         JS_FreeValue(ctx, args[1]);
