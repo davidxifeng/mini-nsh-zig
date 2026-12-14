@@ -2,12 +2,18 @@
 import json
 import os
 import plistlib
+import re
 import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 
 bin = Path(os.environ.get("MINI_NSH_BIN", "zig-out/bin/mini-nsh-zig")).resolve()
+
+
+def minimum(path):
+    commands = subprocess.check_output(["/usr/bin/otool", "-l", path], text=True)
+    return re.search(r"\bminos\s+([0-9.]+)", commands)[1]
 
 
 def cli(*args, cwd=None, fail=False, env=None):
@@ -84,6 +90,11 @@ mount(() => <Text>{label + ":" + appInfo().name + ":" + appInfo().development}</
     moved = bundle.rename(base / "moved.app")
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", moved], check=True)
     info = plistlib.loads((moved / "Contents/Info.plist").read_bytes())
+    assert info["LSMinimumSystemVersion"] == minimum(moved / "Contents/MacOS/mini-nsh-app") == "14.0"
+    for invalid in ("13.6", "14.-1", "14..1", "14.1.0.0", "14.256"):
+        config.write_text(json.dumps(dict(manifest, macos={"infoPlist": {"LSMinimumSystemVersion": invalid}})))
+        assert "InvalidMacOSMinimum" in cli("package", root, "-o", bundle, fail=True).stderr
+        assert not bundle.exists() and not list(bundle.parent.glob(".mini-*.app"))
     assert (info["CFBundleIdentifier"], info["CFBundleVersion"], info["CFBundleShortVersionString"]) == (
         "com.example.demo", "4", "1.2.3")
     shutil.rmtree(root)
@@ -161,10 +172,30 @@ mount(() => <Text>{echo("Zig 桜") + ":" + negate(false) + ":" + increment(41)}<
     cli("run", root, "--headless", "--expect-text", "Zig 桜:true:42")
     cli("build", root, "--release")
     detached = (root / ".nsh/out").rename(base / "relocated")
-    cli("package", root, "--trace", "-o", base / "Zig.app")
+    config = root / "nsh.json"
+    manifest = json.loads(config.read_text())
+    manifest["macos"] = {"infoPlist": {"LSMinimumSystemVersion": "14.2.1"}}
+    config.write_text(json.dumps(manifest))
+    packaged = base / "Zig.app"
+    assert "[zig] built" in cli("package", root, "--trace", "-o", packaged).stderr
+    adapter = packaged / "Contents/Frameworks/adapter-0.dylib"
+    assert minimum(adapter) == plistlib.loads((packaged / "Contents/Info.plist").read_bytes())["LSMinimumSystemVersion"] == "14.2.1"
+    # Prebuilt modules cannot be retargeted. Reject a conflicting promise,
+    # otherwise derive the effective minimum from the actual staged code.
+    shutil.copyfile(adapter, root / "prebuilt.dylib")
+    manifest["zig"] = "prebuilt.dylib"
+    manifest["macos"]["infoPlist"]["LSMinimumSystemVersion"] = "14.0"
+    config.write_text(json.dumps(manifest))
+    output = base / "Prebuilt.app"
+    assert "MacOSMinimumTooLow" in cli("package", root, "-o", output, fail=True).stderr
+    del manifest["macos"]
+    config.write_text(json.dumps(manifest))
+    cli("package", root, "-o", output)
+    assert plistlib.loads((output / "Contents/Info.plist").read_bytes())["LSMinimumSystemVersion"] == "14.2.1"
+    manifest["zig"] = "native.zig"
+    config.write_text(json.dumps(manifest))
     native.write_text("not valid zig")
     assert "ZigExtensionBuildFailed" in cli("build", root, fail=True).stderr
-    config = root / "nsh.json"
     config.write_text('{"zig":"../escape.zig"}')
     assert "InvalidProjectPath" in cli("run", root, "--headless", fail=True).stderr
     shutil.rmtree(root)

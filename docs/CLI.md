@@ -66,7 +66,7 @@ The `zig` field accepts one path, an object, or an array. Use paths relative to 
 | Value | How it is resolved |
 | --- | --- |
 | `"ext/native.zig"` | Build a dynamic library and supply `@import("nsh")`. Development uses ReleaseSafe, release uses ReleaseFast. |
-| `"ext/mylib"` or `"."` | Run `zig build` in the directory with `-Doptimize` and an isolated install prefix under the app's `.nsh/zig/`. Install one dylib in `lib/`. See the [project build fixture](../tests/native/zig/build.zig) for importing the generated SDK from a root project. |
+| `"ext/mylib"` or `"."` | Run `zig build` in the directory with `-Dtarget`, `-Doptimize` and an isolated install prefix under the app's `.nsh/zig/`. Install one dylib in `lib/`. See the [project build fixture](../tests/native/zig/build.zig) for importing the generated SDK from a root project. |
 | `{"path":"ext/mylib","library":"libsample.dylib"}` | Select a specific file relative to the project's installed `lib/` directory. |
 | `"ext/module.dylib"` | Load a prebuilt local module. |
 | `{"path":"native-zig","kind":"bridge","library":"libsakura_native.dylib"}` | Supply a single C-ABI bridge through `NSH_ZIG_LIB` for a separate adapter such as Sakura's `nsh-zig`. The adapter still needs to be loaded. |
@@ -84,7 +84,7 @@ To include a prebuilt adapter and its companion bridge in the same project, put 
 }
 ```
 
-The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions importing only `nsh`, `std` and `builtin` use a content key including the SDK, target CPU architecture, compiler version used to build the CLI, configured Zig command, mode, path and source. A cache hit skips the compiler process. For other imports, embedded files and directory projects, Zig checks the dependency graph. `--trace` shows single-file build and cache hits. The app owns `.nsh/`. It can be regenerated after changing toolchains.
+The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions importing only `nsh`, `std` and `builtin` use a content key including the SDK, target architecture and deployment version, compiler version used to build the CLI, configured Zig command, mode, path and source. A cache hit skips the compiler process. For other imports, embedded files and directory projects, Zig checks the dependency graph. `--trace` shows single-file build and cache hits. The app owns `.nsh/`. It can be regenerated after changing toolchains.
 
 `dev` watches the configured Zig sources at startup. For a project tree it records existing Zig, ZON, C, Objective-C and header files, skipping hidden folders, `node_modules` and `zig-out`. A native edit triggers an isolated build and import check. A failed check reports the error in the terminal and leaves the old app running. On success the host shuts down the engines, watchers and native contexts, then replaces its process image with the original command. This resets in-memory state. Restart `dev` manually when adding the first native extension or changing files outside the watch set.
 
@@ -93,5 +93,9 @@ The CLI uses `zig` on PATH or `NSH_ZIG`. Self-contained source extensions import
 When `build` includes native code, move the archive **and its sibling `.nsh-libs/` directory**. The archive lists BLAKE3 digests. `run` verifies all matching libraries before loading them. A digest detects an inconsistent set of files. It does not establish authorship. Low-level `--bytecode` and embedded VM loads do not opt into this mechanism. Applications using those paths must register native code explicitly. The NSHB and upstream NSHC formats are independent.
 
 `package` copies the current executable, bytecode, URL schemes, locales, bundled notification sounds and required native libraries into a staging directory. It signs the library copies and app, verifies the result with `codesign --verify --deep --strict` and publishes it without replacing an existing bundle. No Python or source checkout is needed to package a project with the installed CLI. Use a ReleaseFast CLI for distribution measurements. `--release` controls project metadata and native compilation, and cannot change how the CLI itself was compiled.
+
+The default macOS build targets the host architecture with a baseline CPU and a macOS 14.0 deployment target, matching Native Shell's display link requirement. Raise it with `{"macos":{"infoPlist":{"LSMinimumSystemVersion":"15.1"}}}` in `nsh.json`. The CLI passes the target to Zig source and directory builds. Directory projects should use `b.standardTargetOptions(.{})` and supply SDK search paths for C or Apple frameworks with explicit targets, as in [build.zig](../build.zig).
+
+Before signing, `package` checks the launcher and embedded dylibs for a matching macOS Mach-O slice. It records the highest required version in `Info.plist` and reports any increase. An explicit minimum below 14.0 or below a packaged binary's requirement fails the build. Rebuild a high-target prebuilt library to support older systems. This check does not exercise weak-linked APIs or certify a release on an older Mac.
 
 Use `--name`, `--id`, `--app-version` and `--build` to override manifest metadata, `--sign` for a local signing identity, `--microphone` for a usage description and `--app-window` for [a paired engine](../README.md#macos-host-messages). `--development` preserves development app metadata. Packaging uses the specified bundle identifier. Choose a distinct ID for a test install. Notarization, provisioning, store submission, a remote development server and non-macOS targets are outside this phase.

@@ -20,6 +20,9 @@ pub const Manifest = struct {
     capabilities: ?struct { notifications: bool = false } = null,
     entry: ?Str = null,
     zig: ?std.json.Value = null,
+    macos: struct {
+        infoPlist: struct { LSMinimumSystemVersion: ?Str = null } = .{},
+    } = .{},
     root: ?Str = null,
 };
 

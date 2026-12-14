@@ -3,6 +3,7 @@
 const std = @import("std");
 const mini = @import("mini_nsh");
 const Entry = @import("entry.zig");
+const deployment = @import("deployment.zig");
 const bundle = @import("bundle.zig");
 const Dir = std.Io.Dir;
 const Str = []const u8;
@@ -116,6 +117,19 @@ pub fn publish(init: std.process.Init, entry: Entry, options: Options, info: App
     const m = entry.manifest;
     var resources = Resources{ .a = a, .io = io, .dir = dir, .locales = m.locales, .sounds = if (m.capabilities) |c| c.notifications else true };
     try mini.js.project.visitResources(bytes, &resources);
+    const version = m.macos.infoPlist.LSMinimumSystemVersion;
+    const explicit = version != null;
+    var minimum = try deployment.requested(version);
+    try deployment.include(io, app, "Contents/MacOS/mini-nsh-app", false, &minimum, explicit);
+    const sign = "/usr/bin/codesign";
+    for (0..libs.len + @as(usize, @intFromBool(config.bridge))) |i| {
+        const lib = if (i == libs.len) options.bridge.? else libs[i];
+        const filename = if (i == libs.len) "bridge.dylib" else try fmt(a, "adapter-{d}.dylib", .{i});
+        const to = try path.join(a, &.{ stage, "Contents/Frameworks", filename });
+        try cwd.copyFile(lib, cwd, to, io, .{ .make_path = true, .permissions = .fromMode(0o755) });
+        try deployment.include(io, cwd, to, true, &minimum, explicit);
+        try tool(init, &.{ sign, "--force", "--sign", options.identity, to });
+    }
     const Url = struct { CFBundleURLName: Str, CFBundleURLSchemes: []const Str };
     const urls = [_]Url{.{ .CFBundleURLName = config.identifier, .CFBundleURLSchemes = m.schemes }};
     const plist = try std.json.Stringify.valueAlloc(a, .{
@@ -128,6 +142,7 @@ pub fn publish(init: std.process.Init, entry: Entry, options: Options, info: App
         .CFBundlePackageType = "APPL",
         .CFBundleShortVersionString = info.version.?,
         .CFBundleVersion = try fmt(a, "{d}", .{info.build.?}),
+        .LSMinimumSystemVersion = try deployment.string(a, minimum),
         .NSHighResolutionCapable = true,
         .NSPrincipalClass = "NSApplication",
         .CFBundleLocalizations = resources.locales,
@@ -136,14 +151,6 @@ pub fn publish(init: std.process.Init, entry: Entry, options: Options, info: App
     }, .{ .emit_null_optional_fields = false });
     try app.writeFile(io, .{ .sub_path = "Contents/Info.plist", .data = plist });
     try tool(init, &.{ "/usr/bin/plutil", "-convert", "xml1", try path.join(a, &.{ stage, "Contents/Info.plist" }) });
-    const sign = "/usr/bin/codesign";
-    for (0..libs.len + @as(usize, @intFromBool(config.bridge))) |i| {
-        const lib = if (i == libs.len) options.bridge.? else libs[i];
-        const filename = if (i == libs.len) "bridge.dylib" else try fmt(a, "adapter-{d}.dylib", .{i});
-        const to = try path.join(a, &.{ stage, "Contents/Frameworks", filename });
-        try cwd.copyFile(lib, cwd, to, io, .{ .make_path = true, .permissions = .fromMode(0o755) });
-        try tool(init, &.{ sign, "--force", "--sign", options.identity, to });
-    }
     try app.setPermissions(io, .fromMode(0o755));
     try tool(init, &.{ sign, "--force", "--sign", options.identity, stage });
     try tool(init, &.{ sign, "--verify", "--deep", "--strict", stage });

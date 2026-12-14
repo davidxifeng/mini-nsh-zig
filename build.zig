@@ -30,7 +30,14 @@ pub fn build(b: *std.Build) void {
     check_types.setName("Check TypeScript declarations (run zig build types to update)");
     b.step("check-types", "Check generated TypeScript declarations").dependOn(&check_types.step);
 
-    const target = b.standardTargetOptions(.{});
+    const host = b.graph.host.result;
+    // Keep local packages runnable on earlier Macs of the same architecture.
+    const target = b.standardTargetOptions(.{ .default_target = if (host.os.tag == .macos) .{
+        .cpu_arch = host.cpu.arch,
+        .cpu_model = .baseline,
+        .os_tag = .macos,
+        .os_version_min = .{ .semver = @import("src/cli/deployment.zig").floor },
+    } else .{} });
     const optimize = b.standardOptimizeOption(.{});
 
     // ReleaseFast / ReleaseSmall strip DWARF debug info by default, cutting
@@ -79,6 +86,11 @@ pub fn build(b: *std.Build) void {
         "vendor/taffy_ffi/Cargo.toml",
     });
 
+    if (target.result.os.tag == .macos) {
+        const min = target.result.os.version_range.semver.min;
+        cargo_taffy.setEnvironmentVariable("MACOSX_DEPLOYMENT_TARGET", b.fmt("{d}.{d}.{d}", .{ min.major, min.minor, min.patch }));
+    }
+
     // Isolated Apple ObjC shims archive compiled once in ReleaseFast + stripped
     // so Debug and ReleaseFast Zig builds share the same cached `.a`.
     const apple_shims_mod = b.createModule(.{
@@ -99,6 +111,10 @@ pub fn build(b: *std.Build) void {
     apple_shims_mod.addCSourceFile(.{
         .file = b.path("src/platform/apple/desktop.m"),
         .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
+    });
+    apple_shims_mod.addCSourceFile(.{
+        .file = b.path("src/cli/deployment.c"),
+        .flags = &.{ "-O2", "-Wall", "-Wextra", "-fblocks" },
     });
     const apple_shims_lib = b.addLibrary(.{
         .name = "mini_nsh_apple_shims",
@@ -166,7 +182,7 @@ pub fn build(b: *std.Build) void {
     });
     compiler_mod.addIncludePath(b.path("vendor/quickjs"));
     compiler_mod.addCSourceFile(.{ .file = b.path("src/js/compile_base.c") });
-    if (target.query.isNative()) {
+    if (target.result.os.tag == host.os.tag and target.result.cpu.arch == host.cpu.arch) {
         compiler_mod.linkLibrary(quickjs_lib);
     } else {
         for ([_][]const u8{ "quickjs.c", "dtoa.c", "libregexp.c", "libunicode.c" }) |file| {
@@ -225,6 +241,16 @@ pub fn build(b: *std.Build) void {
     });
     exe_mod.addImport("mini_nsh", core_mod);
     linkMacosPlatform(exe_mod, apple_shims_lib);
+
+    if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
+        // Zig skips native SDK discovery with an explicit deployment target.
+        const sdk = std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \t\r\n");
+        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, exe_mod, test_mod }) |mod| {
+            mod.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+            mod.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
+            mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+        }
+    }
 
     const exe = b.addExecutable(.{
         .name = "mini-nsh-zig",

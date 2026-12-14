@@ -3,6 +3,7 @@
 const std = @import("std");
 const mini = @import("mini_nsh");
 const Entry = @import("entry.zig");
+const deployment = @import("deployment.zig");
 const types = @import("project_types.zig");
 const path = std.fs.path;
 const Dir = std.Io.Dir;
@@ -43,7 +44,7 @@ fn add(init: std.process.Init, entry: Entry, value: std.json.Value, release: boo
     try Entry.validateRelative(spec.path);
     const input = try Dir.cwd().realPathFileAlloc(io, try path.join(a, &.{ entry.root, spec.path }), a);
     if (!eq(u8, input, entry.root) and !Entry.inside(entry.root, input)) return error.OutsideProject;
-    const lib = if (std.mem.endsWith(u8, input, ".dylib")) input else try compile(init, entry.root, input, spec, release, trace);
+    const lib = if (std.mem.endsWith(u8, input, ".dylib")) input else try compile(init, entry, input, spec, release, trace);
     if (spec.kind == .bridge) {
         if (result.bridge != null) return error.DuplicateZigBridge;
         result.bridge = lib;
@@ -81,10 +82,13 @@ pub fn singleFile(bytes: Z) bool {
     }
 }
 
-fn compile(init: std.process.Init, root: Str, input: Z, spec: Spec, release: bool, trace: bool) !Z {
+fn compile(init: std.process.Init, entry: Entry, input: Z, spec: Spec, release: bool, trace: bool) !Z {
     const a = init.arena.allocator();
     const io = init.io;
     const cwd = Dir.cwd();
+    const root = entry.root;
+    const minimum = try deployment.requested(entry.manifest.macos.infoPlist.LSMinimumSystemVersion);
+    const triple = try fmt(a, "{s}-macos.{s}", .{ @tagName(@import("builtin").cpu.arch), try deployment.string(a, minimum) });
     const zig = init.environ_map.get("NSH_ZIG") orelse "zig";
     const project = try cwd.openDir(io, root, .{});
     defer project.close(io);
@@ -100,9 +104,9 @@ fn compile(init: std.process.Init, root: Str, input: Z, spec: Spec, release: boo
     const mode: Str = if (release) "ReleaseFast" else "ReleaseSafe";
     if ((try cwd.statFile(io, input, .{})).kind == .directory) {
         // A build.zig project owns its dependency graph and build steps.
-        const key = std.hash.Wyhash.hash(0, input);
+        const key = std.hash.Wyhash.hash(std.hash.Wyhash.hash(0, triple), input);
         const prefix = try fmt(a, "{s}/project-{x}-{s}", .{ dir, key, mode });
-        try run(init, input, &.{ zig, "build", try fmt(a, "-Doptimize={s}", .{mode}), "--prefix", prefix });
+        try run(init, input, &.{ zig, "build", try fmt(a, "-Dtarget={s}", .{triple}), try fmt(a, "-Doptimize={s}", .{mode}), "--prefix", prefix });
         const lib = try path.join(a, &.{ prefix, "lib" });
         const name = spec.library orelse try onlyLibrary(a, io, lib);
         try Entry.validateRelative(name);
@@ -113,7 +117,7 @@ fn compile(init: std.process.Init, root: Str, input: Z, spec: Spec, release: boo
     if (spec.library != null or !std.mem.endsWith(u8, input, ".zig")) return error.InvalidZigExtension;
     const source = try cwd.readFileAllocOptions(io, input, a, .limited(8 * 1024 * 1024), .of(u8), 0);
     var hash = std.crypto.hash.Blake3.init(.{});
-    inline for (.{ @import("builtin").zig_version_string, @tagName(@import("builtin").cpu.arch), mode, zig, sdk, input, source }) |s| {
+    inline for (.{ @import("builtin").zig_version_string, triple, mode, zig, sdk, input, source }) |s| {
         hash.update(s);
         hash.update("\x00");
     }
@@ -131,8 +135,8 @@ fn compile(init: std.process.Init, root: Str, input: Z, spec: Spec, release: boo
     defer cwd.deleteTree(io, tmp) catch {};
     const output = try path.join(a, &.{ tmp, "native.dylib" });
     try run(init, root, &.{
-        zig,     "build-lib", "-dynamic",                         "-lc",                                   try fmt(a, "-O{s}", .{mode}),            "--name", "native",
-        "--dep", "nsh",       try fmt(a, "-Mroot={s}", .{input}), try fmt(a, "-Mnsh={s}/sdk.zig", .{dir}), try fmt(a, "-femit-bin={s}", .{output}),
+        zig,       "build-lib", "-dynamic", "-lc", try fmt(a, "-O{s}", .{mode}),       "--name",                                "native",
+        "-target", triple,      "--dep",    "nsh", try fmt(a, "-Mroot={s}", .{input}), try fmt(a, "-Mnsh={s}/sdk.zig", .{dir}), try fmt(a, "-femit-bin={s}", .{output}),
     });
     // Do not publish a concurrent edit under the previous source's key.
     const after = try cwd.readFileAlloc(io, input, a, .limited(8 * 1024 * 1024));
