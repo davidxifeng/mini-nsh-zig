@@ -721,6 +721,12 @@ export fn nsh_http_granted(rules: ?*const NetworkRules, method: [*:0]const u8, s
     });
 }
 
+export fn nsh_crypto_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("standard/crypto_runtime.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_codec_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("standard/codecs.js");
     len.* = source.len;

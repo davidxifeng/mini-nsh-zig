@@ -4366,6 +4366,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("compress", 4, js_compress),
+    // NSHB v2/v3 archives built with the M4 crypto module import these directly.
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
     JS_CFUNC_DEF("urlConvert", 2, js_url_convert),
@@ -4741,6 +4742,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     intl_install(rt->ctx, global);
     JS_SetPropertyFunctionList(rt->ctx, global, http_globals, sizeof(http_globals) / sizeof(http_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, process_globals, 1);
+    JS_SetPropertyFunctionList(rt->ctx, global, crypto_globals, 1);
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");

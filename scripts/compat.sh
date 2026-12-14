@@ -1654,6 +1654,8 @@ run_case tests/compat/Blob.tsx --expect-text "blob passed"
 run_case tests/compat/Buffer.tsx --expect-text "bytes passed"
 run_case tests/compat/BufferAllocation.tsx --expect-text "Buffer allocation passed"
 run_case tests/compat/Crypto.tsx --expect-text "crypto passed"
+run_case tests/compat/CryptoGlobal.tsx --expect-text "crypto global passed"
+run_case tests/compat/RandomBytes.tsx --expect-text "random checks 3"
 echo "== file permissions and off-thread I/O =="
 data="$PWD/$tmp/files"
 run_case tests/compat/Files/App.tsx --data-dir "$data" --expect-text loading --await-native 5000 --expect-text done

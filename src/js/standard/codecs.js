@@ -144,7 +144,7 @@
   function allocate(size, name) {
     if (typeof size !== "number" || size < 0) throw new TypeError("expected a nonnegative size");
     if (size > allocationLimit) {
-      const err = new RangeError("Buffer." + name + ": the size " + size + " is over the VM's " + allocationLimit + "-byte limit");
+      const err = new RangeError(name + ": the size " + size + " is over the VM's " + allocationLimit + "-byte limit");
       err.code = "ERR_OUT_OF_RANGE";
       throw err;
     }
@@ -183,10 +183,10 @@
     }
     static isBuffer(value) { return value instanceof Buffer; }
     static isEncoding(value) { return typeof value === "string" && !!bufferEncoding(value); }
-    static allocUnsafe(size) { return allocate(size, "allocUnsafe"); }
-    static allocUnsafeSlow(size) { return allocate(size, "allocUnsafeSlow"); }
+    static allocUnsafe(size) { return allocate(size, "Buffer.allocUnsafe"); }
+    static allocUnsafeSlow(size) { return allocate(size, "Buffer.allocUnsafeSlow"); }
     static alloc(size, fill = 0, encoding) {
-      const out = allocate(size, "alloc");
+      const out = allocate(size, "Buffer.alloc");
       if (!out.length || !fill) return out;
       if (typeof fill === "number") return out.fill(fill);
       const pattern = typeof fill === "string" ? Buffer.from(fill, encoding) : view(fill);
@@ -207,7 +207,7 @@
         length += part.length;
         if (totalLength !== undefined && length >= totalLength) { length = totalLength; break; }
       }
-      const out = allocate(length, "concat");
+      const out = allocate(length, "Buffer.concat");
       let at = 0;
       for (const part of list) {
         const left = length - at;
@@ -354,5 +354,5 @@
     const blob = method === "HEAD" ? null : new Blob([], {size, type, [native]: (at, n) => asset(path, at, n)});
     return {url, headers:{"content-length":String(size),"content-type":type}, blob};
   }
-  return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile, fetch, btoa, atob};
+  return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile, fetch, btoa, atob, allocate};
 })

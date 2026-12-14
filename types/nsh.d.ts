@@ -4021,10 +4021,40 @@ declare module "crypto" {
     digest(encoding: string): string;
   }
   export function createHash(algorithm: string): Hash;
-  export function randomUUID(): string;
-  const crypto: { createHash: typeof createHash; randomUUID: typeof randomUUID };
-  export default crypto;
+  export type UUID = `${string}-${string}-${string}-${string}-${string}`;
+  export function randomUUID(): UUID;
+  export function randomBytes(size: number): Buffer;
+  export function randomInt(max: number): number;
+  export function randomInt(min: number, max: number): number;
+  export function randomFillSync<T extends ArrayBufferView>(target: T, offset?: number, size?: number): T;
+  type FillCallback<T> = (error: Error | null, buffer: T) => void;
+  export function randomFill<T extends ArrayBufferView>(target: T, callback: FillCallback<T>): void;
+  export function randomFill<T extends ArrayBufferView>(target: T, size: number, callback: FillCallback<T>): void;
+  export function randomFill<T extends ArrayBufferView>(target: T, offset: number, size: number, callback: FillCallback<T>): void;
+  export function getRandomValues<T extends ArrayBufferView>(target: T): T;
+  export const crypto: {
+    createHash: typeof createHash;
+    randomUUID: typeof randomUUID;
+    randomBytes: typeof randomBytes;
+    randomInt: typeof randomInt;
+    randomFillSync: typeof randomFillSync;
+    randomFill: typeof randomFill;
+    getRandomValues: typeof getRandomValues;
+  };
+  const api: typeof crypto & { crypto: typeof crypto };
+  export default api;
 }
+// Merge with lib.dom when present and also support a standalone ES runtime.
+interface Crypto {
+  createHash: typeof import("crypto").createHash;
+  randomBytes: typeof import("crypto").randomBytes;
+  randomInt: typeof import("crypto").randomInt;
+  randomFillSync: typeof import("crypto").randomFillSync;
+  randomFill: typeof import("crypto").randomFill;
+  randomUUID(): import("crypto").UUID;
+  getRandomValues<T extends ArrayBufferView>(target: T): T;
+}
+declare var crypto: Crypto;
 
 declare module "nsh/extensions" {
   export interface ExtensionInfo {

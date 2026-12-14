@@ -63,7 +63,7 @@ static JSValue js_decode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *a
 // Avoid loading codecs in projects that never use them. Keep the constructors
 // VM-local, outside the bytecode archive and shared with the buffer module.
 static JSValue js_codec(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"Buffer", "TextEncoder", "TextDecoder", "Blob", "File", "nativeFile", "fetch", "btoa", "atob"};
+    static const char *const names[] = {"Buffer", "TextEncoder", "TextDecoder", "Blob", "File", "nativeFile", "fetch", "btoa", "atob", "allocate"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->codecs)) {
         size_t len;
