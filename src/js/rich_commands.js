@@ -72,6 +72,91 @@ function richAttributeEdit(session,{type,name,attrs}) {
   return changes.size ? richRewrite(session._doc,changes) : clear ? session._doc : null;
 }
 
+
+export const deleteNode = name => ({type:"deleteNode",name});
+export const deleteCurrentNode = () => ({type:"deleteCurrentNode"});
+export const deleteRange = range => ({type:"deleteRange",range});
+export const cut = (range,targetPos) => ({type:"cut",range,targetPos});
+
+// Retain mark runs and embedded node identities. All positions refer to
+// the pre-edit tree, so a move can share the same rewrite and history step.
+function richRangeEdit(session,cmd) {
+  const {containers,rows,size} = session.index, selection = session.selection;
+  const moving = cmd.type === "cut", target = cmd.targetPos;
+  let {from,to} = cmd.range ?? selection;
+  const valid = pos => Number.isInteger(pos) && pos >= 0 && pos <= size;
+  if (!valid(from) || !valid(to) || from > to || (moving && !valid(target))) return null;
+  if (cmd.type === "deleteNode" || cmd.type === "deleteCurrentNode") {
+    let node = session.position(selection.anchor).parent;
+    if (cmd.type === "deleteCurrentNode") {
+      if (node.content?.length) return null;
+    } else {
+      while (node && node.type !== cmd.name) node = containers.get(node)?.parent;
+    }
+    if (!containers.has(node)) return null;
+    ({pos:from,end:to} = containers.get(node));
+    ++to;
+  }
+  if (from === to) return {doc:session._doc,selection};
+  const map = p => p <= from ? p : p < to ? from : p-(to-from);
+  const changes = new Map();
+  const a = richRow(rows,from), b = richRow(rows,to);
+  if (a && b && !a.atom && !b.atom && a.from <= from && from <= a.to && b.from <= to && to <= b.to) {
+    if (a.parent !== b.parent) return null;
+    const left = richSlice(a,a.from,from), right = richSlice(b,to,b.to);
+    for (let i=a.index+1; i<=b.index; ++i) changes.set(a.parent.content[i],[]);
+    if (moving) {
+      if (target >= from && target <= to)
+        return {doc:session._doc,selection:richSelection(Math.max(0,from-1))};
+      const dest = richRow(rows,target);
+      if (!dest || dest.atom || target < dest.from || target > dest.to) return null;
+      const start = dest === b ? a : dest;
+      const head = dest === b && target > to ? richSlice(b,to,target,left) : richSlice(dest,dest.from,target);
+      const tail = dest === a && target < from ? richSlice(a,target,from) : richSlice(dest,target,dest.to);
+      if (dest === a && target < from) for (const n of right) richAppend(tail,n);
+      richSlice(a,from,to,head);
+      const moved = [{...start.node,content:head}];
+      if (a !== b) {
+        for (let i=a.index+1; i<b.index; ++i) moved.push(a.parent.content[i]);
+        moved.push({...b.node,content:richSlice(b,from,to)});
+      }
+      for (const n of tail) richAppend(moved.at(-1).content,n);
+      changes.set(start.node,moved);
+    }
+    if (!changes.has(a.node)) {
+      for (const n of right) richAppend(left,n);
+      changes.set(a.node,{...a.node,content:left});
+    }
+  } else {
+    const start = session.position(from), end = session.position(to);
+    if (start.parent !== end.parent || start.at !== from || end.at !== to || richTextBlock(start.parent)) return null;
+    const parent = start.parent;
+    const children = parent.content.slice();
+    const slice = children.splice(start.index,end.index-start.index);
+    if (moving) {
+      const dest = session.position(target);
+      if (dest.parent !== parent || dest.at !== target) return null;
+      const index = dest.index > end.index ? dest.index-slice.length : Math.min(start.index,dest.index);
+      children.splice(index,0,...slice);
+    }
+    if (!children.length) children.push({type:"paragraph"});
+    changes.set(parent,{...parent,content:children});
+  }
+  const doc = richRewrite(session._doc,changes);
+  const prepared = richIndex(doc,session);
+  function nearest(pos) {
+    const lines = prepared.rows;
+    if (!lines.length) return 0;
+    const row = richRow(lines,pos);
+    if (pos <= row.to) return Math.max(row.from,pos);
+    const next = lines[lines.indexOf(row)+1];
+    return next?.from ?? row.to;
+  }
+  const after = moving ? richSelection(Math.max(0,map(target)-1)) :
+    richSelection(nearest(map(selection.anchor)),nearest(map(selection.head)));
+  return {doc,selection:after,prepared};
+}
+
 function richStructural(session,{type,name,attrs}) {
   const {rows,containers} = session.index;
   const {from,to,anchor,head} = session.selection;

@@ -208,6 +208,10 @@ export const toggleNode = (name,fallback,attrs) => ({type:"toggleNode",name,fall
 export const setBlockType = (name,attrs) => ({type:"setBlockType",name,attrs});
 export function command(name,args) {
   switch (name) {
+    case "deleteNode": return deleteNode(args.name);
+    case "deleteCurrentNode": return deleteCurrentNode();
+    case "deleteRange": return deleteRange(args);
+    case "cut": return cut(args.range,args.targetPos);
     case "focus": return focus(args?.position);
     case "scrollIntoView": return scrollIntoView();
     case "setMeta": return setMeta(args.key,args.value);
@@ -641,6 +645,10 @@ export class RichEditorSession {
         else return false;
         if (selection.head !== this.selection.head || selection.anchor !== this.selection.anchor) stored = undefined;
       }
+    } else if (type === "deleteNode" || type === "deleteCurrentNode" || type === "deleteRange" || type === "cut") {
+      const result = richRangeEdit(this,cmd);
+      if (!result) return false;
+      ({doc,selection,prepared} = result);
     } else if (type === "extendMarkRange") {
       const range = this.getMarkRange(from,name,attrs);
       if (range && range.to >= to) selection = richSelection(range.from,range.to);
@@ -951,7 +959,8 @@ export class RichEditorSession {
     this.storedMarks = stored;
     tr.revision = ++this.revision;
     if (this.suggestions) richUpdateSuggestions(this,suggestion);
-    this.emit("transaction",{...tr,meta:Object.keys(tr.meta ?? {})});
+    if (this.listeners.get("transaction")?.size)
+      this.emit("transaction",{...tr,meta:Object.keys(tr.meta ?? {})});
     if (tr.meta?.focus) this.focus();
     if (scroll) this.emit("reveal",selection.head);
     if (searchState || this.suggestions && !changed || (moved && !changed && this.searchState?.query.search)) this.emit("decorations");

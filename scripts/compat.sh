@@ -377,6 +377,7 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
   --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichMarks.tsx --expect-text "rich marks passed"
+run_case tests/compat/RichDelete.tsx --expect-text "rich deletion passed"
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
 run_case tests/compat/RichComposition.tsx --viewport 340x260 \
   --editor 'doc {"mark":"ri"}' --expect-text "true/0/" --editor 'doc {"insert":"日"}' \

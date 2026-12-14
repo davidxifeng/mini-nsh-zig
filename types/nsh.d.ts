@@ -2209,6 +2209,10 @@ declare module "nsh/base" {
   export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function unsetMark(name:string): RichCommand;
   export function focus(position?:"start"|"end"|"all"|number|null): RichCommand;
+  export function deleteNode(name:string): RichCommand;
+  export function deleteCurrentNode(): RichCommand;
+  export function deleteRange(range:RichRange): RichCommand;
+  export function cut(range:RichRange,targetPos:number): RichCommand;
   export function scrollIntoView(): RichCommand;
   export function setMeta(key:string,value:unknown): RichCommand;
   export function extendMarkRange(name:string,attrs?:Record<string,unknown>|null): RichCommand;
