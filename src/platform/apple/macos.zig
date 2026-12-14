@@ -313,6 +313,7 @@ const macos_c = struct {
     extern fn macos_trace_begin(surface: *NshMacSurface, id: u64) void;
     extern fn macos_trace_end(surface: *NshMacSurface) void;
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
+    extern fn macos_stop_dev() void;
     extern fn macos_dispatch_main(surface: *NshMacSurface, fn_ptr: NshMacMainFn) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, idle: bool, result: *[10]u64) u8;
@@ -336,6 +337,7 @@ pub const MacosBackend = struct {
     offscreen: bool,
     status_bar: ?core.status_bar.Config = null,
     threaded_test: bool = false,
+    dev_restart: std.atomic.Value(bool) = .init(false),
     sampler: ?*core.perf.Sampler = null,
     perf_test: bool = false,
     test_failure: bool = false,
@@ -462,6 +464,18 @@ pub const MacosBackend = struct {
     pub fn runLoop(self: *MacosBackend, before_termination: ?macos_c.NshMacMainFn, ctx: ?*anyopaque) void {
         macos_c.macos_run_loop(self.surface, before_termination, ctx);
         self.beginShutdown();
+    }
+
+    pub fn restartDev(self: *MacosBackend) void {
+        if (self.offscreen) {
+            self.dev_restart.store(true, .release);
+        } else macos_c.macos_dispatch_main(self.surface, stopDevOnMain);
+    }
+
+    fn stopDevOnMain(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(ctx.?));
+        self.dev_restart.store(true, .release);
+        macos_c.macos_stop_dev();
     }
 
     pub fn restartRequested(self: *MacosBackend) bool {
@@ -820,6 +834,7 @@ pub const MacosBackend = struct {
             const end = core.trace.now() + 10 * std.time.ns_per_s;
             while (core.trace.now() < end) {
                 self.pumpTest();
+                if (self.dev_restart.load(.acquire)) return error.DevRestart;
                 if ((generation != self.generation) == step.replaced) {
                     const id = macos_c.macos_find_test_editor(self.surface, if (step.text) |t| t.ptr else null, if (step.text) |t| t.len else 0, step.overlay, if (step.inputLabel) |s| s.ptr else null, if (step.showing) |s| s.ptr else null);
                     if (id != 0) {

@@ -139,7 +139,23 @@ const AppState = struct {
     }
 };
 
+const Dev = @import("cli/dev.zig");
+
 pub fn main(init: std.process.Init) !void {
+    startHost(init) catch |err| {
+        if (err != error.DevRestart) return err;
+        // All engine, watcher, storage and AppKit defers have completed.
+        const a = init.arena.allocator();
+        const args = try init.minimal.args.toSlice(a);
+        const argv = try a.alloc([]const u8, args.len);
+        argv[0] = try std.process.executablePathAlloc(init.io, a);
+        for (args[1..], 1..) |arg, i| argv[i] = arg;
+        std.debug.print("[dev] restarting with rebuilt native code\n", .{});
+        return std.process.replace(init.io, .{ .argv = argv });
+    };
+}
+
+fn startHost(init: std.process.Init) !void {
     const alloc = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
@@ -196,6 +212,7 @@ pub fn main(init: std.process.Init) !void {
     var dump_js = false;
     var watch_mode = false;
     var release_build = false;
+    var adapters: std.ArrayList([]const u8) = .empty;
     var dependency_roots: std.ArrayList([]const u8) = .empty;
     var dirs = mini_nsh.js.quickjs.Directories{};
     var host_params: [:0]const u8 = "{}";
@@ -337,6 +354,7 @@ pub fn main(init: std.process.Init) !void {
             i += 1;
             if (bundle != null) return error.InvalidBundleArguments;
             try mini_nsh.js.quickjs.registerNative(args[i]);
+            if (command == .dev) try adapters.append(init.arena.allocator(), args[i]);
         } else if (std.mem.eql(u8, args[i], "--watch")) {
             watch_mode = true;
         } else if (std.mem.eql(u8, args[i], "--screenshot") and i + 1 < args.len) {
@@ -694,17 +712,24 @@ pub fn main(init: std.process.Init) !void {
         }
         defer if (pair) |*windows| windows.deinit();
         if (threaded) backend.?.threaded_test = true;
+        var native_watch = if (command == .dev and watching and entry.?.manifest.zig != null)
+            try Dev.init(init, entry.?, input orelse ".", project_options, adapters.items)
+        else
+            null;
+        defer if (native_watch) |*d| d.files.deinit();
         const start_ns = if (mount_timeout != null) core.trace.now() else 0;
         try eng.startThreadWithScript(hooks);
         var shutdown = Shutdown{ .backend = backend.?, .engine = eng, .pair = if (pair) |*p| p else null };
         defer Shutdown.stop(&shutdown);
         if (watching) {
-            shutdown.watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, shutdown.pair, &shutdown.watch_stop });
+            shutdown.watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, shutdown.pair, &shutdown.watch_stop, if (native_watch) |*d| d else null, backend.? });
+            if (native_watch != null) std.debug.print("[dev] watching native sources\n", .{});
         }
         if (watch_editor) |steps| return backend.?.waitForEditor(steps);
         if (mount_timeout) |ms| return backend.?.waitForMount(start_ns, ms);
         if (child_timeout) |ms| return pair.?.waitForClose(ms, watching);
         backend.?.runLoop(Shutdown.stop, &shutdown);
+        if (backend.?.dev_restart.load(.acquire)) return error.DevRestart;
         if (backend.?.restartRequested()) {
             Shutdown.stop(&shutdown);
             try macos.MacosBackend.relaunch();
@@ -1038,12 +1063,23 @@ pub fn main(init: std.process.Init) !void {
     backend.?.runLoop(null, null);
 }
 
-fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, pair: ?*@import("app_window.zig"), stop: *std.atomic.Value(bool)) void {
+fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, pair: ?*@import("app_window.zig"), stop: *std.atomic.Value(bool), dev: ?*Dev, backend: *macos.MacosBackend) void {
     while (!stop.load(.acquire)) {
         var ts = std.c.timespec{ .sec = 0, .nsec = 250 * 1000 * 1000 };
         _ = std.c.nanosleep(&ts, null);
         if (stop.load(.acquire)) break;
-        if (!watch.changed(io)) continue;
+        const changed = watch.changed(io);
+        if (dev) |d| {
+            if (d.files.changed(io) or (changed and d.failed)) {
+                d.preflight(io, watch) catch |err| {
+                    std.debug.print("[dev] {s}. Keeping the current UI.\n", .{@errorName(err)});
+                    continue;
+                };
+                if (!stop.load(.acquire)) backend.restartDev();
+                return;
+            }
+        }
+        if (!changed) continue;
         var sources = core.diagnostic.Sources{};
         var report = core.diagnostic.Report{};
         const start = if (eng.trace != null) core.trace.now() else 0;

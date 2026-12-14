@@ -64,7 +64,7 @@ fn run(init: std.process.Init, cwd: Str, argv: []const Str) !void {
 
 // Only the SDK, std and builtin can be resolved from the input hash alone.
 // Delegate arbitrary imports and build scripts to Zig's own dependency cache.
-fn singleFile(bytes: Z) bool {
+pub fn singleFile(bytes: Z) bool {
     var lexer = std.zig.Tokenizer.init(bytes);
     while (true) {
         const t = lexer.next();

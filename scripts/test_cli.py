@@ -124,7 +124,25 @@ with tempfile.TemporaryDirectory() as tmp:
     native.write_text(original.replace("value + 1", "value + 2"))
     assert "[zig] built" in cli("dev", root, "--trace", "--headless", "--press", "Tap", "--expect-text", "2").stderr
     app = root / "App.tsx"
-    app.write_text(app.read_text().replace("update(increment)", 'set(increment("bad"))'))
+    starter = app.read_text()
+    app.write_text('import {increment} from "app/native"; import {Text,mount} from "nsh";\n'
+                   'mount(() => <Text>{"step " + increment(0)}</Text>);')
+    # Recovery must prepare a new image without unloading the live dylib.
+    with subprocess.Popen([bin, "dev", root, "--headless", "--watch-editor", '[{"showing":"step 1"}]'],
+                          stderr=subprocess.PIPE, text=True) as child:
+        log = []
+        failed = False
+        for line in child.stderr:
+            log.append(line)
+            if "[dev] watching" in line and not failed:
+                native.write_text("invalid zig")
+            if "Keeping the current UI" in line:
+                failed = True
+                native.write_text(original)
+        assert child.wait(timeout=15) == 0 and failed, log
+        assert "".join(log).count("[dev] restarting") == 1, log
+        assert not list((root / ".nsh").glob("dev-*.nshbc"))
+    app.write_text(starter.replace("update(increment)", 'set(increment("bad"))'))
     result = cli("check", root, "--format", "json", fail=True)
     assert "TS2345" in result.stdout, result.stdout
     native.write_text(original.replace("pub fn increment", """

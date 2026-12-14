@@ -46,11 +46,16 @@ pub const Watch = struct {
         return stat.mtime.nanoseconds;
     }
 
-    fn record(self: *Watch, io: std.Io, file: []const u8) !void {
+    pub fn record(self: *Watch, io: std.Io, file: []const u8) !void {
         if (self.files.contains(file)) return;
         const key = try self.alloc.dupe(u8, file);
         errdefer self.alloc.free(key);
         try self.files.put(self.alloc, key, stamp(io, file));
+    }
+
+    pub fn refresh(self: *Watch, io: std.Io) void {
+        var it = self.files.iterator();
+        while (it.next()) |e| e.value_ptr.* = stamp(io, e.key_ptr.*);
     }
 
     pub fn changed(self: *const Watch, io: std.Io) bool {

@@ -3043,6 +3043,8 @@ void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback) {
     ensure_display_link_running(surface);
 }
 
+void macos_stop_dev(void) { stop_app_loop_cleanly(); }
+
 void macos_dispatch_main(NshMacSurface* surface, NshMacMainFn fn) {
     NshWindowDelegate *owner = surface->delegate;
     dispatch_async(dispatch_get_main_queue(), ^{

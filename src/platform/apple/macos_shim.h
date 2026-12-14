@@ -205,6 +205,7 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
 void macos_trace_begin(NshMacSurface* surface, uint64_t id);
 void macos_trace_end(NshMacSurface* surface);
 void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback);
+void macos_stop_dev(void);
 void macos_dispatch_main(NshMacSurface* surface, NshMacMainFn fn);
 void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* text, size_t len);
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path);
