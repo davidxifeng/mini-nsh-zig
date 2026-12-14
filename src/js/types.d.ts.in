@@ -467,6 +467,8 @@ declare module "nsh" {
     state?: "active" | "inactive" | "followsWindowActiveState";
   }
   export interface Style {
+    accentColor?: Style["color"];
+    verticalAlign?: "baseline" | "text-top" | "text-bottom" | "middle" | "sub" | "super" | number | `${number}px` | `${number}rem` | `${number}%`;
     mixBlendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" |
       "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" |
       "color" | "luminosity" | "plus-darker" | "plus-lighter";
@@ -849,7 +851,7 @@ declare module "nsh" {
     letterSpacing?: number | `${number}em`; numberOfLines?: number;
     textAlign?: "auto" | "left" | "right" | "center" | "justify" | "start" | "end";
     writingDirection?: "auto" | "ltr" | "rtl";
-    verticalAlign?: "baseline" | "text-top" | "text-bottom" | "middle" | "sub" | "super" | number | `${number}px` | `${number}rem` | `${number}%`;
+    fontSmoothing?: "auto" | "antialiased";
     textAlignVertical?: "auto" | "top" | "center" | "bottom";
     textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
     textDecorationLine?: "none" | "underline" | "line-through" | "underline line-through";
@@ -899,6 +901,8 @@ declare module "nsh" {
     accessibilityLabel?: string;
     accessibilityHint?: string | null;
     accessibilityDescription?: string;
+    accessibilityControls?: ViewRef | readonly ViewRef[] | null;
+    accessibilityActiveDescendant?: ViewRef | null;
     accessibilityDescribedBy?: ViewRef | null;
     accessible?: boolean;
     focusable?: boolean;
@@ -968,7 +972,29 @@ declare module "nsh" {
     focus?: TextSelectionEndpoint;
     dragging: boolean;
   }
+  export type BackdropMaterial = "ultraThin" | "thin" | "regular" | "thick" | "chrome";
+  export interface IOSProps {
+    backdropMaterial?: BackdropMaterial | null;
+    scrollEdgeElement?: {scrollView: ViewRef; edge:"top"|"bottom"|"left"|"right"} | null;
+  }
+  export type HeaderSystemItem = "add" | "done" | "close" | "edit" | "compose" | "search" | "share" | "trash" | "save" | "cancel";
+  export type HeaderItem = {
+    key?: string; disabled?: boolean; sharesBackground?: boolean; badge?: string;
+    onPress?: () => void; menu?: readonly import("nsh/desktop").MenuItem[];
+  } & (
+    {systemItem:HeaderSystemItem; label?:string; symbol?:never; title?:never} |
+    {symbol:string; title?:string; label?:string; systemItem?:never} |
+    {label:string; symbol?:never; title?:never; systemItem?:never}
+  );
+  export interface IOSNavPageHostProps extends IOSProps {
+    headerRightSystemItem?: HeaderSystemItem; headerLeftSystemItem?: HeaderSystemItem;
+    headerRightSymbol?: string; headerLeftSymbol?: string;
+    headerRightItems?: readonly HeaderItem[]; headerLeftItems?: readonly HeaderItem[];
+  }
   export interface ViewProps extends CommonProps {
+    copyText?: string;
+    sharedElement?: string;
+    ios?: IOSProps;
     onSelectionChange?: (event: TextSelectionEvent) => void;
     selectable?: boolean;
     macos?: { backdrop?: MacOsBackdrop | null };
@@ -977,7 +1003,7 @@ declare module "nsh" {
       windowControl?: "minimize" | "maximize" | "close";
       windowResize?: "top" | "bottom" | "left" | "right" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
     };
-    children?: JSX.Element | (() => JSX.Element);
+    children?: JSX.Element | (() => JSX.Element) | readonly (JSX.Element | (() => JSX.Element))[];
   }
   export interface TextMetrics {
     width: number;
@@ -1243,7 +1269,7 @@ declare module "nsh" {
     html?:string; src?:string; baseUrl?:string; allowOrigin?:string;
     injectedJavaScript?:string; injectedJavaScriptBeforeContentLoaded?:string;
     userAgent?:string; javaScriptEnabled?:boolean; incognito?:boolean; scrollable?:boolean; zoomable?:boolean;
-    ios?:{allowsBackForwardNavigationGestures?:boolean};
+    ios?:IOSProps & {allowsBackForwardNavigationGestures?:boolean};
     onLoadStart?:(event:WebNavigation)=>void;
     onNavigationStateChange?:(event:WebNavigation)=>void;
     onLoad?:(event:WebNavigation)=>void;
@@ -2061,12 +2087,16 @@ declare module "nsh/base" {
 
   export type RichEditorSelection = RichSelection;
   export interface RichEditorRef extends NodeRef {
+    scrollOffset(): Promise<{x:number;y:number}>;
     focus(): void;
     setSelection(anchor:number,head?:number): void;
     setScrollOffset(offset:{x:number;y:number}): void;
     scrollToPosition(pos:number,options?:{block?:"start"|"center"|"nearest";animated?:boolean}): void;
   }
   export interface RichEditorStyles {
+    selectionHandle?: import("nsh").StyleProp<import("nsh").TextStyle>;
+    selectionHandleStart?: import("nsh").StyleProp<import("nsh").TextStyle>;
+    selectionHandleEnd?: import("nsh").StyleProp<import("nsh").TextStyle>;
     selectedCell?:Style;
     content?: import("nsh").TextStyle;
     selection?: Style;
@@ -2079,7 +2109,7 @@ declare module "nsh/base" {
     marks?: Record<string,import("nsh").TextStyle>;
   }
   export interface RichEditorProps extends Omit<ViewProps,"ref"|"children"|"onSelectionChange">, RichEditorOptions {
-    ref?: (ref:RichEditorRef | null) => void;
+    ref?: import("nsh").Ref<RichEditorRef>;
     editor?: RichEditorSession;
     editable?: boolean;
     autoFocus?: boolean;
@@ -2087,7 +2117,8 @@ declare module "nsh/base" {
     autoCorrect?:boolean;
     autoCapitalize?:"none"|"sentences"|"words"|"characters";
     styles?: RichEditorStyles;
-    classes?: {taskCheckbox?:string;taskCheckmark?:string;selectedCell?:string;tableGrip?:string;
+    classes?: {selectionHandle?:string|null;selectionHandleStart?:string|null;selectionHandleEnd?:string|null;
+      taskCheckbox?:string;taskCheckmark?:string;selectedCell?:string;tableGrip?:string;
       tableResizeHandle?:string;tableDropIndicator?:string;nodes?:Record<string,string>};
     onTableScroll?:()=>void;
     scrollMargin?: {top?:number;bottom?:number};
@@ -2695,6 +2726,7 @@ declare module "nsh/base" {
     animated?: boolean;
   }
   export interface NavPageProps extends ControlProps {
+    ios?: import("nsh").IOSNavPageHostProps;
     statusBar?: StatusBar;
     transitionShader?: NavigationShader;
     title?: string; header?: JSX.Element; children?: JSX.Element;
@@ -2715,6 +2747,7 @@ declare module "nsh/base" {
     sidebar: JSX.Element; content?: JSX.Element; detail: JSX.Element;
     sidebarWidth?: SplitColumnWidth; contentWidth?: SplitColumnWidth;
     columnVisibility?: ColumnVisibility;
+    onColumnVisibilityChange?: (event: {columnVisibility: ColumnVisibility}) => void;
   }
   export function SplitView(props:SplitViewProps): JSX.Element;
   export interface ScrollbarMotion {
@@ -3497,11 +3530,20 @@ declare module "nsh/desktop" {
     placement: WindowPlacement;
     display: Display | null;
   }
+  export type DisplayId = string;
+  export type Backdrop = "none" | "window" | "sidebar" | "popover" | "hud";
+  export type ProgressState = "normal" | "indeterminate" | "paused" | "error";
+  export interface WindowProgress { value?: number | null; state?: ProgressState }
   export interface WindowAttributes {
+    sizeToContent?: boolean | "width" | "height";
+    maximizable?: boolean;
+    taskbar?: boolean;
+    backdrop?: Backdrop;
+    progress?: WindowProgress | null;
     title?: string;
     minSize?: Size | null;
     maxSize?: Size | null;
-    titleBar?: { style: "system" | "hidden"; height?: number };
+    titleBar?: { style: "system" | "hidden"; height?: number; controlsOffset?: {x:number;y:number} | null };
     frame?: "default" | "none";
     transparent?: boolean;
     shadow?: boolean;
@@ -3523,6 +3565,7 @@ declare module "nsh/desktop" {
     kind?: WindowKind;
     parent?: WindowRef | string;
     modal?: boolean;
+    defaultMode?: WindowMode;
     defaultSize?: Size;
     defaultPosition?: DisplayBounds["origin"] | "center" | "parentCenter";
     restoreBounds?: boolean;
@@ -3534,7 +3577,7 @@ declare module "nsh/desktop" {
     closePress: {reason: CloseReason};
     focusChange: {focused: boolean};
     boundsChange: {bounds: DisplayBounds};
-    displayChange: {display: Display | null};
+    displayChange: {display: Display};
     modeChange: {mode: WindowMode; minimized: boolean};
   }
   export interface WindowRef {
@@ -3546,7 +3589,7 @@ declare module "nsh/desktop" {
     set(patch: WindowAttributes): void;
     show(): void;
     hide(): void;
-    center(): void;
+    center(options?: {display?:DisplayId}): void;
     focus(): void;
     close(): void;
     minimize(): void;

@@ -1300,8 +1300,7 @@ export function RichEditor(props) {
     },
     ref:node => {
       if (node) Object.assign(node,{scrollToPosition,setSelection:(a,h=a) => session.run(setTextSelection(a,h))});
-      if (props.ref?.set) props.ref.set(node ?? null);
-      else props.ref?.(node);
+      if (node) publishRef(props.ref,node);
     }
   });
   hostControl(editor,typing,{

@@ -212,7 +212,7 @@ function notifyState(w,prev,next) {
   if (moved || resized) emit(w,"boundsChange",{bounds});
   if (prev.focused !== next.focused) emit(w,"focusChange",{focused:next.focused});
   if (prev.mode !== next.mode || prev.minimized !== next.minimized) emit(w,"modeChange",{mode:next.mode,minimized:next.minimized});
-  if (prev.display?.id !== next.display?.id) emit(w,"displayChange",{display:next.display});
+  if (next.display && prev.display?.id !== next.display.id) emit(w,"displayChange",{display:next.display});
 }
 function closeChildren(parent) {
   for (const child of [...byID.values()])
