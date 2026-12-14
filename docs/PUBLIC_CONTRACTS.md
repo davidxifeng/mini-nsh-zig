@@ -4,7 +4,7 @@ The case files come from Native Shell `d9266d3fc286fed2facaf1702803fdcae1a6b7c9`
 
 ## Namespace and declaration names
 
-Each fraction counts shared names over the reference set within that row. The live probe runs the same namespace imports in `nsh test` and headless Zig. Zig must return identical names from TSX and from NSHB after removing the source. The global row probes reference-declared values on `globalThis`. `If` and `Each` have compiler support in Zig even though they are absent on the global object. The test-only `nsh/test` module is included only in the declaration comparison. Extra live names belong to Zig. A matching name alone establishes neither a matching signature nor matching behavior.
+Each fraction counts shared names over the reference set within that row. The live probe runs the same namespace imports in `nsh test` and headless Zig. Zig must return identical names from TSX and from NSHB after removing the source. The global row probes reference-declared values on `globalThis`. The probe counts `If` and `Each` as values, independently of compiler support for their JSX forms. The test-only `nsh/test` module is included only in the declaration comparison. Extra live names belong to Zig. A matching name alone establishes neither a matching signature nor matching behavior.
 
 | Scope | Live | Extra live | Declared values | Declared types |
 | --- | ---: | ---: | ---: | ---: |
