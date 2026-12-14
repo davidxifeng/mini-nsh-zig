@@ -49,111 +49,116 @@ static void tcp_fail(MiniTransport *bank, MiniTCP *socket, NSString *code) {
 }
 
 int nsh_tcp_open(void *ptr, uint32_t token, const char *host, uint16_t port) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        if (!bank.user || !nsh_tcp_granted(bank.rules, host, port)) return HttpDenied;
-        if (bank.testPort >= 0 && (bank.testPort != port || strcmp(host, "127.0.0.1"))) return HttpDenied;
-        if (bank.tcp.count >= 32 || bank.tcp[@(token)]) return SocketQuota;
-        if (!bank.tcp) {
-            bank.tcp = [NSMutableDictionary new];
-            bank.tcpQueue = dispatch_queue_create("mini-nsh.tcp", DISPATCH_QUEUE_SERIAL);
-        }
-        NSString *name = [NSString stringWithUTF8String:host];
-        if ([name hasPrefix:@"["] && [name hasSuffix:@"]"])
-            name = [name substringWithRange:NSMakeRange(1, name.length - 2)];
-        nw_endpoint_t endpoint = nw_endpoint_create_host(name.UTF8String, @(port).stringValue.UTF8String);
-        if (!endpoint) return HttpError;
-        nw_parameters_t config = nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,
-                                                                  NW_PARAMETERS_DEFAULT_CONFIGURATION);
-        MiniTCP *socket = [MiniTCP new];
-        socket.connection = nw_connection_create(endpoint, config);
-        if (!socket.connection) return HttpError;
-        socket.token = @(token);
-        bank.tcp[socket.token] = socket;
-        __weak MiniTCP *weakSocket = socket;
-        __weak MiniTransport *weakBank = bank;
-        socket.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, bank.tcpQueue);
-        dispatch_source_set_event_handler(socket.timer, ^{
-            MiniTransport *owner = weakBank;
-            MiniTCP *s = weakSocket;
-            @synchronized (owner) {
-                if (!tcp_active(owner, s)) return;
-                NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-                if ((s.connecting && s.connecting <= now) || (s.reading && s.reading <= now) ||
-                    (s.writing && s.writing <= now)) tcp_fail(owner, s, @"ETIMEDOUT");
-                else [s arm];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            if (!bank.user || !nsh_tcp_granted(bank.rules, host, port)) return HttpDenied;
+            if (bank.testPort >= 0 && (bank.testPort != port || strcmp(host, "127.0.0.1"))) return HttpDenied;
+            if (bank.tcp.count >= 32 || bank.tcp[@(token)]) return SocketQuota;
+            if (!bank.tcp) {
+                bank.tcp = [NSMutableDictionary new];
+                bank.tcpQueue = dispatch_queue_create("mini-nsh.tcp", dispatch_queue_attr_make_with_autorelease_frequency(
+                    DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
             }
-        });
-        socket.connecting = NSProcessInfo.processInfo.systemUptime + 30;
-        [socket arm];
-        dispatch_activate(socket.timer);
-        nw_connection_set_queue(socket.connection, bank.tcpQueue);
-        nw_connection_set_state_changed_handler(socket.connection, ^(nw_connection_state_t state, nw_error_t e) {
-            MiniTransport *owner = weakBank;
-            MiniTCP *s = weakSocket;
-            @synchronized (owner) {
-                if (!tcp_active(owner, s)) return;
-                if (state == nw_connection_state_ready && s.connecting) {
-                    s.connecting = 0;
-                    [s arm];
-                    [owner enqueue:s kind:TcpReady data:nil];
-                } else if (state == nw_connection_state_failed || (state == nw_connection_state_waiting && e)) {
-                    tcp_fail(owner, s, tcp_error(e));
+            NSString *name = [NSString stringWithUTF8String:host];
+            if ([name hasPrefix:@"["] && [name hasSuffix:@"]"])
+                name = [name substringWithRange:NSMakeRange(1, name.length - 2)];
+            nw_endpoint_t endpoint = nw_endpoint_create_host(name.UTF8String, @(port).stringValue.UTF8String);
+            if (!endpoint) return HttpError;
+            nw_parameters_t config = nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,
+                                                                      NW_PARAMETERS_DEFAULT_CONFIGURATION);
+            MiniTCP *socket = [MiniTCP new];
+            socket.connection = nw_connection_create(endpoint, config);
+            if (!socket.connection) return HttpError;
+            socket.token = @(token);
+            bank.tcp[socket.token] = socket;
+            __weak MiniTCP *weakSocket = socket;
+            __weak MiniTransport *weakBank = bank;
+            socket.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, bank.tcpQueue);
+            dispatch_source_set_event_handler(socket.timer, ^{
+                MiniTransport *owner = weakBank;
+                MiniTCP *s = weakSocket;
+                @synchronized (owner) {
+                    if (!tcp_active(owner, s)) return;
+                    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+                    if ((s.connecting && s.connecting <= now) || (s.reading && s.reading <= now) ||
+                        (s.writing && s.writing <= now)) tcp_fail(owner, s, @"ETIMEDOUT");
+                    else [s arm];
                 }
-            }
-        });
-        nw_connection_start(socket.connection);
-        return 0;
+            });
+            socket.connecting = NSProcessInfo.processInfo.systemUptime + 30;
+            [socket arm];
+            dispatch_activate(socket.timer);
+            nw_connection_set_queue(socket.connection, bank.tcpQueue);
+            nw_connection_set_state_changed_handler(socket.connection, ^(nw_connection_state_t state, nw_error_t e) {
+                MiniTransport *owner = weakBank;
+                MiniTCP *s = weakSocket;
+                @synchronized (owner) {
+                    if (!tcp_active(owner, s)) return;
+                    if (state == nw_connection_state_ready && s.connecting) {
+                        s.connecting = 0;
+                        [s arm];
+                        [owner enqueue:s kind:TcpReady data:nil];
+                    } else if (state == nw_connection_state_failed || (state == nw_connection_state_waiting && e)) {
+                        tcp_fail(owner, s, tcp_error(e));
+                    }
+                }
+            });
+            nw_connection_start(socket.connection);
+            return 0;
+        }
     }
 }
 
 bool nsh_tcp_io(void *ptr, uint32_t token, unsigned op, const char *data, size_t len) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        MiniTCP *socket = bank.tcp[@(token)];
-        if (!socket) return false;
-        if (op == 3) {
-            [bank.tcp removeObjectForKey:socket.token];
-            [socket stop];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            MiniTCP *socket = bank.tcp[@(token)];
+            if (!socket) return false;
+            if (op == 3) {
+                [bank.tcp removeObjectForKey:socket.token];
+                [socket stop];
+                return true;
+            }
+            if (socket.connecting || len > 1024 * 1024) return false;
+            __weak MiniTransport *weakBank = bank;
+            __weak MiniTCP *weakSocket = socket;
+            NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 30;
+            if (op == 1 && !socket.reading && len) {
+                socket.reading = deadline;
+                [socket arm];
+                nw_connection_receive(socket.connection, 1, (uint32_t)len, ^(dispatch_data_t content,
+                    nw_content_context_t context, bool done, nw_error_t e) {
+                    MiniTransport *owner = weakBank;
+                    MiniTCP *s = weakSocket;
+                    @synchronized (owner) {
+                        if (!tcp_active(owner, s)) return;
+                        s.reading = 0;
+                        [s arm];
+                        if (content && dispatch_data_get_size(content))
+                            [owner enqueue:s kind:TcpRead data:(NSData *)content];
+                        if (e) tcp_fail(owner, s, tcp_error(e));
+                        else if (done) [owner enqueue:s kind:TcpEnd data:nil];
+                    }
+                });
+            } else if (op == 2 && !socket.writing && data) {
+                socket.writing = deadline;
+                [socket arm];
+                dispatch_data_t bytes = dispatch_data_create(data, len, bank.tcpQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+                nw_connection_send(socket.connection, bytes, NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t e) {
+                    MiniTransport *owner = weakBank;
+                    MiniTCP *s = weakSocket;
+                    @synchronized (owner) {
+                        if (!tcp_active(owner, s)) return;
+                        s.writing = 0;
+                        [s arm];
+                        if (e) tcp_fail(owner, s, tcp_error(e));
+                        else [owner enqueue:s kind:TcpWritten data:nil];
+                    }
+                });
+            } else return false;
             return true;
         }
-        if (socket.connecting || len > 1024 * 1024) return false;
-        __weak MiniTransport *weakBank = bank;
-        __weak MiniTCP *weakSocket = socket;
-        NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 30;
-        if (op == 1 && !socket.reading && len) {
-            socket.reading = deadline;
-            [socket arm];
-            nw_connection_receive(socket.connection, 1, (uint32_t)len, ^(dispatch_data_t content,
-                nw_content_context_t context, bool done, nw_error_t e) {
-                MiniTransport *owner = weakBank;
-                MiniTCP *s = weakSocket;
-                @synchronized (owner) {
-                    if (!tcp_active(owner, s)) return;
-                    s.reading = 0;
-                    [s arm];
-                    if (content && dispatch_data_get_size(content))
-                        [owner enqueue:s kind:TcpRead data:(NSData *)content];
-                    if (e) tcp_fail(owner, s, tcp_error(e));
-                    else if (done) [owner enqueue:s kind:TcpEnd data:nil];
-                }
-            });
-        } else if (op == 2 && !socket.writing && data) {
-            socket.writing = deadline;
-            [socket arm];
-            dispatch_data_t bytes = dispatch_data_create(data, len, bank.tcpQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-            nw_connection_send(socket.connection, bytes, NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t e) {
-                MiniTransport *owner = weakBank;
-                MiniTCP *s = weakSocket;
-                @synchronized (owner) {
-                    if (!tcp_active(owner, s)) return;
-                    s.writing = 0;
-                    [s arm];
-                    if (e) tcp_fail(owner, s, tcp_error(e));
-                    else [owner enqueue:s kind:TcpWritten data:nil];
-                }
-            });
-        } else return false;
-        return true;
     }
 }

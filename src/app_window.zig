@@ -173,6 +173,7 @@ fn start(self: *Pair, title: [:0]const u8) !void {
     surface.threaded_test = self.main.threaded_test;
     const engine = try Engine.init(alloc, .{ .w = w, .h = h }, self.main.engine_ptr.?.text_engine, surface.sink());
     errdefer engine.deinit();
+    errdefer surface.beginShutdown();
     surface.attachEngine(engine);
     try engine.startThreadWithScript(self.active.secondary.hooks());
     self.child = .{ .surface = surface, .engine = engine };

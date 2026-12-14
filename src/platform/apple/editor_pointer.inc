@@ -62,6 +62,7 @@ static int editor_char_kind(NSString *text,NSRange r) {
     return at;
 }
 - (NSDictionary *)hitText:(NSPoint)p flags:(NSEventModifierFlags)flags {
+    if (!self.host.surfacePtr) return nil;
     NSUInteger at = [self characterUnder:p];
     if (at == NSNotFound) return nil;
     NSPoint origin = self.textContainerOrigin;

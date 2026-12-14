@@ -148,31 +148,35 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
 #include "tcp.inc"
 
 void *nsh_http_create(void *user, HttpWake wake, uint64_t *id) {
-    MiniTransport *bank = [MiniTransport new];
-    int32_t port;
-    bank.rules = nsh_http_setup(user, id, &port);
-    bank.testPort = port;
-    bank.user = user;
-    bank.wake = wake;
-    bank.wakeID = *id;
-    bank.active = [NSMutableDictionary new];
-    bank.events = [NSMutableArray new];
-    return (__bridge_retained void *)bank;
+    @autoreleasepool {
+        MiniTransport *bank = [MiniTransport new];
+        int32_t port;
+        bank.rules = nsh_http_setup(user, id, &port);
+        bank.testPort = port;
+        bank.user = user;
+        bank.wake = wake;
+        bank.wakeID = *id;
+        bank.active = [NSMutableDictionary new];
+        bank.events = [NSMutableArray new];
+        return (__bridge_retained void *)bank;
+    }
 }
 
 void nsh_http_destroy(void *ptr) {
-    MiniTransport *bank = (__bridge_transfer MiniTransport *)ptr;
-    @synchronized (bank) {
-        bank.user = NULL;
-        for (MiniTCP *socket in bank.tcp.objectEnumerator) [socket stop];
-        [bank.tcp removeAllObjects];
-        bank.rules = NULL;
-        for (MiniExchange *exchange in bank.active.objectEnumerator) [exchange closeUpload];
-        [bank.active removeAllObjects];
-        [bank.events removeAllObjects];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge_transfer MiniTransport *)ptr;
+        @synchronized (bank) {
+            bank.user = NULL;
+            for (MiniTCP *socket in bank.tcp.objectEnumerator) [socket stop];
+            [bank.tcp removeAllObjects];
+            bank.rules = NULL;
+            for (MiniExchange *exchange in bank.active.objectEnumerator) [exchange closeUpload];
+            [bank.active removeAllObjects];
+            [bank.events removeAllObjects];
+        }
+        [bank.session invalidateAndCancel];
+        bank.session = nil;
     }
-    [bank.session invalidateAndCancel];
-    bank.session = nil;
 }
 
 int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, const void *body, size_t size) {
@@ -227,7 +231,8 @@ int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, cons
                         if (!input || !output) return HttpError;
                         request.HTTPBodyStream = input;
                         exchange.output = output;
-                        exchange.writer = dispatch_queue_create("mini-nsh.upload", DISPATCH_QUEUE_SERIAL);
+                        exchange.writer = dispatch_queue_create("mini-nsh.upload", dispatch_queue_attr_make_with_autorelease_frequency(
+                DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
                         dispatch_async(exchange.writer, ^{ [output open]; });
                     }
                     exchange.task = [bank.session dataTaskWithRequest:request];
@@ -247,67 +252,75 @@ int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, cons
 // One outstanding JS read per request. The bound stream blocks only its
 // writer queue when NSURLSession slows down, never the VM or delegate.
 void nsh_http_upload(void *ptr, uint32_t token, const void *bytes, size_t size, bool done) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        MiniExchange *exchange = bank.active[@(token)];
-        NSOutputStream *output = exchange.output;
-        if (!output) return;
-        if (done) { [exchange closeUpload]; return; }
-        NSData *chunk = [NSData dataWithBytes:bytes length:size];
-        dispatch_async(exchange.writer, ^{
-            const uint8_t *data = chunk.bytes;
-            NSUInteger offset = 0;
-            while (offset < chunk.length) {
-                NSInteger n = [output write:data+offset maxLength:chunk.length-offset];
-                if (n <= 0) break;
-                offset += n;
-            }
-            @synchronized (bank) {
-                if (bank.active[@(token)] != exchange || !exchange.output) return;
-                if (offset < chunk.length) {
-                    [bank enqueue:exchange kind:HttpError data:[@"Body write failed" dataUsingEncoding:NSUTF8StringEncoding]];
-                    [exchange.task cancel];
-                } else [bank enqueue:exchange kind:HttpBodyWanted data:nil];
-            }
-        });
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            MiniExchange *exchange = bank.active[@(token)];
+            NSOutputStream *output = exchange.output;
+            if (!output) return;
+            if (done) { [exchange closeUpload]; return; }
+            NSData *chunk = [NSData dataWithBytes:bytes length:size];
+            dispatch_async(exchange.writer, ^{
+                const uint8_t *data = chunk.bytes;
+                NSUInteger offset = 0;
+                while (offset < chunk.length) {
+                    NSInteger n = [output write:data+offset maxLength:chunk.length-offset];
+                    if (n <= 0) break;
+                    offset += n;
+                }
+                @synchronized (bank) {
+                    if (bank.active[@(token)] != exchange || !exchange.output) return;
+                    if (offset < chunk.length) {
+                        [bank enqueue:exchange kind:HttpError data:[@"Body write failed" dataUsingEncoding:NSUTF8StringEncoding]];
+                        [exchange.task cancel];
+                    } else [bank enqueue:exchange kind:HttpBodyWanted data:nil];
+                }
+            });
+        }
     }
 }
 
 void nsh_http_cancel(void *ptr, uint32_t token) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        MiniExchange *exchange = bank.active[@(token)];
-        if ([exchange isKindOfClass:MiniSocket.class]) bank.socketCount--;
-        [bank.active removeObjectForKey:@(token)];
-        [exchange.task cancel];
-        [exchange closeUpload];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            MiniExchange *exchange = bank.active[@(token)];
+            if ([exchange isKindOfClass:MiniSocket.class]) bank.socketCount--;
+            [bank.active removeObjectForKey:@(token)];
+            [exchange.task cancel];
+            [exchange closeUpload];
+        }
     }
 }
 
 void nsh_http_consumed(void *ptr, uint32_t token, size_t count) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        MiniExchange *exchange = bank.active[@(token)];
-        exchange.unread -= MIN(exchange.unread, count);
-        if ([exchange isKindOfClass:MiniSocket.class]) {
-            MiniSocket *socket = (MiniSocket *)exchange;
-            if (socket.messages) socket.messages--;
-            [bank readSocket:socket];
-        } else if (exchange.suspended && exchange.unread < highWater / 2) {
-            exchange.suspended = NO;
-            [exchange.task resume];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            MiniExchange *exchange = bank.active[@(token)];
+            exchange.unread -= MIN(exchange.unread, count);
+            if ([exchange isKindOfClass:MiniSocket.class]) {
+                MiniSocket *socket = (MiniSocket *)exchange;
+                if (socket.messages) socket.messages--;
+                [bank readSocket:socket];
+            } else if (exchange.suspended && exchange.unread < highWater / 2) {
+                exchange.suspended = NO;
+                [exchange.task resume];
+            }
         }
     }
 }
 
 bool nsh_http_pending(void *ptr) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        if (bank.active.count || bank.events.count) return true;
-        for (MiniTCP *socket in bank.tcp.objectEnumerator) {
-            if (socket.connecting || socket.reading || socket.writing) return true;
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            if (bank.active.count || bank.events.count) return true;
+            for (MiniTCP *socket in bank.tcp.objectEnumerator) {
+                if (socket.connecting || socket.reading || socket.writing) return true;
+            }
+            return false;
         }
-        return false;
     }
 }
 
@@ -391,15 +404,17 @@ bool nsh_socket_send(void *ptr, uint32_t token, bool text, const void *data, siz
 }
 
 void nsh_socket_close(void *ptr, uint32_t token, uint16_t code, const void *reason, size_t len) {
-    MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) {
-        MiniSocket *socket = (MiniSocket *)bank.active[@(token)];
-        if (![socket isKindOfClass:MiniSocket.class] || socket.closing) return;
-        socket.closing = YES;
-        NSURLSessionWebSocketTask *ws = (NSURLSessionWebSocketTask *)socket.task;
-        if (!socket.opened) {
-            [bank finishSocket:socket code:0 reason:nil error:nil];
-            [ws cancel];
-        } else [ws cancelWithCloseCode:code reason:[NSData dataWithBytes:reason length:len]];
+    @autoreleasepool {
+        MiniTransport *bank = (__bridge MiniTransport *)ptr;
+        @synchronized (bank) {
+            MiniSocket *socket = (MiniSocket *)bank.active[@(token)];
+            if (![socket isKindOfClass:MiniSocket.class] || socket.closing) return;
+            socket.closing = YES;
+            NSURLSessionWebSocketTask *ws = (NSURLSessionWebSocketTask *)socket.task;
+            if (!socket.opened) {
+                [bank finishSocket:socket code:0 reason:nil error:nil];
+                [ws cancel];
+            } else [ws cancelWithCloseCode:code reason:[NSData dataWithBytes:reason length:len]];
+        }
     }
 }

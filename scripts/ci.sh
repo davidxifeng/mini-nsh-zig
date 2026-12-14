@@ -166,6 +166,10 @@ test "$(grep -c 'trigger=scroll .*outer_layout=false' .cache/list-trace.log)" -e
 echo "== offscreen AppKit =="
 "$ZIG" build smoke
 
+echo "== detach editor during scroll and close with a pending wheel gesture =="
+"$app" --smoke-test --tsx tests/compat/EditorDetach.tsx --wheel-id "page drag 0 60" \
+  --press-id toggle --expect-text removed --press-id toggle --expect-text mounted --wheel-id "page drag 0 30"
+
 echo "== offscreen input, including autoFocus =="
 "$app" --smoke-test --tsx tests/compat/Input.tsx --focus-id query --fill-id 'query abc' \
   --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle

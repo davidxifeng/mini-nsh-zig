@@ -251,7 +251,7 @@ struct NshMacSurface {
     float graphRate, preferredRate;
     BOOL gpuPending;
     BOOL displayLinkRunning;
-    BOOL playing;
+    BOOL playing, disconnected;
     void* userdata;
     id keyMonitor;
     uint32_t keyObservers;
@@ -344,7 +344,7 @@ static void begin_hold(NshHostView *source, NshHostView *tap) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay),dispatch_get_main_queue(),^{
         NshHeldPress *live = pending;
         NshHostView *v = live.source;
-        if (!v.isPressed || !v.window || v.disabled || !v.listenLong || v.surfacePtr->held != live) return;
+        if (!v.isPressed || !v.window || v.disabled || !v.listenLong || !v.surfacePtr || v.surfacePtr->held != live) return;
         live.fired = YES;
         send_press(v,nil,NshHold);
     });
@@ -1311,18 +1311,29 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 #include "gpu.inc"
 #include "canvas.inc"
 
-void macos_surface_destroy(NshMacSurface* surface) {
-    if (!surface) return;
-    macos_perf_configure(surface,false,0);
-    surface->mouse = nil;
+// Runs on the main thread before engine shutdown. Keep the delegate
+// object stable until the submitting thread has joined. Queued work owns
+// the delegate, never the native surface or the Zig backend.
+void macos_surface_disconnect(NshMacSurface *surface) {
+    if (!surface || surface->disconnected) return;
+    surface->disconnected = YES;
+    surface->playing = NO;
     surface->held = nil;
-    surface->preparedInput = nil;
-    surface->animatedPins = nil;
-    surface->pins = nil;
-    // The VM can already be gone. Resigning selection must not post input.
+    surface->delegate.surface = NULL;
+    surface->window.delegate = nil;
+    surface->drops.surface = NULL;
     surface->on_input = NULL;
-    [surface->selection clear];
-    surface->selection = nil;
+    surface->on_press = NULL;
+    surface->on_hover = NULL;
+    surface->on_focus = NULL;
+    surface->on_frame = NULL;
+    surface->on_scroll = NULL;
+    surface->on_resize = NULL;
+    surface->userdata = NULL;
+    surface->beforeTermination = NULL;
+    surface->terminationContext = NULL;
+    if (surface->childClose && !surface->offscreen) [surface->window orderOut:nil];
+    surface->childClose = NULL;
     if (surface->on_displays) {
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate
             name:NSApplicationDidChangeScreenParametersNotification object:nil];
@@ -1354,18 +1365,28 @@ void macos_surface_destroy(NshMacSurface* surface) {
         CVDisplayLinkRelease(surface->displayLink);
         surface->displayLink = NULL;
     }
-    // Already queued display blocks retain the delegate. Invalidate their
-    // main-thread lookup before releasing the C surface.
+}
+
+void macos_surface_destroy(NshMacSurface* surface) {
+    if (!surface) return;
+    macos_surface_disconnect(surface);
+    macos_perf_configure(surface,false,0);
+    surface->mouse = nil;
+    surface->held = nil;
+    surface->preparedInput = nil;
+    surface->animatedPins = nil;
+    surface->pins = nil;
+    [surface->selection clear];
+    surface->selection = nil;
     for (NshHostView *view in surface->views.allValues) {
         component_remove(view);
-        view.editor.host = nil;
+        [view.editor detachHost];
         view.richView.host = nil;
+        view.textField.delegate = nil;
+        view.inputArea.delegate = nil;
+        view.surfacePtr = NULL;
     }
-    surface->drops.surface = NULL;
     surface->drops = nil;
-    surface->delegate.surface = NULL;
-    surface->window.delegate = nil;
-    if (surface->childClose && !surface->offscreen) [surface->window orderOut:nil];
     surface->delegate = nil;
     [surface->animatingViews removeAllObjects];
     surface->animatingViews = nil;
@@ -1386,6 +1407,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->menus = nil;
     surface->eventRoot = nil;
     surface->pointerRoot = nil;
+    surface->wheelRoot = nil;
     surface->root_view = nil;
     surface->window = nil;
     free(surface);
@@ -1607,7 +1629,8 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         cancel_touch(surface, v);
         [surface->dirtyInputs removeObject:v];
         v.inputArea.delegate = nil;
-        v.editor.host = nil;
+        v.textField.delegate = nil;
+        [v.editor detachHost];
         v.richView.host = nil;
         if (v.tagKind == 10 || v.tagKind == 5) surface->popupCount--;
         if (v.gestures) surface->gestureCount--;
@@ -1632,6 +1655,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         }
         v.imageLayerDelegate = nil;
         detach_view(surface, v);
+        v.surfacePtr = NULL;
         [surface->views removeObjectForKey:@(node_id)];
     }
 }
@@ -2672,8 +2696,10 @@ void macos_view_set_events(
         // DOM insertion and layout finish later in this mount transaction.
         // Only change first responder inside an already active key window.
         __weak NshHostView *target = v;
+        __weak NshWindowDelegate *owner = surface->delegate;
         dispatch_async(dispatch_get_main_queue(), ^{
             NshHostView *host = target;
+            if (!owner.surface || host.surfacePtr != owner.surface || !host.autoFocus) return;
             NSView *input = (NSView *)host.inputArea ?: host.textField;
             if (host.textField.enabled && input.window.isKeyWindow && !input.isHiddenOrHasHiddenAncestor)
                 [input.window makeFirstResponder:input];
@@ -2852,6 +2878,7 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id, bool focused)
     __weak NshWindowDelegate *owner = surface->delegate;
     dispatch_async(dispatch_get_main_queue(), ^{
         NshHostView *v = target;
+        if (!owner.surface || v.surfacePtr != owner.surface) return;
         if (!focused) {
             // Run in the same queue as focus. A delayed ref.blur() cannot
             // end a different field's editing, even with a shared field editor.
@@ -3016,8 +3043,12 @@ void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback) {
     ensure_display_link_running(surface);
 }
 
-void macos_dispatch_main(NshMacMainFn fn, void* ctx) {
-    dispatch_async_f(dispatch_get_main_queue(), ctx, fn);
+void macos_dispatch_main(NshMacSurface* surface, NshMacMainFn fn) {
+    NshWindowDelegate *owner = surface->delegate;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NshMacSurface *live = owner.surface;
+        if (live && live->userdata) fn(live->userdata);
+    });
 }
 
 // Test surfaces never enter the application event loop. Capture the actual

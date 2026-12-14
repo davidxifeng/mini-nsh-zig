@@ -4,6 +4,7 @@ These items do not block M4.1. P1 targets macOS correctness or product workflows
 
 | Priority | Work | Next comparison |
 | --- | --- | --- |
+| P1 | M5 rich text thread isolation | Keep TextKit 1 layout stacks local to each engine call with background layout disabled. Only immutable attributed strings and value geometry may cross to AppKit. Run Main Thread Checker and TSan during concurrent measure, reload and window close. Compare CoreText line and attachment geometry before moving off TextKit. |
 | P1 | RichEditor complex structural transactions | Cross-table and isolating edits, custom schema marks, collaborative rebase, composition and history for structural commands without step maps. |
 | P1 | Native transfer and editing | Embedded HTML, WebArchive and RTF images, file promises during reload, signed sandbox and real Finder, Safari and Mail input in M5. |
 | P1 | Streams edge cases | Both branches of `tee()` and cancellation or errors during `pipeThrough()`. |

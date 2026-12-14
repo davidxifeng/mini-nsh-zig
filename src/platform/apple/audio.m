@@ -205,60 +205,71 @@ static double readBytes(NSData *data, MiniClip *clip, NSUInteger budget) {
 @end
 
 void *nsh_audio_create(bool silent, void *user, AudioWake wake, uint64_t wakeID) {
-    MiniSpeaker *bank = [MiniSpeaker new];
-    bank.queue = dispatch_queue_create("mini-nsh.audio", DISPATCH_QUEUE_SERIAL);
-    bank.silent = silent;
-    bank.user = user;
-    bank.wake = wake;
-    bank.wakeID = wakeID;
-    bank.ready = [NSMutableArray new];
-    bank.handles = [NSMutableDictionary new];
-    bank.clips = [NSMutableDictionary new];
-    bank.voices = [NSMutableArray new];
-    return (__bridge_retained void *)bank;
+    @autoreleasepool {
+        MiniSpeaker *bank = [MiniSpeaker new];
+        bank.queue = dispatch_queue_create("mini-nsh.audio", dispatch_queue_attr_make_with_autorelease_frequency(
+                    DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
+        bank.silent = silent;
+        bank.user = user;
+        bank.wake = wake;
+        bank.wakeID = wakeID;
+        bank.ready = [NSMutableArray new];
+        bank.handles = [NSMutableDictionary new];
+        bank.clips = [NSMutableDictionary new];
+        bank.voices = [NSMutableArray new];
+        return (__bridge_retained void *)bank;
+    }
 }
 
 void nsh_audio_destroy(void *context) {
-    MiniSpeaker *bank = (__bridge_transfer MiniSpeaker *)context;
-    // Disconnect before the VM goes away. Never join a slow decoder on
-    // reload. A running job can only retain its own bank and immutable bytes.
-    @synchronized (bank) { bank.user = NULL; }
-    for (MiniRecording *record in bank.handles.allValues) {
-        record.cancelled = YES;
-        if (!record.pending) [record.player stop];
+    @autoreleasepool {
+        MiniSpeaker *bank = (__bridge_transfer MiniSpeaker *)context;
+        // Disconnect before the VM goes away. Never join a slow decoder on
+        // reload. A running job can only retain its own bank and immutable bytes.
+        @synchronized (bank) { bank.user = NULL; }
+        for (MiniRecording *record in bank.handles.allValues) {
+            record.cancelled = YES;
+            if (!record.pending) [record.player stop];
+        }
+        [bank.handles removeAllObjects];
+        dispatch_async(bank.queue, ^{ [bank.engine stop]; });
     }
-    [bank.handles removeAllObjects];
-    dispatch_async(bank.queue, ^{ [bank.engine stop]; });
 }
 
 bool nsh_audio_pending(void *context) {
-    return [(__bridge MiniSpeaker *)context pending] != 0;
+    @autoreleasepool {
+        return [(__bridge MiniSpeaker *)context pending] != 0;
+    }
 }
 
 void nsh_audio_reserve(void *context, uint32_t handle, bool sound) {
-    MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
-    MiniRecording *record = [MiniRecording new];
-    record.pending = YES;
-    record.sound = sound;
-    bank.pending++;
-    bank.handles[@(handle)] = record;
+    @autoreleasepool {
+        MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
+        MiniRecording *record = [MiniRecording new];
+        record.pending = YES;
+        record.sound = sound;
+        bank.pending++;
+        bank.handles[@(handle)] = record;
+    }
 }
 
 // Only the engine thread looks up handles and enters JS. Worker completions
 // carry just ids, batched into one wake until the engine drains them.
 void nsh_audio_drain(void *context, AudioReceive receive, void *user) {
-    MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
-    NSArray *ready;
-    @synchronized (bank) {
-        ready = bank.ready;
-        bank.ready = [NSMutableArray new];
-    }
-    for (NSNumber *handle in ready) {
-        MiniRecording *record = bank.handles[handle];
-        if (!record.pending) continue;
-        record.pending = NO;
-        bank.pending--;
-        receive(user, handle.unsignedIntValue, record.duration);
+    @autoreleasepool {
+        MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
+        NSArray *ready;
+        @synchronized (bank) {
+            ready = bank.ready;
+            bank.ready = [NSMutableArray new];
+        }
+        for (NSNumber *handle in ready) {
+            MiniRecording *record = bank.handles[handle];
+            if (!record.pending) continue;
+            record.pending = NO;
+            bank.pending--;
+            receive(user, handle.unsignedIntValue, record.duration);
+        }
     }
 }
 
@@ -272,72 +283,76 @@ static void publish(MiniSpeaker *bank, MiniRecording *record, uint32_t handle, s
 }
 
 void nsh_audio_open(void *context, uint32_t handle, const uint8_t *bytes, size_t length) {
-    MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
-    MiniRecording *record = bank.handles[@(handle)];
-    if (!record) return; // disposed during a granted file read
-    BOOL allowed;
-    @synchronized (bank) {
-        allowed = (!record.sound || length <= (8 << 20)) && length <= (64 << 20) - bank.queuedBytes;
-        if (allowed) bank.queuedBytes += length;
-    }
-    if (!allowed) {
-        record.duration = AudioQuotaError;
-        publish(bank, record, handle, 0);
-        return;
-    }
-    NSData *data = [NSData dataWithBytes:bytes length:length];
-    dispatch_async(bank.queue, ^{
-        @autoreleasepool {
-            @try {
-                if (!record.cancelled) [bank load:record from:data sound:record.sound];
-            } @catch (NSException *exception) { record.duration = AudioDecodeError; }
-            publish(bank, record, handle, length);
+    @autoreleasepool {
+        MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
+        MiniRecording *record = bank.handles[@(handle)];
+        if (!record) return; // disposed during a granted file read
+        BOOL allowed;
+        @synchronized (bank) {
+            allowed = (!record.sound || length <= (8 << 20)) && length <= (64 << 20) - bank.queuedBytes;
+            if (allowed) bank.queuedBytes += length;
         }
-    });
+        if (!allowed) {
+            record.duration = AudioQuotaError;
+            publish(bank, record, handle, 0);
+            return;
+        }
+        NSData *data = [NSData dataWithBytes:bytes length:length];
+        dispatch_async(bank.queue, ^{
+            @autoreleasepool {
+                @try {
+                    if (!record.cancelled) [bank load:record from:data sound:record.sound];
+                } @catch (NSException *exception) { record.duration = AudioDecodeError; }
+                publish(bank, record, handle, length);
+            }
+        });
+    }
 }
 
 double nsh_audio_command(void *context, uint32_t handle, enum AudioOperation op,
                          double value, double rate, bool loop) {
-    MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
-    MiniRecording *record = bank.handles[@(handle)];
-    if (!record) return AudioDecodeError;
-    if (op == AudioDuration) return record.duration;
-    if (op == AudioRelease) {
-        [bank.handles removeObjectForKey:@(handle)];
-        record.cancelled = YES;
-        if (record.pending) bank.pending--;
-        else [record.player stop];
-        dispatch_async(bank.queue, ^{
-            MiniClip *clip = record.clip;
-            if (clip && !--clip.refs) {
-                if (!bank.silent) [bank stop:clip];
-                bank.decoded -= clip.size;
-                [bank.clips removeObjectForKey:clip.key];
-            }
-        });
+    @autoreleasepool {
+        MiniSpeaker *bank = (__bridge MiniSpeaker *)context;
+        MiniRecording *record = bank.handles[@(handle)];
+        if (!record) return AudioDecodeError;
+        if (op == AudioDuration) return record.duration;
+        if (op == AudioRelease) {
+            [bank.handles removeObjectForKey:@(handle)];
+            record.cancelled = YES;
+            if (record.pending) bank.pending--;
+            else [record.player stop];
+            dispatch_async(bank.queue, ^{
+                MiniClip *clip = record.clip;
+                if (clip && !--clip.refs) {
+                    if (!bank.silent) [bank stop:clip];
+                    bank.decoded -= clip.size;
+                    [bank.clips removeObjectForKey:clip.key];
+                }
+            });
+            return 0;
+        }
+        if (record.pending || bank.silent) return 0;
+        if (record.clip) {
+            dispatch_async(bank.queue, ^{
+                if (op == AudioPlay) [bank play:record.clip volume:value rate:rate];
+                if (op == AudioPause) [bank stop:record.clip];
+            });
+            return 0;
+        }
+        AVAudioPlayer *player = record.player;
+        switch (op) {
+            case AudioPlay:
+            case AudioSettings:
+                player.volume = value;
+                player.rate = rate;
+                player.numberOfLoops = loop ? -1 : 0;
+                if (op == AudioPlay && ![player play]) return AudioDecodeError;
+                break;
+            case AudioPause: [player pause]; break;
+            case AudioSeek: player.currentTime = value; break;
+            case AudioPosition: return player.playing ? player.currentTime : AudioEnded;
+            default: break;
+        }
         return 0;
     }
-    if (record.pending || bank.silent) return 0;
-    if (record.clip) {
-        dispatch_async(bank.queue, ^{
-            if (op == AudioPlay) [bank play:record.clip volume:value rate:rate];
-            if (op == AudioPause) [bank stop:record.clip];
-        });
-        return 0;
-    }
-    AVAudioPlayer *player = record.player;
-    switch (op) {
-        case AudioPlay:
-        case AudioSettings:
-            player.volume = value;
-            player.rate = rate;
-            player.numberOfLoops = loop ? -1 : 0;
-            if (op == AudioPlay && ![player play]) return AudioDecodeError;
-            break;
-        case AudioPause: [player pause]; break;
-        case AudioSeek: player.currentTime = value; break;
-        case AudioPosition: return player.playing ? player.currentTime : AudioEnded;
-        default: break;
-    }
-    return 0;
 }

@@ -38,6 +38,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) BOOL wantsHover, wantsPress, wantsDefinitions, wantsActions, wantsContext;
 @property(nonatomic) NSRange definitionWord, definitionLink;
 - (void)endHover;
+- (void)detachHost;
 @property(nonatomic) BOOL folding;
 @property(nonatomic,copy) NSIndexSet *foldStarts,*foldHeaders,*hiddenRows;
 - (BOOL)hiddenAt:(NSUInteger)at;
@@ -180,6 +181,16 @@ static void editor_fill_paths(NSArray *paths) {
 #include "editor_layout.inc"
 
 @implementation NshEditor
+- (void)detachHost {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [self.hoverTimer invalidate];
+    self.hoverTimer = nil;
+    self.delegate = nil;
+    self.textStorage.delegate = nil;
+    NshMacSurface *s = self.host.surfacePtr;
+    if (s) [s->dirtyEditors removeObject:self];
+    self.host = nil;
+}
 #include "editor_annotations.inc"
 #include "editor_lines.inc"
 #include "editor_marks.inc"
@@ -579,6 +590,7 @@ static void editor_fill_paths(NSArray *paths) {
     self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
 }
 - (void)scrolled:(NSNotification *)note {
+    if (!self.host.surfacePtr) return;
     [self syncGutter];
     [self endHover];
     [self.gutter setNeedsDisplay:YES];
@@ -589,7 +601,7 @@ static void editor_fill_paths(NSArray *paths) {
     }
 }
 - (void)reportMetrics {
-    if (!self.observeMetrics) return;
+    if (!self.host.surfacePtr || !self.observeMetrics) return;
     NSClipView *clip = self.enclosingScrollView.contentView;
     NSPoint p = clip.bounds.origin;
     NSSize size = clip.bounds.size, content = self.frame.size;
@@ -652,6 +664,7 @@ static void editor_fill_paths(NSArray *paths) {
     return NSMakeRect(self.textContainerOrigin.x+x,self.textContainerOrigin.y+line.origin.y,0,line.size.height);
 }
 - (NSDictionary *)box:(NSRect)rect {
+    if (!self.host.surfacePtr) return @{};
     NSPoint p = [self convertPoint:rect.origin toView:self.host];
     NSPoint page = [self convertPoint:rect.origin toView:self.host.surfacePtr->root_view];
     NSDictionary *size = @{@"width":@(rect.size.width),@"height":@(rect.size.height)};
@@ -881,11 +894,12 @@ static void editor_fill_paths(NSArray *paths) {
     }
     if (cmd[@"folds"]) [self showFolds:cmd[@"folds"]];
     if (cmd[@"syntax"]) [self configureSyntax:cmd[@"syntax"]];
-    if (cmd[@"focus"] && !self.host.surfacePtr->offscreen) {
+    if (cmd[@"focus"] && self.host.surfacePtr && !self.host.surfacePtr->offscreen) {
+        __weak NshWindowDelegate *owner = self.host.surfacePtr->delegate;
         __weak NshEditor *weak = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             NshEditor *v = weak;
-            if (v.host && v.window.isKeyWindow && !v.host.disabled && !v.isHiddenOrHasHiddenAncestor)
+            if (owner.surface && v.host.surfacePtr == owner.surface && v.window.isKeyWindow && !v.host.disabled && !v.isHiddenOrHasHiddenAncestor)
                 [v.window makeFirstResponder:v];
         });
     }
@@ -893,6 +907,7 @@ static void editor_fill_paths(NSArray *paths) {
         if (!self.queries) self.queries = [NSMutableArray array];
         [self.queries addObject:cmd];
         NshMacSurface *s = self.host.surfacePtr;
+        if (!s) return;
         if (!s->dirtyEditors) s->dirtyEditors = [NSMutableSet set];
         [s->dirtyEditors addObject:self];
         return;
@@ -1018,11 +1033,14 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
             if (host.textField && !s->offscreen && [spec isKindOfClass:NSDictionary.class] &&
                 [spec[@"inputSelection"] isKindOfClass:NSArray.class] && [spec[@"inputSelection"] count] == 2) {
                 // Queue behind focus and value changes in the same mount.
-                __weak NSTextField *target = host.textField;
+                __weak NshWindowDelegate *windowOwner = s->delegate;
+                __weak NshHostView *target = host;
+                __weak NSTextField *original = host.textField;
                 NSArray *pair = spec[@"inputSelection"];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    NSTextField *field = target;
-                    NshHostView *owner = (NshHostView *)field.superview;
+                    NshHostView *owner = target;
+                    NSTextField *field = original;
+                    if (!windowOwner.surface || owner.surfacePtr != windowOwner.surface || !field || owner.textField != field) return;
                     NSTextView *editor = owner.inputArea ?: (NSTextView *)field.currentEditor;
                     if (!field.window.isKeyWindow || !field.enabled || !editor || editor.hasMarkedText) return;
                     NSString *text = editor.string;

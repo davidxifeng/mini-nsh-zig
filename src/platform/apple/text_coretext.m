@@ -27,30 +27,32 @@ static FontCacheEntry g_font_cache[FONT_CACHE_CAP];
 static size_t g_font_cache_next = 0;
 
 CTFontRef nsh_copy_feature_font(CTFontRef font, uint16_t key, uint8_t variant) {
-    NshFontFeature features[107];
-    size_t count = nsh_font_settings(key,variant,features);
-    if (!count) return NULL;
-    CFMutableArrayRef list = CFArrayCreateMutable(NULL,count,&kCFTypeArrayCallBacks);
-    const void *keys[] = {kCTFontOpenTypeFeatureTag,kCTFontOpenTypeFeatureValue};
-    for (size_t i=0; i<count; ++i) {
-        CFStringRef tag = CFStringCreateWithBytes(NULL,features[i].tag,4,kCFStringEncodingASCII,false);
-        CFNumberRef number = CFNumberCreate(NULL,kCFNumberSInt32Type,&features[i].value);
-        const void *values[] = {tag,number};
-        CFDictionaryRef pair = CFDictionaryCreate(NULL,keys,values,2,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
-        CFArrayAppendValue(list,pair);
-        CFRelease(pair);
-        CFRelease(tag);
-        CFRelease(number);
+    @autoreleasepool {
+        NshFontFeature features[107];
+        size_t count = nsh_font_settings(key,variant,features);
+        if (!count) return NULL;
+        CFMutableArrayRef list = CFArrayCreateMutable(NULL,count,&kCFTypeArrayCallBacks);
+        const void *keys[] = {kCTFontOpenTypeFeatureTag,kCTFontOpenTypeFeatureValue};
+        for (size_t i=0; i<count; ++i) {
+            CFStringRef tag = CFStringCreateWithBytes(NULL,features[i].tag,4,kCFStringEncodingASCII,false);
+            CFNumberRef number = CFNumberCreate(NULL,kCFNumberSInt32Type,&features[i].value);
+            const void *values[] = {tag,number};
+            CFDictionaryRef pair = CFDictionaryCreate(NULL,keys,values,2,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+            CFArrayAppendValue(list,pair);
+            CFRelease(pair);
+            CFRelease(tag);
+            CFRelease(number);
+        }
+        const void *field = kCTFontFeatureSettingsAttribute;
+        const void *value = list;
+        CFDictionaryRef attrs = CFDictionaryCreate(NULL,&field,&value,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+        CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes(attrs);
+        CTFontRef styled = CTFontCreateCopyWithAttributes(font,0,NULL,desc);
+        CFRelease(desc);
+        CFRelease(attrs);
+        CFRelease(list);
+        return styled;
     }
-    const void *field = kCTFontFeatureSettingsAttribute;
-    const void *value = list;
-    CFDictionaryRef attrs = CFDictionaryCreate(NULL,&field,&value,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
-    CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes(attrs);
-    CTFontRef styled = CTFontCreateCopyWithAttributes(font,0,NULL,desc);
-    CFRelease(desc);
-    CFRelease(attrs);
-    CFRelease(list);
-    return styled;
 }
 
 static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family, uint16_t features,uint8_t variant) {
@@ -205,37 +207,39 @@ AppleTextSize apple_text_measure(
     float max_width,
     uint8_t has_max_width
 ) {
-    if (text_ptr == NULL || text_len == 0) {
-        return (AppleTextSize){ .width = 0.0f, .height = ceilf(font_size * 1.25f) };
-    }
+    @autoreleasepool {
+        if (text_ptr == NULL || text_len == 0) {
+            return (AppleTextSize){ .width = 0.0f, .height = ceilf(font_size * 1.25f) };
+        }
 
-    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, NULL, 0);
-    CGFloat constraint_w = (has_max_width && max_width > 0) ? max_width : CGFLOAT_MAX;
-    static _Thread_local struct {
-        float size, height;
-        uint8_t bold;
-    } last;
-    bool fits = false;
-    if (single_line_candidate(text_ptr, text_len)) {
-        CTLineRef line = CTLineCreateWithAttributedString(attr_str);
-        if (line) {
-            CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-            CFRelease(line);
-            fits = width <= constraint_w;
-            if (fits && last.height > 0 && last.size == font_size && last.bold == bold) {
-                CFRelease(attr_str);
-                return (AppleTextSize){ ceilf((float)width), last.height };
+        CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, NULL, 0);
+        CGFloat constraint_w = (has_max_width && max_width > 0) ? max_width : CGFLOAT_MAX;
+        static _Thread_local struct {
+            float size, height;
+            uint8_t bold;
+        } last;
+        bool fits = false;
+        if (single_line_candidate(text_ptr, text_len)) {
+            CTLineRef line = CTLineCreateWithAttributedString(attr_str);
+            if (line) {
+                CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+                CFRelease(line);
+                fits = width <= constraint_w;
+                if (fits && last.height > 0 && last.size == font_size && last.bold == bold) {
+                    CFRelease(attr_str);
+                    return (AppleTextSize){ ceilf((float)width), last.height };
+                }
             }
         }
+        AppleTextSize result = frame_size(attr_str, constraint_w);
+        if (fits) {
+            last.size = font_size;
+            last.bold = bold;
+            last.height = result.height;
+        }
+        CFRelease(attr_str);
+        return result;
     }
-    AppleTextSize result = frame_size(attr_str, constraint_w);
-    if (fits) {
-        last.size = font_size;
-        last.bold = bold;
-        last.height = result.height;
-    }
-    CFRelease(attr_str);
-    return result;
 }
 
 void* apple_text_layout(
@@ -250,32 +254,36 @@ void* apple_text_layout(
     float width,
     float height
 ) {
-    if (width <= 0.0f || height <= 0.0f) {
-        return NULL;
+    @autoreleasepool {
+        if (width <= 0.0f || height <= 0.0f) {
+            return NULL;
+        }
+
+        CGColorSpaceRef cs = get_srgb_colorspace();
+        CGFloat comps[4] = { (CGFloat)r, (CGFloat)g, (CGFloat)b, (CGFloat)a };
+        CGColorRef color = CGColorCreate(cs, comps);
+
+        CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, color, 0);
+        CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
+
+        CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), NULL);
+        CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+
+        CGPathRelease(path);
+        CFRelease(framesetter);
+        CFRelease(attr_str);
+        CGColorRelease(color);
+
+        return (void*)frame;
     }
-
-    CGColorSpaceRef cs = get_srgb_colorspace();
-    CGFloat comps[4] = { (CGFloat)r, (CGFloat)g, (CGFloat)b, (CGFloat)a };
-    CGColorRef color = CGColorCreate(cs, comps);
-
-    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, color, 0);
-    CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
-
-    CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), NULL);
-    CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
-
-    CGPathRelease(path);
-    CFRelease(framesetter);
-    CFRelease(attr_str);
-    CGColorRelease(color);
-
-    return (void*)frame;
 }
 
 #include "text_lines.inc"
 
 void apple_text_release(void* frame_ref) {
-    if (frame_ref != NULL) {
-        CFRelease((CFTypeRef)frame_ref);
+    @autoreleasepool {
+        if (frame_ref != NULL) {
+            CFRelease((CFTypeRef)frame_ref);
+        }
     }
 }

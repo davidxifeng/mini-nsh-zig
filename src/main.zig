@@ -567,6 +567,7 @@ pub fn main(init: std.process.Init) !void {
         }
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, .{ .ptr = &apple_te, .vtable = &metrics }, sink);
         defer eng.deinit();
+        defer if (backend) |b| b.beginShutdown();
         eng.trace = trace;
         if (backend) |b| b.desktop.samples = samples.items else headless.desktop.samples = samples.items;
         // No worker answer may outlive the driver's event queue.
@@ -675,6 +676,7 @@ pub fn main(init: std.process.Init) !void {
     const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
     const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
     defer eng.deinit();
+    defer if (backend) |b| b.beginShutdown();
     if (backend) |b| {
         b.attachEngine(eng);
         if (core.perf.launch(fps, init.environ_map.get("NSH_FPS"))) |mode|

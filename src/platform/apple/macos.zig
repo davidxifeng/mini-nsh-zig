@@ -2,7 +2,7 @@
 //!
 //! - `AppleTextEngine`: uses shared `text_coretext.m` (macOS & iOS compatible), called from Engine thread.
 //! - `MacosBackend`: owns `NshMacSurface*` on the main thread, receives `MountBatch` on Engine thread,
-//!   and hops ONCE per commit to the main queue via `macos_dispatch_main` (`dispatch_async_f`).
+//!   and hops ONCE per commit to the main queue via a revocable window delegate.
 
 const std = @import("std");
 const mini_nsh = @import("mini_nsh");
@@ -142,6 +142,7 @@ const macos_c = struct {
     extern fn macos_observe_displays(surface: *NshMacSurface, handler: *const fn (?*anyopaque, [*]const u8, usize, u8) callconv(.c) void) void;
     extern fn macos_observe_preferences(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8, ?[*]const u8, usize) callconv(.c) void) void;
     extern fn macos_observe_accessibility(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8) callconv(.c) void) u8;
+    extern fn macos_surface_disconnect(surface: *NshMacSurface) void;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8, portal_root: u32) void;
@@ -312,7 +313,7 @@ const macos_c = struct {
     extern fn macos_trace_begin(surface: *NshMacSurface, id: u64) void;
     extern fn macos_trace_end(surface: *NshMacSurface) void;
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
-    extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
+    extern fn macos_dispatch_main(surface: *NshMacSurface, fn_ptr: NshMacMainFn) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, idle: bool, result: *[10]u64) u8;
     extern fn macos_gpu_snapshot(surface: *NshMacSurface) bool;
@@ -408,14 +409,20 @@ pub const MacosBackend = struct {
 
     pub fn beginShutdown(self: *MacosBackend) void {
         _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        const first = !self.closed;
         self.closed = true;
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+        if (first) {
+            self.engine_ptr = null;
+            self.after_mount = null;
+            macos_c.macos_surface_disconnect(self.surface);
+        }
     }
 
     pub fn deinit(self: *MacosBackend) void {
+        self.beginShutdown();
         var te = AppleTextEngine{};
         _ = std.c.pthread_mutex_lock(&self.pending_mu);
-        self.closed = true;
         for (self.pending_batches.items) |*batch| {
             batch.deinit(te.engine());
         }
@@ -773,7 +780,7 @@ pub const MacosBackend = struct {
 
         if (should_schedule and !self.threaded_test) {
             // The synchronous test stepper is already on the AppKit main thread.
-            if (self.offscreen) drainOnMainThread(self) else macos_c.macos_dispatch_main(drainOnMainThread, self);
+            if (self.offscreen) drainOnMainThread(self) else macos_c.macos_dispatch_main(self.surface, drainOnMainThread);
         }
     }
 

@@ -94,7 +94,7 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     [_pending appendBytes:&edit length:sizeof(edit)];
 }
 - (void)holdDelivery:(BOOL)hold editor:(NSTextView<NshSyntaxClient> *)editor {
-    if (!editor.host.surfacePtr->offscreen) return;
+    if (!editor.host.surfacePtr || !editor.host.surfacePtr->offscreen) return;
     _hold = hold;
     if (!hold && _delivery) {
         dispatch_block_t deliver = _delivery;
@@ -162,6 +162,7 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     BOOL scrollable = editor.enclosingScrollView.documentView == editor;
     NSUInteger limit = scrollable ? MIN(length,NSMaxRange(chars)+16384) : length;
     NSRange preview = scrollable ? [self previewRange:chars text:editor.string] : NSMakeRange(0,0);
+    if (!editor.host.surfacePtr) return;
     BOOL offscreen = editor.host.surfacePtr->offscreen;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
     while (nsh_syntax_next(_document) < limit) {

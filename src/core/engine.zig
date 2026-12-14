@@ -672,25 +672,35 @@ pub const Engine = struct {
             self.sink.report(stage, @errorName(err));
     }
 
+    // ARC does not install a pool on pthreads. Drain the startup pool
+    // before sleeping and bound each subsequent batch, including reloads.
+    extern fn objc_autoreleasePoolPush() *anyopaque;
+    extern fn objc_autoreleasePoolPop(pool: *anyopaque) void;
+
     fn engineThreadMain(self: *Engine) void {
+        const outer = objc_autoreleasePoolPush();
+        defer objc_autoreleasePoolPop(outer);
         self.engine_thread_id = std.Thread.getCurrentId();
         var live = Session{ .engine = self };
         defer {
             live.close(self);
             self.engine_thread_id = null;
         }
-        if (self.script_hooks != null and self.script_hooks.?.on_reload != null) {
-            live.replace(self, null, &self.sources, null) catch |err| self.failure(.load, err);
-        } else {
-            if (self.script_hooks) |hooks| {
-                live.script = hooks.on_thread_start(hooks.init_ctx, self) catch |err| {
-                    self.failure(.load, err);
-                    return;
-                };
+        {
+            const startup = objc_autoreleasePoolPush();
+            defer objc_autoreleasePoolPop(startup);
+            if (self.script_hooks != null and self.script_hooks.?.on_reload != null) {
+                live.replace(self, null, &self.sources, null) catch |err| self.failure(.load, err);
+            } else {
+                if (self.script_hooks) |hooks| {
+                    live.script = hooks.on_thread_start(hooks.init_ctx, self) catch |err| {
+                        self.failure(.load, err);
+                        return;
+                    };
+                }
+                _ = self.commitAndSubmitWithHooks(live.script) catch |err| self.failure(.load, err);
             }
-            _ = self.commitAndSubmitWithHooks(live.script) catch |err| self.failure(.load, err);
         }
-
         var events: std.ArrayList(Queued) = .empty;
         defer events.deinit(self.alloc);
         while (true) {
@@ -712,6 +722,8 @@ pub const Engine = struct {
             var stopping = !self.running;
             _ = std.c.pthread_mutex_unlock(&self.mu);
 
+            const pool = objc_autoreleasePoolPush();
+            defer objc_autoreleasePoolPop(pool);
             // Include a due wake-up even during sustained input. A successful
             // reload will drop the previous generation's timer event.
             if (!stopping and deadline != null and scheduler.now() >= deadline.?) {

@@ -82,6 +82,7 @@ typedef void (*NshMacPreferencesCb)(void* userdata, uint8_t dark, const char *lo
 void macos_observe_preferences(NshMacSurface *surface, NshMacPreferencesCb handler);
 typedef void (*NshMacAccessibilityCb)(void* userdata, uint8_t flags);
 uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler);
+void macos_surface_disconnect(NshMacSurface* surface);
 void macos_surface_destroy(NshMacSurface* surface);
 
 void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
@@ -204,7 +205,7 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
 void macos_trace_begin(NshMacSurface* surface, uint64_t id);
 void macos_trace_end(NshMacSurface* surface);
 void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback);
-void macos_dispatch_main(NshMacMainFn fn, void* ctx);
+void macos_dispatch_main(NshMacSurface* surface, NshMacMainFn fn);
 void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* text, size_t len);
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path);
 float macos_titlebar_inset(NshMacSurface* surface);

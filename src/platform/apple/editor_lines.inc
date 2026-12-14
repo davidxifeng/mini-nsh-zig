@@ -1,6 +1,10 @@
 // The gutter is a sibling of the clip view, so horizontal scrolling never
 // moves it. Use TextKit's actual fragments for both columns, including wraps.
-- (void)dealloc { nsh_lines_free(_lines); }
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [_hoverTimer invalidate];
+    nsh_lines_free(_lines);
+}
 - (void)indexRange:(NSRange)range removed:(NSUInteger)removed {
     if (!self.lines) return;
     unichar local[512], *buf = local;

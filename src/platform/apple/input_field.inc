@@ -423,7 +423,7 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
 extern void nsh_input_scroll(void *, uint32_t, float, float, float);
 
 static void report_input_scroll(NshHostView *v) {
-    if (!v.listenScroll || !v.surfacePtr || !v.inputArea) return;
+    if (!v.listenScroll || !v.surfacePtr || !v.surfacePtr->userdata || !v.inputArea) return;
     NSClipView *clip = v.inputArea.enclosingScrollView.contentView;
     CGFloat height = NSHeight(clip.bounds);
     if (height <= 0) return;
