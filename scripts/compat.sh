@@ -1047,6 +1047,7 @@ run_case tests/compat/DesktopPopup.tsx \
   --choose-menu '{"path":["App","Open"]}' --press Copy --expect-menu '{"performed":"copy"}' \
   --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app" \
   --press Empty --await-native 500 --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app empty"
+run_case tests/compat/UrlModule.tsx --expect-text 'URL utilities passed'
 run_case tests/compat/StandardMenu.tsx \
   --expect-menu '{"standard":true,"path":[0,0],"role":"about"}' \
   --expect-menu '{"standard":true,"path":[1,0],"role":"undo","key":"z","mods":8}' \

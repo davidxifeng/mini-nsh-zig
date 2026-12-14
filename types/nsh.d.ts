@@ -3844,6 +3844,31 @@ interface BufferConstructor {
 declare function btoa(data:string): string;
 declare function atob(data:string): string;
 declare const Buffer: BufferConstructor;
+declare module "url" {
+  export type URL = globalThis.URL;
+  export type URLSearchParams = globalThis.URLSearchParams;
+  export const URL: typeof globalThis.URL;
+  export const URLSearchParams: typeof globalThis.URLSearchParams;
+  export interface URLFormatOptions {
+    auth?: boolean; search?: boolean; fragment?: boolean; unicode?: boolean;
+  }
+  export function domainToASCII(domain: string): string;
+  export function domainToUnicode(domain: string): string;
+  export function pathToFileURL(path: string): URL;
+  export function fileURLToPath(input: URL | string): string;
+  export function format(input: URL | string, options?: URLFormatOptions): string;
+  export function urlToHttpOptions(input: URL | string): {
+    protocol:string; hostname:string; port?:string; hash?:string; search?:string;
+    pathname:string; path:string; href:string; auth?:string;
+  };
+  const url: {
+    URL: typeof URL; URLSearchParams: typeof URLSearchParams;
+    domainToASCII: typeof domainToASCII; domainToUnicode: typeof domainToUnicode;
+    pathToFileURL: typeof pathToFileURL; fileURLToPath: typeof fileURLToPath;
+    format: typeof format; urlToHttpOptions: typeof urlToHttpOptions;
+  };
+  export default url;
+}
 declare module "buffer" {
   export type Buffer = InstanceType<BufferConstructor>;
   export const Buffer: BufferConstructor;

@@ -571,3 +571,5 @@ RichEditor now assigns its test ID, layout and file drag contract to the outer c
 The shared gate now requires the complete set of macOS-applicable IDs. Both loaders pass all 224 in isolation and in the seven original domain apps including case switches (4,431 assertions per loader in each mode at 0ebec9123). Four platform-specific scripts remain listed. The negative controls deliberately change expectations in the original scripts and require each loader to fail on the changed line.
 
 The macOS MenuBar follows nsh-base/menu_bar.rs. The system menu is the only bar. StandardMenu mounts the component, observes the published menus through the native menu API and checks that no duplicate File or Tools titles appear in window content.
+
+UrlModule.tsx passes in a fresh installed nsh 0.9.0 headless runner and with both Zig loaders. As in nsh-js/standard/url.rs, capture the global constructors once and share url::quirks and file conversion through the native archive. The LLRT helpers preserve encoded file paths, use string ports and omit the leading # from HTTP options. These are conversion helpers only and grant no file permission.

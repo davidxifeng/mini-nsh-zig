@@ -4319,6 +4319,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 #include "qjs_terminal.inc"
 #include "qjs_markdown.inc"
 
+static JSValue js_url_convert(JSContext *, JSValue, int, JSValue *);
 static JSValue js_tcp(JSContext *, JSValue, int, JSValue *);
 static JSValue js_socket_api(JSContext *, JSValue, int, JSValue *);
 extern const char *nsh_extension_data(void *, const char *, size_t *);
@@ -4348,6 +4349,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
+    JS_CFUNC_DEF("urlConvert", 2, js_url_convert),
     JS_CFUNC_DEF("tcp", 3, js_tcp),
     JS_CFUNC_DEF("socketApi", 0, js_socket_api),
     JS_CFUNC_DEF("fileOp", 4, js_file_op),

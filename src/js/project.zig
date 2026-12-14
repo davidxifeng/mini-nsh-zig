@@ -414,14 +414,15 @@ const Graph = struct {
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
         inline for (.{
-            .{ "nsh/desktop", "desktop" },          .{ "nsh/base", "base" },                            .{ "nsh/keymap", "standard/keymap" },
-            .{ "nsh/picker", "standard/picker" },   .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" },
-            .{ "nsh/device", "standard/device" },   .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },
-            .{ "buffer", "standard/buffer" },       .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },
-            .{ "net", "standard/net" },             .{ "console", "standard/console" },                 .{ "process", "standard/process" },
-            .{ "websocket", "standard/websocket" }, .{ "nsh/mobile", "standard/mobile" },               .{ "nsh/web", "standard/web" },
-            .{ "nsh/ios", "standard/ios" },         .{ "nsh/android", "standard/android" },             .{ "nsh/extensions", "standard/extensions" },
-            .{ "nsh/updater", "standard/updater" }, .{ "nsh/i18n", "standard/i18n" },                   .{ "nsh/base/plot", "plot" },
+            .{ "nsh/desktop", "desktop" },                .{ "nsh/base", "base" },                            .{ "nsh/keymap", "standard/keymap" },
+            .{ "nsh/picker", "standard/picker" },         .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" },
+            .{ "nsh/device", "standard/device" },         .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },
+            .{ "buffer", "standard/buffer" },             .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },
+            .{ "url", "standard/url" },                   .{ "net", "standard/net" },                         .{ "console", "standard/console" },
+            .{ "process", "standard/process" },           .{ "websocket", "standard/websocket" },             .{ "nsh/mobile", "standard/mobile" },
+            .{ "nsh/web", "standard/web" },               .{ "nsh/ios", "standard/ios" },                     .{ "nsh/android", "standard/android" },
+            .{ "nsh/extensions", "standard/extensions" }, .{ "nsh/updater", "standard/updater" },             .{ "nsh/i18n", "standard/i18n" },
+            .{ "nsh/base/plot", "plot" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

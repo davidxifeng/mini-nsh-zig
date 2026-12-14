@@ -33,3 +33,5 @@ rust-i18n-support = { version = "=4.2.4", features = ["codegen"] }
 unicode-linebreak = "=0.1.5"
 unicode-width = "=0.2.2"
 vte = { version = "=0.15.0", default-features = false }
+# Same WHATWG domain/IDNA and file path conversion as nsh-js.
+url = "=2.5.8"

@@ -139,6 +139,34 @@ static JSValue js_tcp(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
 #endif
 }
 
+#if TARGET_OS_OSX
+extern bool nsh_url_convert(uint32_t op, const char *, size_t, void *,
+                            void (*)(void *, const char *, size_t));
+typedef struct { JSContext *ctx; JSValue result; } UrlOutput;
+static void copy_url(void *opaque, const char *text, size_t len) {
+    UrlOutput *out = opaque;
+    out->result = JS_NewStringLen(out->ctx, text, len);
+}
+#endif
+
+static JSValue js_url_convert(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+#if TARGET_OS_OSX
+    uint32_t op;
+    if (argc < 2 || !JS_IsString(argv[1]) || JS_ToUint32(ctx, &op, argv[0]))
+        return JS_ThrowTypeError(ctx, "Expected a string");
+    size_t size;
+    const char *input = JS_ToCStringLen(ctx, &size, argv[1]);
+    if (!input) return JS_EXCEPTION;
+    UrlOutput out = {ctx, JS_UNDEFINED};
+    bool ok = nsh_url_convert(op, input, size, &out, copy_url);
+    JSValue result = ok ? out.result : JS_ThrowTypeError(ctx, "Path is not absolute: %s", input);
+    JS_FreeCString(ctx, input);
+    return result;
+#else
+    return JS_ThrowTypeError(ctx, "URL unavailable");
+#endif
+}
+
 static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
 #if TARGET_OS_OSX
     size_t size;
