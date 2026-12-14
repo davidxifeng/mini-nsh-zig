@@ -68,3 +68,11 @@ assert sum(bool(s.get("desktop_only")) for s in desktop_actions(picker)["steps"]
 negative("base/base-date-picker", "absent TimeLabel", "absent TimeLabel", "fail")
 negative("base/base-date-picker-parts", "style below:parent:parent:parent:label:Launch opacity 0.4",
          "prop parent:parent:parent:label:Launch align end", "fail")
+
+# Timing, cell layout and desktop presentation must all be observable.
+negative("base/base-rich-editor-composition", "expect Transitions: true,false,true",
+         "expect Transitions: true,false,false", "fail")
+negative("base/base-rich-editor-table-full-width", "frame parent:parent:parent:text:SharedA 1 1 150 26",
+         "frame parent:parent:parent:text:SharedA 1 1 149 26", "fail")
+negative("base/base-rich-editor-accessory", "prop label:AccessoryNotes inputAccessoryViewID format",
+         "prop label:AccessoryNotes inputAccessoryViewID missing", "fail")

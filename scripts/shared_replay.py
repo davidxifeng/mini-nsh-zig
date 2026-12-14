@@ -324,8 +324,9 @@ def main():
         # complete fingerprint and counts are verified below.
         if "base/base-token-steps" not in names:
             selected.discard("base/base-token-steps")
-        if not selected or selected - set(names) or selected.intersection(EXCLUSIONS):
-            raise ValueError("missing or inapplicable gate cases")
+        applicable = set(names) - EXCLUSIONS.keys()
+        if selected != applicable:
+            raise ValueError(f"review shared gate membership: {sorted(selected ^ applicable)}")
         all_cases = [c for s in suites.values() for c in s["cases"].values()]
         totals = (len(names), sum(len(c["covers"]) for c in all_cases),
                   sum(step["text"].split()[0] in ASSERTIONS for c in all_cases for step in c["steps"]))
