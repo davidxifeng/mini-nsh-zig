@@ -33,7 +33,7 @@ python3 scripts/test_upstream_cases.py
 
 echo "== CoreText measurement parity =="
 mkdir -p .cache
-clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -framework Foundation \
+clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -framework Foundation -framework AppKit \
   tests/text_measure.m -o .cache/text-measure
 .cache/text-measure
 
