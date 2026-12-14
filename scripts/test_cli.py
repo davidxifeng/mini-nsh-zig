@@ -62,3 +62,15 @@ mount(() => <Text>{label + ":" + appInfo().name + ":" + appInfo().development}</
             if "watch_editor=2 " in line:
                 value.write_text('export const label = "new";')
         assert child.wait(timeout=15) == 0 and "watch_editor=3 generation=1" in "".join(log), log
+
+    cli("build", "--release", nested, "--trace")
+    archive = root / ".nsh/out/App.nshbc"
+    previous = archive.read_bytes()
+    assert previous.startswith(b"NSHB")
+    value.write_text("export const other = 3;")
+    assert "InvalidImports" in cli("build", root, fail=True).stderr
+    assert archive.read_bytes() == previous
+    cli("run", archive, "--headless", "--expect-text", "new:Hello 桜:false")
+    value.write_text('export const label = "new";')
+    cli("build", "--out", base / "alt.nshbc", cwd=root)
+    cli("run", base / "alt.nshbc", "--headless", "--expect-text", "new:Hello 桜:true")

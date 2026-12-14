@@ -1,0 +1,61 @@
+//! Offline compilation. Check the same QuickJS graph that is serialized.
+const std = @import("std");
+const mini = @import("mini_nsh");
+const Entry = @import("entry.zig");
+const Dir = std.Io.Dir;
+const Str = []const u8;
+const eq = std.mem.eql;
+const path = std.fs.path;
+
+pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    var input: ?Str = null;
+    var out: ?Str = null;
+    var release = false;
+    var trace = false;
+    var roots: std.ArrayList(Str) = .empty;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
+        if (@import("command.zig").help(arg)) {
+            std.debug.print("mini-nsh-zig build [entry|directory] [-o directory|file.nshbc] [--release] [--target macos] [--native dylib] [--dependency-root directory] [--trace]\n", .{});
+            return;
+        }
+        if (eq(u8, arg, "--release")) {
+            release = true;
+        } else if (eq(u8, arg, "--trace")) {
+            trace = true;
+        } else if (!std.mem.startsWith(u8, arg, "-")) {
+            if (input != null) return error.MultipleEntries;
+            input = arg;
+        } else {
+            i += 1;
+            if (i == args.len) return error.MissingBuildOption;
+            const value = args[i];
+            if (eq(u8, arg, "--out") or eq(u8, arg, "-o")) {
+                if (value.len == 0) return error.InvalidOutput;
+                out = value;
+            } else if (eq(u8, arg, "--target")) {
+                if (!eq(u8, value, "macos")) return error.UnsupportedTarget;
+            } else if (eq(u8, arg, "--dependency-root")) {
+                try roots.append(a, try Dir.cwd().realPathFileAlloc(io, value, a));
+            } else if (eq(u8, arg, "--native")) {
+                try mini.js.quickjs.registerNative(value);
+            } else return error.InvalidBuildOption;
+        }
+    }
+    const entry = try Entry.resolve(init, input orelse ".", false);
+    const opts = mini.js.project.Options{ .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
+    const start = if (trace) mini.core.trace.now() else 0;
+    const bytes = try opts.compile(a, io, entry.file, !std.ascii.endsWithIgnoreCase(entry.file, ".js"), null);
+    if (trace) mini.core.trace.build(start, "compile", bytes.len);
+    const dest = out orelse try path.join(a, &.{ entry.root, ".nsh/out" });
+    const file = if (std.mem.endsWith(u8, dest, ".nshbc")) dest else try path.join(a, &.{ dest, "App.nshbc" });
+    if (path.dirname(file)) |parent| try Dir.cwd().createDirPath(io, parent);
+    var output = try Dir.cwd().createFileAtomic(io, file, .{ .replace = true });
+    defer output.deinit(io);
+    try output.file.writeStreamingAll(io, bytes);
+    try output.replace(io);
+    std.debug.print("[build] {s} -> {s} ({d} bytes)\n", .{ entry.file, file, bytes.len });
+}

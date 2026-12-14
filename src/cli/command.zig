@@ -14,6 +14,7 @@ pub fn usage() void {
         \\  dev     Run with live source reload and error recovery
         \\  run     Launch a project, source file or .nshbc archive
         \\  check   Check TypeScript and emit editor declarations
+        \\  build   Validate imports and emit .nsh/out/App.nshbc
         \\  types   Refresh the project's editor declarations
         \\
         \\Projects default to . and use nsh.json entry or App.tsx.

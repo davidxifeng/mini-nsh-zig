@@ -573,6 +573,7 @@ pub const Options = struct {
     /// Canonical directory of nsh.json when the CLI resolves a nested entry.
     root: ?[]const u8 = null,
     development: bool = true,
+    validate_imports: bool = false,
     /// Exact canonical package directories granted by the embedding host.
     dependency_roots: []const []const u8 = &.{},
 
@@ -649,13 +650,17 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
     };
     const entry_name = if (opts.root != null) try path.relativeAllocPosix(a, root, root, entry) else path.basename(entry);
     const key = try graph.addFile(entry_name, lower);
-    const hooks = if (check) Hooks{ .ctx = &graph, .issue = Graph.issue } else Hooks{ .ctx = &graph, .save = Graph.save };
+    const hooks = Hooks{
+        .ctx = &graph,
+        .save = if (check) null else Graph.save,
+        .issue = if (check or opts.validate_imports) Graph.issue else null,
+    };
     var err: [4096]u8 = @splat(0);
     if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
         graph.explain(std.mem.sliceTo(&err, 0));
         return graph.failure orelse error.JsCompileFailed;
     }
-    if (check) {
+    if (check or graph.issue_count > 0) {
         std.debug.print("[imports] {s}: {d} modules, {d} binding errors\n", .{ entry, graph.modules.count(), graph.issue_count });
         if (graph.issue_count > 0) return error.InvalidImports;
         return &.{};

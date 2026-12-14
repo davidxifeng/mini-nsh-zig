@@ -4655,7 +4655,7 @@ static JSValue project_module(JSContext* ctx, NshModules* modules, const char* n
     }
 
     JSValue obj = JS_Eval(ctx, (const char*)data, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (JS_IsException(obj) || modules->issue) return obj;
+    if (JS_IsException(obj) || !modules->save) return obj;
     size_t size;
     // QuickJS stores a source slice per function, including nested functions.
     // Keep positions for traces and preserve toString() on all user/package code.
