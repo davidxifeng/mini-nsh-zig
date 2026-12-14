@@ -1,7 +1,6 @@
 """Opt-in Launch Services integration. No global keys or default handler changes."""
 import argparse
 import json
-import os
 from pathlib import Path
 import plistlib
 import re
@@ -34,14 +33,22 @@ def probe(home):
     child = subprocess.Popen([*command, "-n", "-W", "--stderr", log, "--stdout", home / "stdout",
                               "--env", "NSH_TEST_ACTIVE_WINDOW=1", "--env", f"NSH_TEST_RETURN_PID={previous}",
                               "--env", f"HOME={home}", files[0]])
-    sent = False
+    sent = reopened = False
     try:
         deadline = time.monotonic() + 15
         while child.poll() is None and time.monotonic() < deadline:
             out = log.read_text() if log.exists() else ""
-            if not sent and "[live] step=1 complete" in out:
-                subprocess.run([*command, *files[1:]], check=True, timeout=4)
-                sent = True
+            warm = not sent and "[live] step=1 complete" in out
+            reopen = not reopened and "[desktop] hidden" in out
+            if warm or reopen:
+                pid = re.search(r"\[desktop\] pid=(\d+)", out)[1]
+                if foreground_pid() != pid:
+                    raise RuntimeError("Test app lost foreground before open")
+                subprocess.run([*command, *(files[1:] if warm else [])], check=True, timeout=4)
+                if warm:
+                    sent = True
+                else:
+                    reopened = True
             time.sleep(.03)
         child.wait(timeout=2)
     finally:
@@ -52,7 +59,7 @@ def probe(home):
         if child.poll() is None:
             child.terminate()
             child.wait()
-    assert child.returncode == 0 and re.search(r"^\[live\] step=\d+ passed$", out, re.M), out[-400:]
+    assert sent and reopened and child.returncode == 0 and re.search(r"^\[live\] step=\d+ passed$", out, re.M), out[-400:]
     paths = [p for row in re.findall(r"M5 documents (\[.*\])", out) for p in json.loads(row)]
     assert paths == list(map(str, files)), paths
     assert foreground_pid() == previous

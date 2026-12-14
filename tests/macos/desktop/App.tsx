@@ -20,7 +20,7 @@ Application.on("quit", () => console.log("M5 quit"));
 Menu.setApplicationMenu([{label: "Probe", submenu: [
   {label: "Choice", submenu: [
     {label: "Blocked", disabled: true, shortcut: "mod+l", onSelect: () => record("!")},
-    {label: "Count", shortcut: "mod+k", onSelect: () => record("K")}
+    {label: "Count", symbol: "plus", shortcut: "mod+k", onSelect: () => record("K")}
   ]},
   {label: "Hide window", shortcut: "mod+j", onSelect: () => {
     record("H");

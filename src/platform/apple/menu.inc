@@ -2,6 +2,11 @@
 // request id and numeric tag travel back to the engine.
 extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 
+// Keep the macOS 27 selector available to clients built with older SDKs.
+@protocol NshMenuImageVisibility <NSObject>
+- (void)setPreferredImageVisibility:(NSInteger)visibility;
+@end
+
 @interface NshMenuTarget : NSObject <NSMenuItemValidation>
 @property(nonatomic) NshMacRequest request;
 @property(nonatomic, weak) NSWindow *window;
@@ -178,6 +183,9 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
             if (@available(macOS 11.0, *)) item.image = [NSImage imageWithSystemSymbolName:row[@"symbol"] accessibilityDescription:nil];
         }
         if (!item.image && row[@"icon"]) item.image = menu_image(row[@"icon"],batch);
+        // From macOS 27 AppKit can hide even an explicitly supplied symbol.
+        if (item.image && [item respondsToSelector:@selector(setPreferredImageVisibility:)])
+            [(id<NshMenuImageVisibility>)item setPreferredImageVisibility:1]; // NSMenuItemImageVisibilityVisible
         [menu addItem:item];
         if (row[@"children"]) {
             NSMenu *sub = build_menu(row[@"children"], label, target, offscreen, depth+1, batch);
