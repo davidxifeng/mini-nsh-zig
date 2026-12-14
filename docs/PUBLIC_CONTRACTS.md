@@ -8,9 +8,9 @@ Each fraction counts shared names over the reference set within that row. The li
 
 | Scope | Live | Extra live | Declared values | Declared types |
 | --- | ---: | ---: | ---: | ---: |
-| `global` | 33/52 | 0 | 35/52 | 29/56 |
+| `global` | 36/52 | 0 | 38/52 | 29/56 |
 | `buffer` | 5/5 | 0 | 5/5 | 2/2 |
-| `crypto` | 9/18 | 0 | 9/18 | 2/8 |
+| `crypto` | 18/18 | 0 | 18/18 | 8/8 |
 | `path` | 13/13 | 0 | 13/13 | 1/3 |
 | `url` | 9/9 | 0 | 9/9 | 3/4 |
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
@@ -32,9 +32,8 @@ Each fraction counts shared names over the reference set within that row. The li
 
 ### Absent live names
 
-- **crypto** — `Crc32`, `Crc32c`, `Md5`, `Sha1`, `Sha256`, `Sha384`, `Sha512`, `createHmac`, `webcrypto`
 - **nsh/base** — `clearNodes`, `cut`, `deleteCurrentNode`, `deleteNode`, `deleteRange`, `extendMarkRange`, `focus`, `joinItemBackward`, `joinItemForward`, `resetAttributes`, `scrollIntoView`, `setMeta`, `setNode`, `toggleList`, `toggleWrap`, `unsetAllMarks`, `updateAttributes`
-- **global** — `ByteLengthQueuingStrategy`, `CountQueuingStrategy`, `Crypto`, `CryptoKey`, `Each`, `If`, `ReadableByteStreamController`, `ReadableStreamBYOBReader`, `ReadableStreamBYOBRequest`, `ReadableStreamDefaultController`, `ReadableStreamDefaultReader`, `SubtleCrypto`, `TextDecoderStream`, `TextEncoderStream`, `TransformStream`, `TransformStreamDefaultController`, `WritableStream`, `WritableStreamDefaultController`, `WritableStreamDefaultWriter`
+- **global** — `ByteLengthQueuingStrategy`, `CountQueuingStrategy`, `Each`, `If`, `ReadableByteStreamController`, `ReadableStreamBYOBReader`, `ReadableStreamBYOBRequest`, `ReadableStreamDefaultController`, `ReadableStreamDefaultReader`, `TextDecoderStream`, `TextEncoderStream`, `TransformStream`, `TransformStreamDefaultController`, `WritableStream`, `WritableStreamDefaultController`, `WritableStreamDefaultWriter`
 
 ## Declaration members
 
@@ -42,7 +41,7 @@ Count by public owner and member name, including inherited fields, aliases and p
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
-| methods | 965/1187 | `crypto.default.createHmac`, `global.AbortSignal#addEventListener`, `global.AbortSignal#dispatchEvent` |
+| methods | 967/1187 | `global.AbortSignal#addEventListener`, `global.AbortSignal#dispatchEvent`, `global.AbortSignal#onabort` |
 | props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
 | payloads | 10063/11592 | `nsh.Canvas.onWheel.delta`, `nsh.Canvas.onWheel.deltaMode`, `nsh.Canvas.onWheel.modifiers` |

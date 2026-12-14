@@ -3965,7 +3965,9 @@ declare module "crypto" {
   export function randomFill<T extends ArrayBufferView>(target: T, size: number, callback: FillCallback<T>): void;
   export function randomFill<T extends ArrayBufferView>(target: T, offset: number, size: number, callback: FillCallback<T>): void;
   export function getRandomValues<T extends ArrayBufferView>(target: T): T;
+  export const webcrypto: Crypto;
   export const crypto: {
+    readonly subtle: SubtleCrypto;
     createHash: typeof createHash;
     createHmac: typeof createHmac;
     randomUUID: typeof randomUUID;
@@ -3977,6 +3979,7 @@ declare module "crypto" {
   };
   const api: typeof crypto & {
     crypto: typeof crypto;
+    webcrypto: typeof webcrypto;
     Md5: typeof Md5; Sha1: typeof Sha1; Sha256: typeof Sha256;
     Sha384: typeof Sha384; Sha512: typeof Sha512;
     Crc32: typeof Crc32; Crc32c: typeof Crc32c;
@@ -3984,7 +3987,29 @@ declare module "crypto" {
   export default api;
 }
 // Merge with lib.dom when present and also support a standalone ES runtime.
+interface KeyAlgorithm { name: string }
+interface CryptoKey {
+  readonly type: "private" | "public" | "secret";
+  readonly algorithm: KeyAlgorithm;
+  readonly extractable: boolean;
+  readonly usages: ("decrypt" | "deriveBits" | "deriveKey" | "encrypt" | "sign" | "unwrapKey" | "verify" | "wrapKey")[];
+}
+type NshAlgorithm = string | KeyAlgorithm;
+type NshHmacParams = { name:string; hash:NshAlgorithm; length?:number };
+type NshCryptoSource = ArrayBuffer | ArrayBufferView;
+interface SubtleCrypto {
+  digest(algorithm:NshAlgorithm, data:NshCryptoSource):Promise<ArrayBuffer>;
+  sign(algorithm:NshAlgorithm, key:CryptoKey, data:NshCryptoSource):Promise<ArrayBuffer>;
+  verify(algorithm:NshAlgorithm, key:CryptoKey, signature:NshCryptoSource, data:NshCryptoSource):Promise<boolean>;
+  importKey(format:"raw", data:NshCryptoSource, algorithm:NshHmacParams, extractable:boolean, usages:("sign"|"verify")[]):Promise<CryptoKey>;
+  generateKey(algorithm:NshHmacParams, extractable:boolean, usages:("sign"|"verify")[]):Promise<CryptoKey>;
+  exportKey(format:"raw", key:CryptoKey):Promise<ArrayBuffer>;
+}
+declare var CryptoKey: typeof globalThis extends {onmessage:any; CryptoKey:infer T} ? T : {prototype:CryptoKey; new(token:never):CryptoKey};
+declare var Crypto: typeof globalThis extends {onmessage:any; Crypto:infer T} ? T : {prototype:Crypto; new(token:never):Crypto};
+declare var SubtleCrypto: typeof globalThis extends {onmessage:any; SubtleCrypto:infer T} ? T : {prototype:SubtleCrypto; new(token:never):SubtleCrypto};
 interface Crypto {
+  readonly subtle: SubtleCrypto;
   createHash: typeof import("crypto").createHash;
   createHmac: typeof import("crypto").createHmac;
   randomBytes: typeof import("crypto").randomBytes;

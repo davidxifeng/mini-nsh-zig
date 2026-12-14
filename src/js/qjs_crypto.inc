@@ -2,6 +2,7 @@ extern size_t nsh_digest_size(uint32_t);
 extern void nsh_digest_init(void *, uint32_t, const uint8_t *, size_t);
 extern void nsh_digest_update(void *, const uint8_t *, size_t);
 extern size_t nsh_digest_final(void *, uint8_t *, uint32_t *);
+extern bool nsh_digest_equal(const uint8_t *, const uint8_t *, size_t);
 extern void nsh_digest_clear(void *);
 
 static void digest_finalizer(JSRuntime *rt, JSValue obj) {
@@ -47,7 +48,7 @@ static JSValue js_digest(JSContext *ctx, JSValue self, int argc, JSValue *argv) 
         return JS_ThrowTypeError(ctx, "expected hash");
     void *hash = JS_GetOpaque(argv[0], rt->hash_class_id);
     if (!hash) return JS_ThrowTypeError(ctx, "hash already finalized");
-    if (argc > 1) {
+    if (argc == 2) {
         size_t len;
         const uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[1]);
         if (!bytes && JS_HasException(ctx)) return JS_EXCEPTION;
@@ -61,6 +62,12 @@ static JSValue js_digest(JSContext *ctx, JSValue self, int argc, JSValue *argv) 
     JS_SetOpaque(argv[0], NULL);
     nsh_digest_clear(hash);
     js_free(ctx, hash);
+    if (argc == 3) {
+        size_t n;
+        const uint8_t *signature = JS_GetUint8Array(ctx, &n, argv[2]);
+        if (!signature && JS_HasException(ctx)) return JS_EXCEPTION;
+        return JS_NewBool(ctx, signature && len == n && nsh_digest_equal(digest, signature, len));
+    }
     return JS_NewUint8ArrayCopy(ctx, digest, len);
 }
 
@@ -112,6 +119,8 @@ static JSValue js_random_int(JSContext *ctx, JSValue self, int argc, JSValue *ar
 
 extern const char *nsh_crypto_source(size_t *);
 
+static const char *const crypto_names[] = {"crypto", "Crypto", "CryptoKey", "SubtleCrypto"};
+
 // Module imports stay stable even if an application replaces the global.
 static JSValue js_crypto_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
@@ -133,20 +142,43 @@ static JSValue js_crypto_api(JSContext *ctx, JSValue self, int argc, JSValue *ar
     JS_FreeValue(ctx, init);
     if (JS_IsException(obj)) return obj;
     JSValue global = JS_GetGlobalObject(ctx);
-    int status = JS_DefinePropertyValueStr(ctx, global, "crypto", JS_GetPropertyStr(ctx, obj, "crypto"),
-                                           JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+    for (size_t i = 0; i < sizeof(crypto_names) / sizeof(crypto_names[0]); ++i) {
+        const char *name = crypto_names[i];
+        if (JS_DefinePropertyValueStr(ctx, global, name, JS_GetPropertyStr(ctx, obj, name), JS_PROP_C_W_E) < 0) {
+            JS_FreeValue(ctx, global);
+            JS_FreeValue(ctx, obj);
+            return JS_EXCEPTION;
+        }
+    }
     JS_FreeValue(ctx, global);
-    if (status < 0) { JS_FreeValue(ctx, obj); return JS_EXCEPTION; }
-    rt->crypto_api = JS_DupValue(ctx, obj);
-    return obj;
+    rt->crypto_api = JS_GetPropertyStr(ctx, obj, "api");
+    JS_FreeValue(ctx, obj);
+    return JS_DupValue(ctx, rt->crypto_api);
 }
 
-static JSValue js_crypto(JSContext *ctx, JSValue self) {
+static JSValue js_crypto_global(JSContext *ctx, JSValue self, int index) {
     JSValue api = js_crypto_api(ctx, self, 0, NULL);
     if (JS_IsException(api)) return api;
-    JSValue value = JS_GetPropertyStr(ctx, api, "crypto");
     JS_FreeValue(ctx, api);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue value = JS_GetPropertyStr(ctx, global, crypto_names[index]);
+    JS_FreeValue(ctx, global);
     return value;
 }
 
-static const JSCFunctionListEntry crypto_globals[] = { JS_CGETSET_DEF("crypto", js_crypto, NULL) };
+static JSValue js_set_crypto_global(JSContext *ctx, JSValue self, JSValue value, int index) {
+    JSValue api = js_crypto_api(ctx, self, 0, NULL);
+    if (JS_IsException(api)) return api;
+    JS_FreeValue(ctx, api);
+    JSValue global = JS_GetGlobalObject(ctx);
+    int status = JS_SetPropertyStr(ctx, global, crypto_names[index], JS_DupValue(ctx, value));
+    JS_FreeValue(ctx, global);
+    return status < 0 ? JS_EXCEPTION : JS_UNDEFINED;
+}
+
+static const JSCFunctionListEntry crypto_globals[] = {
+    JS_CGETSET_MAGIC_DEF("crypto", js_crypto_global, js_set_crypto_global, 0),
+    JS_CGETSET_MAGIC_DEF("Crypto", js_crypto_global, js_set_crypto_global, 1),
+    JS_CGETSET_MAGIC_DEF("CryptoKey", js_crypto_global, js_set_crypto_global, 2),
+    JS_CGETSET_MAGIC_DEF("SubtleCrypto", js_crypto_global, js_set_crypto_global, 3),
+};

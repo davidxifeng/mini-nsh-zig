@@ -60,3 +60,10 @@ export fn nsh_digest_final(storage: [*]u8, result: *[64]u8, crc: *u32) usize {
 export fn nsh_digest_clear(storage: [*]u8) void {
     std.crypto.secureZero(u8, storage[0..nsh_digest_size(storage[0])]);
 }
+
+export fn nsh_digest_equal(result: [*]const u8, signature: [*]const u8, len: usize) bool {
+    switch (len) {
+        inline 20, 32, 48, 64 => |n| return std.crypto.timing_safe.eql([n]u8, result[0..n].*, signature[0..n].*),
+        else => return false,
+    }
+}

@@ -4743,7 +4743,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     intl_install(rt->ctx, global);
     JS_SetPropertyFunctionList(rt->ctx, global, http_globals, sizeof(http_globals) / sizeof(http_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, process_globals, 1);
-    JS_SetPropertyFunctionList(rt->ctx, global, crypto_globals, 1);
+    JS_SetPropertyFunctionList(rt->ctx, global, crypto_globals, sizeof(crypto_globals) / sizeof(crypto_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");

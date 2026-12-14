@@ -97,6 +97,95 @@
     return randomFillSync(target);
   }
 
-  const crypto = { createHash, createHmac, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues };
-  return { ...crypto, crypto, Sha256, Sha1, Sha384, Sha512, Md5, Crc32, Crc32c };
+  // Service the digest and secret-key paths entirely inside this VM. Keep
+  // key material private and never use mutable public metadata for dispatch.
+  const internal = Symbol();
+  const ByteArray = Uint8Array;
+  function source(value) {
+    if (typeof value === "string") throw new TypeError("expected binary data");
+    return bytes(value);
+  }
+  function nameOf(value) {
+    const name = typeof value === "string" ? value : value?.name;
+    if (typeof name !== "string") throw new TypeError("expected algorithm name");
+    return name.toUpperCase();
+  }
+  function sha(value) {
+    const name = nameOf(value);
+    if (!/^SHA-(1|256|384|512)$/.test(name))
+      throw new DOMException("unsupported digest", "NotSupportedError");
+    return name;
+  }
+  function requireHmac(algo) {
+    if (nameOf(algo) !== "HMAC") throw new DOMException("unsupported algorithm", "NotSupportedError");
+  }
+  let keySlot;
+  class CryptoKey {
+    #slot;
+    constructor(token, slot) {
+      if (token !== internal) throw new TypeError("Illegal constructor");
+      this.#slot = slot;
+    }
+    static { keySlot = key => key.#slot; }
+    get type() { return "secret"; }
+    get extractable() { return this.#slot.extractable; }
+    get algorithm() {
+      const {hash, raw} = this.#slot;
+      return {name:"HMAC", hash:{name:hash}, length:raw.length * 8};
+    }
+    get usages() { return this.#slot.usages.slice(); }
+    get [Symbol.toStringTag]() { return "CryptoKey"; }
+  }
+  function hmacKey(algo, extractable, usages, data) {
+    requireHmac(algo);
+    const hash = sha(algo.hash);
+    const allowed = [...new Set(usages)];
+    if (!allowed.length || allowed.some(u => u !== "sign" && u !== "verify"))
+      throw new DOMException("invalid HMAC usages", "SyntaxError");
+    const length = algo.length ?? (data ? data.byteLength * 8 : algorithm(hash) >= 3 ? 1024 : 512);
+    if (!Number.isSafeInteger(length) || length <= 0 || length % 8 ||
+        (data && length !== data.byteLength * 8))
+      throw new DOMException("invalid HMAC key length", data ? "DataError" : "OperationError");
+    const raw = data ? new ByteArray(data) : randomBytes(length / 8);
+    return new CryptoKey(internal, {raw, hash, extractable:!!extractable, usages:allowed,
+      sign:allowed.includes("sign"), verify:allowed.includes("verify")});
+  }
+  function authenticate(algo, key, data, verify, signature) {
+    requireHmac(algo);
+    const slot = keySlot(key);
+    if (!(verify ? slot.verify : slot.sign)) throw new DOMException("key usage denied", "InvalidAccessError");
+    const state = digest(algorithm(slot.hash) + 5, slot.raw);
+    digest(state, source(data));
+    return verify ? digest(state, null, source(signature)) : digest(state).buffer;
+  }
+  class SubtleCrypto {
+    constructor(token) { if (token !== internal) throw new TypeError("Illegal constructor"); }
+    get [Symbol.toStringTag]() { return "SubtleCrypto"; }
+    async digest(algo, data) {
+      const state = digest(algorithm(sha(algo)));
+      digest(state, source(data));
+      return digest(state).buffer;
+    }
+    async importKey(format, data, algo, extractable, usages) {
+      if (format !== "raw") throw new DOMException("expected a raw key", "NotSupportedError");
+      return hmacKey(algo, extractable, usages, source(data));
+    }
+    async generateKey(algo, extractable, usages) { return hmacKey(algo, extractable, usages); }
+    async exportKey(format, key) {
+      const slot = keySlot(key);
+      if (!slot.extractable) throw new DOMException("key is not extractable", "InvalidAccessError");
+      if (format !== "raw") throw new DOMException("expected a raw key", "NotSupportedError");
+      return new ByteArray(slot.raw).buffer;
+    }
+    async sign(algo, key, data) { return authenticate(algo, key, data, false); }
+    async verify(algo, key, signature, data) { return authenticate(algo, key, data, true, signature); }
+  }
+  class Crypto {
+    constructor(token) { if (token !== internal) throw new TypeError("Illegal constructor"); }
+    get [Symbol.toStringTag]() { return "Crypto"; }
+  }
+  const methods = {createHash, createHmac, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues};
+  const crypto = Object.assign(new Crypto(internal), methods, {subtle:new SubtleCrypto(internal)});
+  const api = {...methods, crypto, webcrypto:crypto, Sha256, Sha1, Sha384, Sha512, Md5, Crc32, Crc32c};
+  return {api, crypto, Crypto, CryptoKey, SubtleCrypto};
 })
