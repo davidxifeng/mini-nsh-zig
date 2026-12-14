@@ -207,6 +207,15 @@ export const unsetMark = name => ({type:"unsetMark",name});
 export const toggleNode = (name,fallback,attrs) => ({type:"toggleNode",name,fallback,attrs});
 export const setBlockType = (name,attrs) => ({type:"setBlockType",name,attrs});
 export function command(name,args) {
+  switch (name) {
+    case "focus": return focus(args?.position);
+    case "scrollIntoView": return scrollIntoView();
+    case "setMeta": return setMeta(args.key,args.value);
+    case "extendMarkRange": return extendMarkRange(args.name,args.attrs);
+    case "unsetAllMarks": return unsetAllMarks();
+    case "updateAttributes": return updateAttributes(args.name,args.attrs);
+    case "resetAttributes": return resetAttributes(args.name,args.attrs);
+  }
   if (name === "splitBlock" || name === "newlineInCode") return insertText("\n");
   if (name === "toggleHeading") return toggleNode("heading","paragraph",args);
   if (name === "setHeading" || name === "setParagraph") return setBlockType(name.slice(3).toLowerCase(),args);
@@ -398,7 +407,8 @@ export class RichEditorSession {
   validateCommand(cmd) {
     if (cmd.commands) for (const part of cmd.commands) this.validateCommand(part);
     if (cmd.name && (this.schema || this.disabledTypes)) {
-      const mark = ["toggleMark","setMark","unsetMark"].includes(cmd.type);
+      const mark = ["toggleMark","setMark","unsetMark","extendMarkRange"].includes(cmd.type) ||
+        (["updateAttributes","resetAttributes"].includes(cmd.type) && this.schema?.marks.includes(cmd.name));
       if (this.disabledTypes?.has(cmd.name) || this.schema && !(mark ? this.schema.marks : this.schema.nodes).includes(cmd.name))
         throw TypeError("Unknown "+(mark ? "mark " : "node ")+cmd.name);
     }
@@ -621,7 +631,24 @@ export class RichEditorSession {
       try { return this.applyCommand(typeof custom === "function" ? custom(cmd.args) : custom,commit); }
       finally { this.resolving.delete(type); }
     }
-    if (type === "table") {
+    if (type === "focus" || type === "setMeta" || type === "scrollIntoView") {
+      stored = this.storedMarks;
+      if (type === "focus" && cmd.position != null) {
+        const lo = rows[0]?.from ?? 0, hi = rows.at(-1)?.to ?? 0, pos = cmd.position;
+        if (pos === "all") selection = richSelection(lo,hi);
+        else if (pos === "start" || pos === "end") selection = richSelection(pos === "start" ? lo : hi);
+        else if (Number.isInteger(pos)) selection = richSelection(Math.max(lo,Math.min(hi,pos)));
+        else return false;
+        if (selection.head !== this.selection.head || selection.anchor !== this.selection.anchor) stored = undefined;
+      }
+    } else if (type === "extendMarkRange") {
+      const range = this.getMarkRange(from,name,attrs);
+      if (range && range.to >= to) selection = richSelection(range.from,range.to);
+    } else if (type === "unsetAllMarks" || type === "updateAttributes" || type === "resetAttributes") {
+      if (type === "unsetAllMarks" && empty) return true;
+      doc = richAttributeEdit(this,cmd);
+      if (!doc) return false;
+    } else if (type === "table") {
       const result = richTableEdit(this,cmd);
       if (!result) return false;
       ({doc,selection} = result);
@@ -664,7 +691,7 @@ export class RichEditorSession {
       // transaction reaches filters, listeners and the real undo stack.
       const draft = Object.assign(Object.create(RichEditorSession.prototype),this,{
         suggestions:this.suggestions && new Map([...this.suggestions].map(([k,e])=>[k,{...e,capture:signal(0)}])),
-        plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false
+        plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false,group:{}
       });
       for (const part of cmd.commands) {
         if (!draft.run(part)) {
@@ -672,7 +699,9 @@ export class RichEditorSession {
           return false;
         }
       }
-      this.lastKey = draft.lastKey;
+      if (commit) this.lastKey = draft.lastKey;
+      if (draft.group.meta || draft.group.scroll) cmd = {...cmd,
+        meta:{...cmd.meta,...draft.group.meta},scroll:cmd.scroll || draft.group.scroll};
       prepared = draft.index;
       doc = draft._doc;
       selection = draft.selection;
@@ -884,9 +913,9 @@ export class RichEditorSession {
       if (count > this.characterLimit && count > this.characters()) return false;
     }
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && type !== "limit") return true;
+    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
+    const entry = {tr,prepared,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
     if (this.dispatcher && !cmd.bypass) {
       this.pending ??= new Map();
       this.nextId = (this.nextId ?? 0)+1;
@@ -897,13 +926,17 @@ export class RichEditorSession {
     }
     return this.commit(entry);
   }
-  commit({tr,prepared,moved,stored,pop,push,limit,searchState,suggestion}) {
+  commit({tr,prepared,moved,stored,pop,push,scroll,limit,searchState,suggestion}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
+    if (this.group) {
+      if (tr.meta) this.group.meta = {...this.group.meta,...tr.meta};
+      if (scroll) this.group.scroll = true;
+    }
     if (changed) {
       const before = {doc:this._doc,selection:this.selection};
       if (pop) { pop.pop(); push.push(before); }
-      else {
+      else if (tr.meta?.addToHistory !== false) {
         this.past.push(before);
         if (this.past.length > this.depth) this.past.shift();
         this.future.length = 0;
@@ -918,7 +951,9 @@ export class RichEditorSession {
     this.storedMarks = stored;
     tr.revision = ++this.revision;
     if (this.suggestions) richUpdateSuggestions(this,suggestion);
-    this.emit("transaction",tr);
+    this.emit("transaction",{...tr,meta:Object.keys(tr.meta ?? {})});
+    if (tr.meta?.focus) this.focus();
+    if (scroll) this.emit("reveal",selection.head);
     if (searchState || this.suggestions && !changed || (moved && !changed && this.searchState?.query.search)) this.emit("decorations");
     if (changed) this.emit("change",tr);
     if (moved) this.emit("selectionChange",tr);
@@ -1360,6 +1395,7 @@ export function RichEditor(props) {
   cleanup(session.on("transaction",sync));
   cleanup(session.on("decorations",invalidate));
   cleanup(session.on("focus",() => host.send({focus:true})));
+  cleanup(session.on("reveal",pos => scrollToPosition(pos)));
   cleanup(session.on("change",change => props.onChange?.({change})));
   cleanup(session.on("selectionChange",tr => props.onSelectionChange?.({selection:tr.selection})));
   cleanup(() => {

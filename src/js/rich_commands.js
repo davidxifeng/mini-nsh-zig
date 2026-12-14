@@ -7,6 +7,71 @@ export const liftListItem = name => ({type:"liftListItem",name});
 export const splitListItem = name => ({type:"splitListItem",name});
 export const sinkListItem = name => ({type:"sinkListItem",name});
 
+
+export const focus = position => ({type:"focus",position,meta:{focus:true},scroll:true});
+export const scrollIntoView = () => ({type:"scrollIntoView",scroll:true});
+export const setMeta = (key,value) => ({type:"setMeta",meta:{[key]:value}});
+export const extendMarkRange = (name,attrs) => ({type:"extendMarkRange",name,attrs});
+export const unsetAllMarks = () => ({type:"unsetAllMarks"});
+export const updateAttributes = (name,attrs) => ({type:"updateAttributes",name,attrs});
+export const resetAttributes = (name,attrs) => ({type:"resetAttributes",name,attrs});
+
+// Visit selected blocks and inline runs only. Reuse untouched text and
+// container nodes so embedded views survive a mark or attribute change.
+let defaultRichAttrs;
+function richAttributeEdit(session,{type,name,attrs}) {
+  const {rows,containers} = session.index, {from,to,empty} = session.selection;
+  const clear = type === "unsetAllMarks", reset = type === "resetAttributes";
+  const changes = new Map();
+  function modify(item, mark) {
+    const updated = {...item.attrs};
+    const specs = (session.schema ?? (defaultRichAttrs ??= starterSchema())).spec;
+    const schema = (mark ? specs.marks : specs.nodes)?.[name]?.attrs;
+    if (reset) {
+      for (const k of Array.isArray(attrs) ? attrs : [attrs]) {
+        const field = schema?.[k];
+        if (field && !Object.hasOwn(field,"default")) return item;
+        if (field) updated[k] = field.default;
+        else delete updated[k];
+      }
+    } else {
+      for (const [k,value] of Object.entries(attrs)) if (!schema || Object.hasOwn(schema,k)) updated[k] = value;
+    }
+    return {...item,attrs:updated};
+  }
+  for (const row of rows) {
+    if (row.from > to) break;
+    if (row.to < from) continue;
+    if (!clear) {
+      let target = row.node;
+      while (target && target !== session._doc) {
+        if (target.type === name && !changes.has(target)) changes.set(target,modify(target,false));
+        target = containers.get(target)?.parent;
+      }
+    }
+    if (row.atom || (empty && !reset) || row.from >= to || row.to <= from) continue;
+    let changed = false;
+    const nodes = richSlice(row,row.from,from);
+    richSlice(row,from,to,nodes,node => {
+      if (!node.marks?.length) return node;
+      if (clear) {
+        changed = true;
+        const copy = {...node};
+        delete copy.marks;
+        return copy;
+      }
+      if (!node.marks.some(m => m.type === name)) return node;
+      changed = true;
+      return {...node,marks:node.marks.map(m => m.type === name ? modify(m,true) : m)};
+    });
+    if (changed) {
+      richSlice(row,to,row.to,nodes);
+      changes.set(row.node,{...row.node,content:nodes});
+    }
+  }
+  return changes.size ? richRewrite(session._doc,changes) : clear ? session._doc : null;
+}
+
 function richStructural(session,{type,name,attrs}) {
   const {rows,containers} = session.index;
   const {from,to,anchor,head} = session.selection;

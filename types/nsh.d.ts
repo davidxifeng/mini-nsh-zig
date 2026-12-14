@@ -2208,6 +2208,13 @@ declare module "nsh/base" {
   export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function unsetMark(name:string): RichCommand;
+  export function focus(position?:"start"|"end"|"all"|number|null): RichCommand;
+  export function scrollIntoView(): RichCommand;
+  export function setMeta(key:string,value:unknown): RichCommand;
+  export function extendMarkRange(name:string,attrs?:Record<string,unknown>|null): RichCommand;
+  export function unsetAllMarks(): RichCommand;
+  export function updateAttributes(name:string,attrs:Record<string,unknown>): RichCommand;
+  export function resetAttributes(name:string,attrs:string|string[]): RichCommand;
   export function setBlockType(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function toggleNode(name:string,fallback:string,attrs?:Record<string,unknown>): RichCommand;
   export function undo(): RichCommand;
@@ -2261,7 +2268,8 @@ declare module "nsh/base" {
     dragTo(page:{x:number;y:number}): void;
     endDrag(): void;
     textBetween(from?:number,to?:number,separator?:string): string;
-    on(event:"transaction"|"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
+    on(event:"transaction",fn:(event:Omit<RichChange,"meta"> & {meta:string[]}) => void): () => void;
+    on(event:"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
     setDecorations(key:string,decorations:{from:number;to:number;kind:"inline";attrs:{class?:string}}[]): void;
     focus(): void;
     dispose(): void;
