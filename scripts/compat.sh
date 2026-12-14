@@ -828,6 +828,10 @@ run_case tests/compat/Alerts/App.tsx --press-id queue --advance-ms 300 --expect-
   --press-id discard --answer-alert '{"key":"return","expectDisabled":true}' --answer-alert '{"action":"discard"}' \
   --expect-text "Ready rename/Trip stop/null keep/null rename/大切なメモ cancel/ safe/null discard/null" \
   --press-id queue
+run_case tests/compat/DockCommands.tsx --viewport 720x400 \
+  --press Move --expect-text 'ca/1/140 removed=[]' --press-id body-b \
+  --press Split --expect-text 'split 180/140 removed=[]' --expect-text 'b clicks 1' \
+  --press Merge --expect-text 'bca/2 removed=[]' --press Insert --expect-text 'row 3/120,130 removed=[]'
 run_case tests/compat/DockDrawer.tsx --viewport 720x420 \
   --expect-absent 'files 0' --press-id left --press-id files --expect-text 'files 1' \
   --press-id bottom --expect-text 'logs 0' --expect-absent 'files 1' --key escape --expect-absent 'logs 0' \

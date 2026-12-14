@@ -2881,6 +2881,13 @@ declare module "nsh/base" {
   export interface DockRegion { layout:DockNode; size?:number; open?:boolean; collapsible?:boolean }
   export interface DockAreaLayout { center:DockNode; left?:DockRegion; right?:DockRegion; bottom?:DockRegion }
   export interface DockTab { panel:string; active:boolean; index:number; group:number; closable:boolean; zoomed:boolean }
+  export interface DockTarget {
+    group:number;
+    side?:DockSide | null;
+    index?:number | null;
+    activate?:boolean | null;
+    size?:number | null;
+  }
   export interface DockAreaRef extends NodeRef {
     groupOf(key:string):Promise<number|null>;
     layout():Promise<DockAreaLayout>;
@@ -2892,6 +2899,8 @@ declare module "nsh/base" {
     toggleDock(placement:DockPlacement):void;
     setDockSize(placement:DockPlacement,size:number):void;
     selectPanel(panel:string):void;
+    addPanel(panel:string,placement?:DockPlacement | null,size?:number | null):void;
+    movePanel(panel:string,target:DockTarget):void;
     removePanel(panel:string):void;
     splitAt(group:number,panel:string,side:DockSide):void;
   }

@@ -34,8 +34,9 @@ export function DockArea(props) {
   const zoom = signal(null), size = signal(null), pointer = signal(null), drop = signal(null);
   const ids = new WeakMap(), edges = ["left","right","bottom"];
   const presented = signal(null);
-  const model = computed(() => {
-    const layout = props.layout ?? local(), groups = [], panels = new Map();
+  const model = computed(() => indexLayout(props.layout ?? local()));
+  function indexLayout(layout) {
+    const groups = [], panels = new Map(), occupied = new Set();
     function scan(node) {
       if (node.id != null) nextId = Math.max(nextId,node.id+1);
       if (node.type === "split") node.children.forEach(scan);
@@ -61,6 +62,7 @@ export function DockArea(props) {
       for (const key of item.panels) {
         if (panels.has(key)) continue;
         panels.set(key,group);
+        occupied.add(where);
         group.panels.push(key);
       }
       group.activeIndex = Math.max(0,Math.min(group.panels.length-1,item.activeIndex ?? 0));
@@ -75,8 +77,8 @@ export function DockArea(props) {
         size:Number.isFinite(dock.size) ? Math.max(100,dock.size) : 200,
         open:dock.open !== false,collapsible:dock.collapsible !== false};
     }
-    return {layout:next,groups,panels,placements};
-  });
+    return {layout:next,groups,panels,placements,occupied};
+  }
   const focus = signal(null);
   const compact = () => props.compact ?? ((size() ?? windowSize()).width < 600);
   const areaOf = id => model().placements.get(id);
@@ -107,7 +109,7 @@ export function DockArea(props) {
     const outer = {left:0,top:0,width,height};
     const center = {...outer};
     for (const side of edges) {
-      if (!isOpen(side) || (!narrow && current != null)) continue;
+      if (!model().occupied.has(side) || !isOpen(side) || (!narrow && current != null)) continue;
       const dock = layout[side], base = narrow ? outer : center;
       const horizontal = side !== "bottom", dim = horizontal ? "width" : "height";
       const length = Math.min(base[dim],dock.size);
@@ -141,31 +143,33 @@ export function DockArea(props) {
   });
 
   function edit(transform,resize) {
-    const {layout} = model();
+    const {layout} = editing();
     function walk(node) {
       if (node.type === "tabs") return transform(node);
       if (resize?.id === node.id) return {...node,sizes:resize.sizes};
-      const children = [], sizes = [];
-      node.children.forEach((child,i) => {
-        const next = walk(child);
-        if (next) { children.push(next); sizes.push(node.sizes?.[i] ?? null); }
-      });
-      return children.length ? {...node,children,sizes} : null;
+      return {...node,children:node.children.map(walk)};
     }
-    const next = {...layout,center:walk(layout.center) ?? empty()};
-    for (const side of edges) if (layout[side]) {
-      const root = walk(layout[side].layout);
-      if (root) next[side] = {...layout[side],layout:root};
-      else delete next[side];
-    }
+    const next = {...layout,center:walk(layout.center)};
+    for (const side of edges) if (layout[side])
+      next[side] = {...layout[side],layout:walk(layout[side].layout)};
     publish(next);
+  }
+  // Like NSH, compose commands within one turn even when a controlled
+  // owner has not supplied the new layout yet. Rendering uses props only.
+  let pending;
+  function editing() {
+    return pending && props.layout === pending.owner ? (pending.index ??= indexLayout(pending.layout)) : model();
   }
   function publish(next) {
     if (props.layout == null) local.set(next);
+    else {
+      const edit = pending = {owner:props.layout,layout:next};
+      setTimeout(() => { if (pending === edit) pending = undefined; },0);
+    }
     props.onLayoutChange?.({layout:next});
   }
   function patchDock(side,patch) {
-    const layout = model().layout;
+    const layout = editing().layout;
     if (edges.includes(side) && layout[side])
       publish({...layout,[side]:{...layout[side],...patch}});
   }
@@ -176,34 +180,106 @@ export function DockArea(props) {
     else if (open || dock.collapsible) patchDock(side,{open});
   }
   function selectPanel(panel) {
-    const target = model().panels.get(panel);
+    const target = editing().panels.get(panel);
     if (!target) return;
-    const where = areaOf(target.id);
+    const where = editing().placements.get(target.id);
     if (where === "center") focus.set(target.id);
     else if (!isOpen(where)) setDockOpen(where,true);
     if (selected(target) !== panel)
       edit(g => g.id === target.id ? {...g,activeIndex:g.panels.indexOf(panel)} : g);
   }
-  function move(panel,target,side) {
-    const source = model().panels.get(panel);
-    if (!source || props.locked) return;
-    if (target === source.id && !side) return selectPanel(panel);
-    if (target != null && !model().groups.some(g => g.id === target)) return;
-    if (target === source.id && source.panels.length === 1) return;
-    edit(group => {
-      if (group === source) {
-        const panels = group.panels.filter(key => key !== panel);
-        if (!panels.length) return null;
-        const kept = panels.indexOf(selected(group));
-        group = {...group,panels,activeIndex:kept < 0 ? Math.min(group.activeIndex,panels.length-1) : kept};
+  // Detach and insert in one published edit. Validate before detaching,
+  // and leave the keyed panel subtree mounted throughout a move.
+  function placePanel(panel,target,placement,size) {
+    const {layout,panels,groups,placements} = editing();
+    const source = panels.get(panel);
+    const from = source && placements.get(source.id);
+    let to = placement;
+    if (placement) {
+      if (to !== "center" && !edges.includes(to)) return;
+      const first = groups.find(g => placements.get(g.id) === to);
+      if (first) target = {group:first.id};
+    } else if (target) {
+      to = placements.get(target.group);
+      if (!to || (!target.side && !groups.some(g => g.id === target.group))) return;
+      if (target.side && !["top","right","bottom","left"].includes(target.side)) return;
+    } else if (!source) return;
+    const {group,side,index,activate} = target ?? {};
+    const axis = side === "left" || side === "right" ? "horizontal" : "vertical";
+    const before = side === "left" || side === "top";
+    const share = target?.size > 0 ? target.size : null;
+    const added = () => ({type:"tabs",panels:[panel],activeIndex:0,id:nextId++});
+    function update(node,keepRoot,parentAxis) {
+      if (node.type === "tabs") {
+        if (node !== source && node.id !== group) return node;
+        const keys = node.panels.slice();
+        let active = node.activeIndex;
+        if (node === source) {
+          const at = keys.indexOf(panel);
+          keys.splice(at,1);
+          if (at < active) --active;
+        }
+        if (node.id === group && !side) {
+          const at = Math.min(keys.length,Math.max(0,index ?? keys.length));
+          keys.splice(at,0,panel);
+          if (activate !== false) active = at;
+          else if (at <= active && keys.length > 1) ++active;
+        }
+        if (!keys.length) return null;
+        active = Math.min(active,keys.length-1);
+        if (node === source && node.id === group && active === node.activeIndex &&
+            keys.every((key,i) => node.panels[i] === key)) return node;
+        node = {...node,panels:keys,activeIndex:active};
+      } else {
+        const children = [], sizes = [];
+        let changed = false;
+        node.children.forEach((child,i) => {
+          const value = update(child,false,node.axis);
+          if (value !== child) changed = true;
+          if (!value) return;
+          let length = node.sizes[i];
+          // A same-axis split shares its neighbour's slot. Keep the
+          // surrounding split and its handle IDs stable.
+          if (side && child.id === group && node.axis === axis) {
+            const half = length == null ? null : length/2;
+            if (share == null) length = half;
+            children.push(...(before ? [added(),value] : [value,added()]));
+            sizes.push(...(before ? [share ?? half,length] : [length,share ?? half]));
+            changed = true;
+          } else {
+            children.push(value);
+            sizes.push(length);
+          }
+        });
+        if (!children.length) return side && node.id === group ? added() : null;
+        if (changed) node = {...node,children,sizes};
+        if (!keepRoot && children.length === 1 && node.id !== group) return children[0];
       }
-      if (group.id !== target) return group;
-      if (!side) return {...group,panels:group.panels.concat(panel),activeIndex:group.panels.length};
-      const added = {type:"tabs",panels:[panel],id:nextId++};
-      return {type:"split",axis:side === "left" || side === "right" ? "horizontal" : "vertical",
-        children:side === "left" || side === "top" ? [added,group] : [group,added]};
-    });
-    if (target == null) props.onPanelRemove?.({panel});
+      if (side && node.id === group && axis !== parentAxis) {
+        return {type:"split",id:nextId++,axis,children:before ? [added(),node] : [node,added()],
+          sizes:before ? [share,null] : [null,share]};
+      }
+      return node;
+    }
+    if (side && source?.id === group && source.panels.length === 1) return;
+    const next = {...layout};
+    let changed = false;
+    for (const region of new Set([from,to])) {
+      if (!region) continue;
+      const center = region === "center";
+      const old = center ? layout.center : layout[region]?.layout;
+      const root = region === to && !target ? added() : update(old,center);
+      if (old === root) continue;
+      changed = true;
+      if (center) {
+        next.center = root?.type === "tabs" ? {...empty(),id:nextId++,children:[root],sizes:[null]} : root ?? empty();
+      } else {
+        next[region] = {...(layout[region] ?? {open:true,collapsible:true,size:Math.max(100,size ?? 200)}),
+          layout:root ?? empty()};
+      }
+    }
+    if (changed) publish(next);
+    if (!to && changed) props.onPanelRemove?.({panel});
   }
   const api = {
     async groupOf(key) { return model().panels.get(key)?.id ?? null; },
@@ -217,9 +293,16 @@ export function DockArea(props) {
         patchDock(side,{size:Math.max(100,size)});
     },
     selectTab(id,index) { selectPanel(model().groups.find(g => g.id === id)?.panels[index]); },
-    closePanel(key) { if (props.panels?.find(p => p.id === key)?.closable !== false) move(key,null); },
-    removePanel(key) { move(key,null); },
-    splitAt(group,panel,side) { move(panel,group,side); },
+    addPanel(panel,placement,size) { placePanel(panel,null,placement ?? "center",size); },
+    movePanel(panel,target) { if (target) placePanel(panel,target); },
+    closePanel(key) {
+      if (props.locked || props.panels?.find(p => p.id === key)?.closable === false) return;
+      const {panels,placements,groups} = editing(), group = panels.get(key);
+      if (group && (group.panels.length > 1 || groups.some(g => g !== group &&
+          placements.get(g.id) === placements.get(group.id)))) placePanel(key,null);
+    },
+    removePanel(key) { placePanel(key,null); },
+    splitAt(group,panel,side) { placePanel(panel,{group,side}); },
     toggleZoom(id) {
       const group = id == null || id === zoom() ? null : model().groups.find(g => g.id === id);
       if (group === undefined) return;
@@ -273,7 +356,7 @@ export function DockArea(props) {
     drag = undefined;
     pointer.set(null);
     drop.set(null);
-    if (commit && from?.started && target) move(from.tab.panel,target.group,target.side);
+    if (commit && from?.started && target && !props.locked) placePanel(from.tab.panel,target);
   }
 
   // App renderers live in slots. Keep hit bounds and the layout of the
@@ -291,7 +374,7 @@ export function DockArea(props) {
     for (const side of edges) if (model().layout[side]) placed.add(side);
     return [...placed];
   },side => side,side => {
-    const popup = () => compact() && isOpen(side);
+    const popup = () => compact() && model().occupied.has(side) && isOpen(side);
     const backdrop = createView(), drawer = createView();
     const partName = side === "bottom" ? "sheet" : "drawer";
     bindProp(backdrop,"class",() => props.backdropClass);
