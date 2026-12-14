@@ -51,7 +51,7 @@ pub fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
     try file.replace(io);
 }
 
-extern fn qjs_plugin_declarations(index: usize) ?[*:0]const u8;
+extern fn qjs_plugin_declarations(index: usize, specifier: *[*:0]const u8) ?[*:0]const u8;
 
 pub fn generate(io: std.Io, path: []const u8, native_mode: enum { registered, preserve }) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -76,9 +76,17 @@ pub fn generate(io: std.Io, path: []const u8, native_mode: enum { registered, pr
         .registered => {
             var native: std.ArrayList(u8) = .empty;
             var i: usize = 0;
-            while (qjs_plugin_declarations(i)) |defs| : (i += 1) {
-                try native.appendSlice(arena.allocator(), std.mem.span(defs));
-                try native.append(arena.allocator(), '\n');
+            var specifier: [*:0]const u8 = undefined;
+            const a = arena.allocator();
+            while (qjs_plugin_declarations(i, &specifier)) |defs| : (i += 1) {
+                // Match scripts/build_native.py. NSH descriptors supply the
+                // module body. Its exports are ambient inside declare module.
+                const exports = std.mem.span(defs);
+                const body = if (std.mem.indexOf(u8, exports, "export declare ") != null)
+                    try std.mem.replaceOwned(u8, a, exports, "export declare ", "export ")
+                else
+                    exports;
+                try native.print(a, "declare module {f} {{\n{s}\n}}\n", .{ std.json.fmt(std.mem.span(specifier), .{}), std.mem.trimEnd(u8, body, "\n") });
             }
             try update(io, module, "native.d.ts", native.items);
         },

@@ -111,12 +111,12 @@ pub fn module(comptime specifier: [:0]const u8, comptime Functions: type) void {
     const declarations = std.meta.declarations(Functions);
     if (declarations.len == 0) @compileError("a module must declare public functions");
     var members: [declarations.len]Member = undefined;
-    var types: Str = "declare module \"" ++ specifier ++ "\" {\n";
+    var types: [:0]const u8 = "";
     for (declarations, 0..) |decl, i| {
         const f = @field(Functions, decl);
         const info = @typeInfo(@TypeOf(f)).@"fn";
         members[i] = .{ .name = decl, .arity = info.param_types.len, .data = wrap(decl, f) };
-        types = types ++ "  export function " ++ decl ++ "(";
+        types = types ++ "export function " ++ decl ++ "(";
         for (info.param_types, 0..) |p, j| {
             if (j != 0) types = types ++ ", ";
             types = types ++ std.fmt.comptimePrint("arg{d}: {s}", .{ j, ts(p.?) });
@@ -124,7 +124,7 @@ pub fn module(comptime specifier: [:0]const u8, comptime Functions: type) void {
         types = types ++ "): " ++ ts(info.return_type.?) ++ ";\n";
     }
     const fields = members;
-    const dts = types ++ "}\n";
+    const dts = types;
     const Adapter = struct {
         const table = fields;
         const flat = Export{ .name = specifier, .count = table.len, .members = &table };

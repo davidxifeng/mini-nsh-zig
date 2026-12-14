@@ -94,7 +94,7 @@ typedef bool (*MiniReadRoot)(void*, bool host, const uint8_t*, size_t);
 struct MiniPlugin {
     uint32_t abi;
     const char *specifier;
-    const char *declarations;
+    const char *declarations; // TypeScript exports, without an ambient module wrapper
     size_t count;
     const MiniExport *exports;
     JSValue (*invoke)(const MiniCall*, const void*, void**);

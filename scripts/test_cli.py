@@ -187,3 +187,33 @@ with tempfile.TemporaryDirectory() as tmp:
     cli("run", root, "--headless", "--press", "Tap", "--expect-text", "1")
     (root / "nsh.json").write_text('{"zig":"."}')
     cli("check", root)
+
+# Existing NSH adapters export module bodies. A bridge is loaded by the
+# adapter and supplies no JS module or independent declaration of its own.
+if os.environ.get("NSH_ZIG_PLUGIN") and (os.environ.get("SAKURA_LIBRARY") or os.environ.get("SAKURA_PLUGIN")):
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        root = base / "Bridge"
+        root.mkdir()
+        shutil.copyfile(os.environ["NSH_ZIG_PLUGIN"], root / "adapter.dylib")
+        shutil.copyfile(os.getenv("SAKURA_LIBRARY", "../sakura/native-zig/zig-out/lib/libsakura_native.dylib"),
+                        root / "module.dylib")
+        (root / "nsh.json").write_text(json.dumps({
+            "name": "Bridge", "id": "com.example.isolated-bridge",
+            "zig": ["adapter.dylib", {"path": "module.dylib", "kind": "bridge"}],
+        }))
+        (root / "App.tsx").write_text('''import { Zig } from "nsh-zig";
+import { mount, Text } from "nsh";
+const info = Zig.load();
+Zig.unload();
+mount(() => <Text>{info.mode + ":" + info.loaded + ":" + info.abiVersion + ":" + info.path?.split("/").at(-2)}</Text>);
+''')
+        cli("check", root)
+        opts = ("--headless", "--data-dir", tmp, "--expect-text")
+        cli("run", root, *opts, "dynamic:true:1:Bridge")
+        cli("build", root, "--release", "-o", base / "detached")
+        cli("package", root, "-o", base / "Bridge.app")
+        shutil.rmtree(root)
+        cli("run", base / "detached/App.nshbc", *opts, "dynamic:true:1:.nsh-libs")
+        subprocess.run([base / "Bridge.app/Contents/MacOS/mini-nsh-app", *opts, "dynamic:true:1:Frameworks"],
+                       check=True, timeout=15, cwd=base)
