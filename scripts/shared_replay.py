@@ -320,10 +320,10 @@ def main():
         if args.gallery or args.loader or args.case or args.dependency or args.original:
             parser.error("the gate always runs every recorded case through both loaders")
         selected = set(Path(__file__).with_name("shared_gate.txt").read_text().split())
-        # Only the original reviewed corpus lacks this script. Its
-        # complete fingerprint and counts are verified below.
-        if "base/base-token-steps" not in names:
-            selected.discard("base/base-token-steps")
+        # Earlier reviewed corpora predate these two additions.
+        for addition in ("base/base-token-steps", "base/base-token-line-heights"):
+            if addition not in names:
+                selected.discard(addition)
         applicable = set(names) - EXCLUSIONS.keys()
         if selected != applicable:
             raise ValueError(f"review shared gate membership: {sorted(selected ^ applicable)}")
@@ -331,12 +331,14 @@ def main():
         totals = (len(names), sum(len(c["covers"]) for c in all_cases),
                   sum(step["text"].split()[0] in ASSERTIONS for c in all_cases for step in c["steps"]))
         # 0ebec9123 adds base-token-steps and the lineInfo check in base-diff.
-        # Check the full base input fingerprint before accepting the new counts.
+        # d9266d3fc adds the line-height case and List content size in props.
+        # Pin all seven domains together, including scripts, sources and assets.
         reviewed = {
-            "d9beb66e610df2ca207138c1e039d2728305bdb5162cb494d9c8715ef26243e0": (227, 1773, 4466),
-            "4e837ad5c64c7218701de8ffbf3eb0b44286597857e72bb525649d68830655cb": (228, 1773, 4482),
+            "24011739d55d1fd10357ff166e43dc48e2f97639e1e6efe5da7fef49a76e0783": (227, 1773, 4466),
+            "c360427ae99d32b5f1fd3a3bf7072cc1f696efbda739e70b2e0e0e22431764d5": (228, 1773, 4482),
+            "526a37cb4e0a3cd17d3544e5c043487ae97e59f6c3a76f79265aedfff3240fd0": (229, 1774, 4501),
         }
-        payload = json.dumps(suites["base"]["files_sha256"], sort_keys=True).encode()
+        payload = json.dumps({k: v["files_sha256"] for k, v in suites.items()}, sort_keys=True).encode()
         if totals != reviewed.get(hashlib.sha256(payload).hexdigest()):
             raise ValueError(f"review changes in shared coverage: {totals}")
     for pat in args.case or ():

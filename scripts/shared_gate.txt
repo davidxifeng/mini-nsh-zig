@@ -97,6 +97,7 @@ base/base-title-bar
 base/base-toast
 base/base-toggle
 base/base-token
+base/base-token-line-heights
 base/base-token-steps
 base/base-toolbar
 base/base-transition-shader
