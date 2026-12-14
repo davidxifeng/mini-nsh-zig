@@ -136,17 +136,41 @@
     get usages() { return this.#slot.usages.slice(); }
     get [Symbol.toStringTag]() { return "CryptoKey"; }
   }
-  function hmacKey(algo, extractable, usages, data) {
+  function hmacJwk(jwk, hash, extractable, allowed) {
+    if (!jwk || jwk.kty !== "oct" || jwk.alg !== "HS"+hash.slice(4))
+      throw new DOMException("HMAC key algorithm mismatch", "DataError");
+    const {key_ops:ops, ext, k} = jwk;
+    if (extractable && ext === false)
+      throw new DOMException("JWK is not extractable", "DataError");
+    if (ops !== undefined) {
+      if (!Array.isArray(ops) || ops.some(op => typeof op !== "string") ||
+          new Set(ops).size !== ops.length || allowed.some(op => !ops.includes(op)))
+        throw new DOMException("invalid JWK key operations", "DataError");
+    }
+    // LLRT's URL-safe decoder accepts no padding or nonzero trailing bits.
+    if (typeof k !== "string" || !k.length || k.length%4 === 1 || /[^A-Za-z0-9_-]/.test(k))
+      throw new DOMException("invalid JWK key material", "DataError");
+    try {
+      const padded = k + "=".repeat((4-k.length%4)%4);
+      return ByteArray.fromBase64(padded,{alphabet:"base64url",lastChunkHandling:"strict"});
+    } catch {
+      throw new DOMException("invalid JWK key material", "DataError");
+    }
+  }
+  function hmacKey(algo, extractable, usages, data, jwk=false) {
     requireHmac(algo);
     const hash = sha(algo.hash);
-    const allowed = [...new Set(usages)];
-    if (!allowed.length || allowed.some(u => u !== "sign" && u !== "verify"))
+    const requested = new Set(usages);
+    const allowed = ["sign","verify"].filter(u => requested.has(u));
+    if (!allowed.length || allowed.length !== requested.size)
       throw new DOMException("invalid HMAC usages", "SyntaxError");
+    if (jwk) data = hmacJwk(data, hash, extractable, allowed);
     const length = algo.length ?? (data ? data.byteLength * 8 : algorithm(hash) >= 3 ? 1024 : 512);
     if (!Number.isSafeInteger(length) || length <= 0 || length % 8 ||
-        (data && length !== data.byteLength * 8))
+        (data ? length !== data.byteLength * 8 : length > 1024))
       throw new DOMException("invalid HMAC key length", data ? "DataError" : "OperationError");
-    const raw = data ? new ByteArray(data) : randomBytes(length / 8);
+    // Decoding allocated fresh storage. Caller-owned binary views need a copy.
+    const raw = jwk ? data : data ? new ByteArray(data) : randomBytes(length / 8);
     return new CryptoKey(internal, {raw, hash, extractable:!!extractable, usages:allowed,
       sign:allowed.includes("sign"), verify:allowed.includes("verify")});
   }
@@ -167,14 +191,19 @@
       return digest(state).buffer;
     }
     async importKey(format, data, algo, extractable, usages) {
-      if (format !== "raw") throw new DOMException("expected a raw key", "NotSupportedError");
+      if (format === "jwk") return hmacKey(algo,extractable,usages,data,true);
+      if (format !== "raw" && format !== "raw-secret") throw new DOMException("unsupported key format", "NotSupportedError");
       return hmacKey(algo, extractable, usages, source(data));
     }
     async generateKey(algo, extractable, usages) { return hmacKey(algo, extractable, usages); }
     async exportKey(format, key) {
       const slot = keySlot(key);
       if (!slot.extractable) throw new DOMException("key is not extractable", "InvalidAccessError");
-      if (format !== "raw") throw new DOMException("expected a raw key", "NotSupportedError");
+      if (format === "jwk") return {
+        key_ops:slot.usages.slice(), ext:true, kty:"oct", alg:"HS"+slot.hash.slice(4),
+        k:slot.raw.toBase64({alphabet:"base64url",omitPadding:true}),
+      };
+      if (format !== "raw" && format !== "raw-secret") throw new DOMException("unsupported key format", "NotSupportedError");
       return new ByteArray(slot.raw).buffer;
     }
     async sign(algo, key, data) { return authenticate(algo, key, data, false); }
