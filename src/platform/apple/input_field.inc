@@ -207,8 +207,7 @@ static void input_key(NshHostView *v,NSString *text) {
 }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     if (!self.routingDrop) return [super performDragOperation:sender];
-    NshHostView *root = drop_root(self);
-    return perform_drop(root,[root convertPoint:sender.draggingLocation fromView:nil]);
+    return finish_drop(self,sender);
 }
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     if (self.routingDrop) clear_drop(drop_root(self));

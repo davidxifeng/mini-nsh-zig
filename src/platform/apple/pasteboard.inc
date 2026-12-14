@@ -2,6 +2,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+extern void nsh_macos_transfer(void *userdata, uint32_t node, uint8_t kind, void *packet);
+
 // Keep drag hover metadata-only. Read the first nonempty representation
 // in nsh's order only once the user actually pastes or drops.
 typedef NS_ENUM(NSUInteger, BoardImage) {

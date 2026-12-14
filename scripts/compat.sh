@@ -418,6 +418,15 @@ run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 \
 run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 --data-dir "$paste_dir" --press-id enable \
   --editor "doc {\"paste\":{\"text\":\"$paste_dir\",\"items\":[{\"file\":\"file://$paste_dir/alias\"},{\"file\":\"file://$paste_dir/folder\"},{\"file\":\"file://$paste_dir/escape\"},{\"file\":\"file://$paste_dir/missing\"}]}}" \
   --await-native 5000 --expect-text 'scoped paths'
+run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
+  --file-drag "target {\"phase\":\"move\",\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}" \
+  --file-drag 'target {"phase":"drop","operation":"move","rejected":true}' \
+  --press-id check --await-native 5000 --expect-text 'no access' \
+  --file-drag "target {\"phase\":\"drop\",\"operation\":\"generic\",\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}" \
+  --await-native 5000 --expect-text 'drop read only'
+run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
+  --editor "field {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}}" \
+  --await-native 5000 --expect-text 'paste read only'
 test "$(cat "$paste_dir/selected file")" = sample
 run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
   --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"/9j/AQU="},{"file":"file:///tmp/sample.png","finder":true,"type":"public.png","data":"AQI="}]}}' \
@@ -1626,7 +1635,7 @@ run_case tests/compat/InputComposition.tsx --editor 'ime {"mark":"t"}' --expect-
   --expect-text 'Trace +t+tengC桜腾-S' --editor 'ime {"mark":"な"}' --press-id commit \
   --expect-text 'Trace +t+tengC桜腾-S+なC桜腾な-' --press-id lock --editor 'ime {"insert":"x"}' \
   --editor 'ime {"expect":"桜腾な"}' --expect-input 'ime 桜腾な'
-run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{"url":"file:///tmp/a%20b.PNG"},{"file":"file:///tmp/note","url":"https://ignored.example"},{"url":"https://example.org/page"},{"url":"javascript:ignored"}]}' \
+run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{"file":"file:///tmp/a%20b.PNG"},{"file":"file:///tmp/note","url":"https://ignored.example"},{"url":"https://example.org/page"},{"url":"javascript:ignored"}]}' \
   --expect-text 'Events B21' --file-drag 'field {"phase":"move"}' --expect-text 'Events B21' \
   --file-drag 'line {"phase":"move"}' --expect-text 'Events B21bA' --file-drag 'toggle {"phase":"move"}' \
   --expect-text 'Events B21bAa' --file-drag 'field {"phase":"drop"}' --expect-text 'Events B21bAaB21Db' \
@@ -1634,6 +1643,16 @@ run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{
   --press-id toggle --file-drag 'field {"phase":"move","items":[{"url":"mailto:skip@example.org"}]}' \
   --expect-text 'Events B21bAaB21Db' --file-drag 'field {"phase":"move","items":[{"url":"https://example.org"}]}' \
   --file-drag 'field {"phase":"leave"}' --expect-text 'Events B21bAaB21DbAa' --expect-input 'field unchanged'
+run_case tests/compat/FileDrop.tsx \
+  --file-drag 'field {"phase":"move","items":[{"url":"file:///tmp/a.png"},{"file":"file://remote.invalid/a.png"}]}' \
+  --file-drag 'field {"phase":"move","items":[{"file":"file:///tmp/doc.md"}],"operation":"link"}' \
+  --file-drag 'field {"phase":"move","operation":"generic"}' --expect-text 'Events B10' \
+  --file-drag 'field {"phase":"drop","operation":"move","rejected":true}' \
+  --file-drag 'field {"phase":"leave"}' --expect-text 'Events B10b' \
+  --file-drag 'field {"phase":"move","items":[{"file":"file:///tmp/b.txt"}]}' \
+  --press-id toggle --expect-text 'Events B10bB10b' \
+  --file-drag 'field {"phase":"drop","items":[{"file":"file:///tmp/a.png"},{"url":"https://ExAmPle.org:443"}]}' \
+  --expect-text 'Events B10bB10bADa' --expect-text 'file:///tmp/a.png|image/png|https://example.org/|0|40|20'
 run_case tests/compat/Mouse.tsx --hover 'inner enter' --expect-text 'in|' \
   --hover 'inner leave' --expect-text 'in|out 0|'
 run_case tests/compat/Mouse.tsx --viewport 360x280 \
@@ -2573,6 +2592,14 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-text 'Committed: 腾ひ' --expect-text 'Composition: ended []'
   cat "$NSH_ROOT/tests/compat/cases/events/events-pointer.tsx" > "$tmp/events-pointer.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-pointer.tsx"
+  run_case "$NSH_ROOT/examples/gallery/tests/fixtures/rich-editor-file-drop.tsx" --viewport 480x640 \
+    --editor 'composer {"select":[5,5]}' \
+    --file-drag 'composer {"phase":"drop","items":[{"file":"file:///tmp/shot%201.png"},{"file":"file:///tmp/notes.pdf"}]}' \
+    --expect-text 'attached: file:///tmp/shot%201.png file:///tmp/notes.pdf [image/png application/pdf]' \
+    --file-drag 'notes {"phase":"drop","items":[{"file":"file:///tmp/a.txt"}]}' --expect-text 'around: file:///tmp/a.txt' \
+    --file-drag 'composer {"phase":"drop","items":[{"url":"https://Example.COM/cat.png"},{"file":"file:///tmp/notes.md"}]}' \
+    --expect-text 'attached: file:///tmp/notes.md [text/markdown] links: https://example.com/cat.png' \
+    --editor 'composer {"expect":"Drop files on the composer","selection":[5,5]}'
   run_case "$tmp/events-pointer.tsx" --viewport 480x820 \
     --mouse 'pick id:hover 0 3' --expect-text 'Hover: in 0,3' \
     --mouse 'move id:hover 5 7 shift cmd' --expect-text 'Hover: move 5,7 page 25,128 meta shift' \
@@ -2584,7 +2611,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --file-drag 'drop {"phase":"leave"}' \
     --expect-text "Drop: enter 2: file:///tmp/a.txt file:///tmp/b%20c.png [text/plain image/png] leave" \
     --file-drag 'drop {"phase":"drop","items":[{"file":"file:///tmp/c.pdf"},{"url":"https://example.org"}]}' \
-    --expect-text "Drop: dropped 1: file:///tmp/c.pdf [application/pdf] links https://example.org leave"
+    --expect-text "Drop: dropped 1: file:///tmp/c.pdf [application/pdf] links https://example.org/ leave"
   cat "$NSH_ROOT/tests/compat/cases/props/props-text-lines.tsx" > "$tmp/text-lines.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/text-lines.tsx"
   run_case "$tmp/text-lines.tsx" --viewport 480x900 --select-text 'selectable 0 Selectable' \

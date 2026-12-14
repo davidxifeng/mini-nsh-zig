@@ -1,5 +1,3 @@
-extern void nsh_macos_paste(void *userdata, uint32_t node, void *packet);
-
 // PastedFile::image names the encoded bytes, even if the source
 // advertised a different format. Unknown signatures default to PNG.
 static BoardImage pasted_kind(NSData *bytes) {
@@ -21,10 +19,10 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
     BOOL rich = host.editor.richGeometry;
     if (!s || (!rich && !(host.inputFlags & NshObservePaste))) return;
     NSMutableArray *uris = [NSMutableArray array], *files = [NSMutableArray array], *large = [NSMutableArray array];
-    // [JSON, rich file paths or null, image data...]. Only native file
+    // [JSON, exact paths, image data...]. Only native file
     // items carry authority. Neither text nor the JS uris array is trusted.
     NSMutableArray *packet = [NSMutableArray arrayWithObjects:NSNull.null,NSNull.null,nil];
-    NSMutableArray *paths = nil;
+    NSMutableArray *paths = [NSMutableArray array];
     long long limit = host.pasteMaxSize ? host.pasteMaxSize.longLongValue : -1;
     for (NSPasteboardItem *item in items) {
         NSURL *file = board_file(item);
@@ -36,13 +34,8 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
         if (!bytes) {
             if (!file) continue;
             [uris addObject:file.absoluteString];
-            if (rich) {
-                NSData *path = [file.path dataUsingEncoding:NSUTF8StringEncoding];
-                if (path) {
-                    if (!paths) paths = [NSMutableArray array];
-                    [paths addObject:path];
-                }
-            }
+            NSData *path = [file.path dataUsingEncoding:NSUTF8StringEncoding];
+            if (path) [paths addObject:path];
             continue;
         }
         if (kind == BoardBMP || kind == BoardTIFF) bytes = board_png(bytes) ?: bytes;
@@ -59,8 +52,9 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
     NSData *metadata = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
     if (!metadata) return;
     packet[0] = metadata;
-    if (rich && (uris.count || files.count || large.count)) packet[1] = paths ?: @[];
-    nsh_macos_paste(s->userdata,host.nodeId,(__bridge_retained void *)packet);
+    packet[1] = paths;
+    uint8_t kind = rich && (uris.count || files.count || large.count) ? NshPasteFiles : NshPaste;
+    nsh_macos_transfer(s->userdata,host.nodeId,kind,(__bridge_retained void *)packet);
 }
 
 static void paste_into(NshHostView *host, NSTextView *editor, NSString *text, NSString *html, NSArray *items) {

@@ -5320,15 +5320,15 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
             wrapped = JS_EXCEPTION;
         }
         arg = wrapped;
-        // Resolve the current listener and finish conversion before granting
-        // access. The JS event cannot add to the native path snapshot.
-        if (!JS_IsException(arg)) {
-            extern void nsh_grant_paste(void *,const uint8_t *,size_t);
-            CFArrayRef paths = CFArrayGetValueAtIndex(packet,1);
-            for (CFIndex i=0; i<CFArrayGetCount(paths); ++i) {
-                CFDataRef path = CFArrayGetValueAtIndex(paths,i);
-                nsh_grant_paste(rt->userdata,CFDataGetBytePtr(path),CFDataGetLength(path));
-            }
+    }
+    // A native paste or completed drop carries a separate path snapshot.
+    // Resolve the listener and finish conversion before granting read access.
+    if (packet && !JS_IsException(arg) && JS_IsFunction(ctx,fn)) {
+        extern void nsh_grant_user_file(void *,const uint8_t *,size_t);
+        CFArrayRef paths = CFArrayGetValueAtIndex(packet,1);
+        for (CFIndex i=0; i<CFArrayGetCount(paths); ++i) {
+            CFDataRef path = CFArrayGetValueAtIndex(paths,i);
+            nsh_grant_user_file(rt->userdata,CFDataGetBytePtr(path),CFDataGetLength(path));
         }
     }
     JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :
@@ -5340,9 +5340,9 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
     qjs_rt_drain_jobs(rt);
 }
 
-void qjs_rt_paste(NshQjsRuntime *rt, uint32_t id, void *packet) {
+void qjs_rt_transfer(NshQjsRuntime *rt, uint32_t id, uint8_t kind, void *packet) {
+    if (kind != NshPaste && kind != NshPasteFiles && kind != NshFileDrop) return;
     CFDataRef meta = CFArrayGetValueAtIndex(packet,0);
-    uint8_t kind = CFArrayGetValueAtIndex(packet,1) == kCFNull ? NshPaste : NshPasteFiles;
     dispatch_input_event(rt,id,kind,(const char *)CFDataGetBytePtr(meta),CFDataGetLength(meta),packet);
 }
 

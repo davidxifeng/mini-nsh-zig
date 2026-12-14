@@ -7,7 +7,7 @@
 #import "component.h"
 #import <objc/runtime.h>
 
-@class NshMountedComponent;
+@class NshMountedComponent, NshDropOffer;
 static NSDictionary<NSString *, Class> *componentClasses;
 #import <CoreText/CoreText.h>
 #import <CoreVideo/CoreVideo.h>
@@ -100,7 +100,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
-@property (nonatomic, strong) NSDictionary *dragOffer;
+@property (nonatomic, strong) NshDropOffer *dragOffer;
 @property (nonatomic, strong) NSData *gestures, *transformSpec;
 @property (nonatomic, assign) uint16_t inputFlags;
 @property (nonatomic, assign) uint8_t keyEvents, keyCapture;
@@ -1598,6 +1598,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     }
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
+        if (v.listenDrop) invalidate_drop(v);
         component_remove(v);
         cancel_touch(surface, v);
         [surface->dirtyInputs removeObject:v];
@@ -2648,6 +2649,7 @@ void macos_view_set_events(
         if (listen_mouse && !surface->offscreen) v.window.acceptsMouseMovedEvents = YES;
     }
     if (v.listenDrop != !!file_drop) {
+        if (!file_drop) invalidate_drop(v);
         v.listenDrop = !!file_drop;
         if (file_drop) [v registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeURL]];
         else [v unregisterDraggedTypes];

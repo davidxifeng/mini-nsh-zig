@@ -88,7 +88,7 @@ pub const Service = struct {
     pending: std.AutoHashMapUnmanaged(u64, *Job) = .empty,
     // VM-thread only. Never feed these exact file names to the recursive
     // directory rules, or consult the table from the worker.
-    pasted: std.ArrayList(UserFile) = .empty,
+    user_files: std.ArrayList(UserFile) = .empty,
     mu: c.pthread_mutex_t = c.PTHREAD_MUTEX_INITIALIZER,
     cv: c.pthread_cond_t = c.PTHREAD_COND_INITIALIZER,
     thread: ?std.Thread = null,
@@ -107,7 +107,7 @@ pub const Service = struct {
         }
     };
 
-    pub fn grantPaste(self: *Service, alloc: Allocator, dirs: access.Directories, path: Bytes) void {
+    pub fn grantUserFile(self: *Service, alloc: Allocator, dirs: access.Directories, path: Bytes) void {
         if (path.len < 2 or path.len > 4096 or path[0] != '/' or std.mem.indexOfScalar(u8, path, 0) != null) return;
         const given = std.fs.path.resolveAllocPosix(alloc, &.{path}) catch return;
         var buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -120,27 +120,27 @@ pub const Service = struct {
         const real = alloc.dupe(u8, resolved) catch return alloc.free(given);
         const entry: UserFile = .{ .given = given, .real = real };
         // Match NSH UserFiles. Refresh duplicate grants and evict oldest first.
-        for (self.pasted.items, 0..) |file, i| {
+        for (self.user_files.items, 0..) |file, i| {
             if (std.mem.eql(u8, file.given, given)) {
-                self.pasted.orderedRemove(i).deinit(alloc);
+                self.user_files.orderedRemove(i).deinit(alloc);
                 break;
             }
         }
-        if (self.pasted.items.len == 4096) self.pasted.orderedRemove(0).deinit(alloc);
-        self.pasted.append(alloc, entry) catch entry.deinit(alloc);
+        if (self.user_files.items.len == 4096) self.user_files.orderedRemove(0).deinit(alloc);
+        self.user_files.append(alloc, entry) catch entry.deinit(alloc);
     }
 
-    fn pastedPath(self: *Service, a: Allocator, op: Operation, path: Bytes) !?Bytes {
-        if (self.pasted.items.len == 0 or path.len > 4096 or !std.fs.path.isAbsolute(path)) return null;
+    fn userFilePath(self: *Service, a: Allocator, op: Operation, path: Bytes) !?Bytes {
+        if (self.user_files.items.len == 0 or path.len > 4096 or !std.fs.path.isAbsolute(path)) return null;
         switch (op) {
             .read, .exists, .stat, .lstat, .readdir => {},
             else => return null,
         }
         const requested = try std.fs.path.resolveAllocPosix(a, &.{path});
-        var i = self.pasted.items.len;
+        var i = self.user_files.items.len;
         while (i > 0) {
             i -= 1;
-            const file = self.pasted.items[i];
+            const file = self.user_files.items[i];
             if (std.mem.eql(u8, requested, file.given) or std.mem.eql(u8, requested, file.real)) return file.real;
         }
         return null;
@@ -160,8 +160,8 @@ pub const Service = struct {
             job.*.destroy();
         }
         self.pending.deinit(alloc);
-        for (self.pasted.items) |file| file.deinit(alloc);
-        self.pasted.deinit(alloc);
+        for (self.user_files.items) |file| file.deinit(alloc);
+        self.user_files.deinit(alloc);
     }
 
     pub fn poll(self: *Service, rt: anytype, id: u64) bool {
@@ -210,8 +210,8 @@ pub const Service = struct {
         errdefer job.arena.deinit();
         const a = job.arena.allocator();
         errdefer if (job.scope) |scope| scope.assets.release();
-        if (try self.pastedPath(a, op, path)) |real| {
-            // Copy before queuing. A later paste can replace this grant.
+        if (try self.userFilePath(a, op, path)) |real| {
+            // Copy before queuing. A later drop or paste can replace this grant.
             job.grant = .{ .root = "/", .relative = try a.dupeSentinel(u8, real[1..], 0), .create_base = false, .at_boundary = true };
         } else {
             const assets = rt.core.assets orelse return error.AccessDenied;

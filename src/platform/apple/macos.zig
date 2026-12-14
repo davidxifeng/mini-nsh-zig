@@ -1298,12 +1298,13 @@ pub const MacosBackend = struct {
 
     extern fn macos_picker_release(data: *anyopaque) void;
 
-    export fn nsh_macos_paste(userdata: ?*anyopaque, id: u32, packet: *anyopaque) void {
+    export fn nsh_macos_transfer(userdata: ?*anyopaque, id: u32, kind: u8, packet: *anyopaque) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         const eng = self.engine_ptr orelse return macos_picker_release(packet);
         if (self.offscreen) self.test_surface_events = true;
-        eng.postSurfaceEvent(self.generation, .{ .input_paste = .{
+        eng.postSurfaceEvent(self.generation, .{ .file_transfer = .{
             .id = id,
+            .kind = kind,
             .packet = .{ .data = packet, .release = macos_picker_release },
         } });
     }

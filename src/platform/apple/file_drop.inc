@@ -9,35 +9,83 @@ static void send_input_event(NshHostView *host, uint8_t kind, NSDictionary *even
     s->on_input(s->userdata, host.nodeId, data.bytes, data.length, kind);
 }
 
-// Inspect URL representations only, never the files or the general clipboard.
-// A Finder item can also advertise a web URL. Prefer its local representation.
-static NSDictionary *drag_offer(NSArray<NSPasteboardItem *> *items) {
+// Drag metadata is cheap to move between targets. Only a completed drop
+// gives the JS callback a private path snapshot for exact read grants.
+@interface NshDropOffer : NSObject
+@property(nonatomic, strong) NSDictionary *event;
+@property(nonatomic, strong) NSArray<NSData *> *paths;
+@end
+@implementation NshDropOffer
+@end
+
+// Match nsh-core's stable suffixes, including the empty type for unknown
+// extensions, regardless of the user's installed file associations.
+static NSString *drop_mime(NSString *uri) {
+    static NSDictionary *types;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        types = @{
+            @"png":@"image/png", @"jpg":@"image/jpeg", @"jpeg":@"image/jpeg", @"jpe":@"image/jpeg",
+            @"gif":@"image/gif", @"webp":@"image/webp", @"avif":@"image/avif", @"heic":@"image/heic",
+            @"heif":@"image/heif", @"svg":@"image/svg+xml", @"bmp":@"image/bmp", @"tif":@"image/tiff",
+            @"tiff":@"image/tiff", @"ico":@"image/x-icon", @"mp4":@"video/mp4", @"m4v":@"video/mp4",
+            @"mov":@"video/quicktime", @"webm":@"video/webm", @"mkv":@"video/x-matroska", @"avi":@"video/x-msvideo",
+            @"mp3":@"audio/mpeg", @"m4a":@"audio/mp4", @"aac":@"audio/aac", @"wav":@"audio/wav",
+            @"ogg":@"audio/ogg", @"oga":@"audio/ogg", @"opus":@"audio/ogg", @"flac":@"audio/flac",
+            @"aif":@"audio/aiff", @"aiff":@"audio/aiff", @"caf":@"audio/x-caf", @"txt":@"text/plain",
+            @"text":@"text/plain", @"log":@"text/plain", @"md":@"text/markdown", @"markdown":@"text/markdown",
+            @"csv":@"text/csv", @"tsv":@"text/tab-separated-values", @"html":@"text/html", @"htm":@"text/html",
+            @"css":@"text/css", @"js":@"text/javascript", @"mjs":@"text/javascript", @"json":@"application/json",
+            @"xml":@"application/xml", @"yaml":@"application/yaml", @"yml":@"application/yaml",
+            @"pdf":@"application/pdf", @"rtf":@"application/rtf", @"doc":@"application/msword",
+            @"docx":@"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            @"xls":@"application/vnd.ms-excel", @"xlsx":@"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            @"ppt":@"application/vnd.ms-powerpoint", @"pptx":@"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            @"zip":@"application/zip", @"gz":@"application/gzip", @"tgz":@"application/gzip", @"tar":@"application/x-tar",
+            @"7z":@"application/x-7z-compressed", @"rar":@"application/vnd.rar", @"wasm":@"application/wasm",
+            @"ttf":@"font/ttf", @"otf":@"font/otf", @"woff":@"font/woff", @"woff2":@"font/woff2"
+        };
+    });
+    NSRange end = [uri rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]];
+    NSString *path = end.location == NSNotFound ? uri : [uri substringToIndex:end.location];
+    return [path hasSuffix:@"/"] ? @"" : types[path.pathExtension.lowercaseString] ?: @"";
+}
+
+static NSString *drop_link(NSString *raw) {
+    if (!raw.length || [raw lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 16384) return nil;
+    NSURLComponents *url = [NSURLComponents componentsWithString:raw];
+    NSString *scheme = url.scheme.lowercaseString;
+    if (!url.host.length || (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"])) return nil;
+    url.scheme = scheme;
+    url.host = url.host.lowercaseString;
+    if (url.port && url.port.intValue == ([scheme isEqual:@"http"] ? 80 : 443)) url.port = nil;
+    if (!url.path.length) url.path = @"/";
+    NSString *link = url.URL.absoluteString;
+    return [link lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 16384 ? link : nil;
+}
+
+static NshDropOffer *drag_offer(NSArray<NSPasteboardItem *> *items, BOOL scripted) {
     NSMutableArray *uris = [NSMutableArray array], *types = [NSMutableArray array], *links = [NSMutableArray array];
+    NSMutableArray *paths = [NSMutableArray array];
     for (NSPasteboardItem *item in items) {
-        NSString *local = [item stringForType:NSPasteboardTypeFileURL];
-        NSString *other = [item stringForType:NSPasteboardTypeURL];
-        // Inspect the decoded path for validity and MIME lookup. Keep the
-        // caller's URI spelling (including spaces or escapes) in the event.
-        NSString *source = local;
-        NSURL *url = local.length ? [NSURL URLWithString:[local stringByReplacingOccurrencesOfString:@" " withString:@"%20"]] : nil;
-        if (!url.isFileURL) {
-            source = other;
-            url = other.length ? [NSURL URLWithString:other] : nil;
-        }
-        if (url.isFileURL && url.path.isAbsolutePath) {
-            [uris addObject:source];
-            NSString *ext = url.pathExtension.lowercaseString;
-            NSString *mime = nil;
-            if (@available(macOS 11.0, *)) {
-                if (ext.length) mime = [UTType typeWithFilenameExtension:ext].preferredMIMEType;
-            }
-            [types addObject:mime ?: @""];
-        } else if (url.host.length && [@[@"https", @"http"] containsObject:url.scheme.lowercaseString]) {
-            [links addObject:url.absoluteString];
+        NSURL *file = board_file(item);
+        if (file) {
+            // The upstream test agent keeps the caller's exact spelling.
+            NSString *uri = scripted ? [item stringForType:NSPasteboardTypeFileURL] : file.absoluteString;
+            [uris addObject:uri];
+            [types addObject:drop_mime(uri)];
+            NSData *path = [file.path dataUsingEncoding:NSUTF8StringEncoding];
+            if (path) [paths addObject:path];
+        } else {
+            NSString *link = drop_link([item stringForType:NSPasteboardTypeURL]);
+            if (link) [links addObject:link];
         }
     }
     if (!uris.count && !links.count) return nil;
-    return @{@"uris":uris, @"mimeTypes":types, @"links":links};
+    NshDropOffer *offer = [NshDropOffer new];
+    offer.event = @{@"uris":uris, @"mimeTypes":types, @"links":links, @"files":@[]};
+    offer.paths = paths;
+    return offer;
 }
 
 static NshHostView *drop_target(NshHostView *root, NSPoint point) {
@@ -59,7 +107,7 @@ static void hover_drop(NshHostView *root, NshHostView *next) {
     if (root.dragTarget == next) return;
     if (root.dragTarget) send_input_event(root.dragTarget, NshFileLeave, nil);
     root.dragTarget = next;
-    if (next) send_input_event(next, NshFileEnter, root.dragOffer);
+    if (next) send_input_event(next, NshFileEnter, root.dragOffer.event);
 }
 
 static void clear_drop(NshHostView *root) {
@@ -67,14 +115,24 @@ static void clear_drop(NshHostView *root) {
     root.dragOffer = nil;
 }
 
-static void send_drop(NshHostView *target, NSDictionary *offer, NSPoint point) {
-    NSMutableDictionary *payload = offer.mutableCopy;
-    payload[@"files"] = @[];
+static void send_drop(NshHostView *target, NshDropOffer *offer, NSPoint point) {
+    NSMutableDictionary *payload = offer.event.mutableCopy;
     payload[@"pagePosition"] = @{@"x":@(point.x), @"y":@(point.y)};
-    send_input_event(target,NshFileDrop,payload);
+    NSData *meta = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    if (meta && target.surfacePtr)
+        nsh_macos_transfer(target.surfacePtr->userdata,target.nodeId,NshFileDrop,
+            (__bridge_retained void *)@[meta,offer.paths]);
 }
 
-static BOOL perform_drop(NshHostView *root, NSPoint point) {
+static NSDragOperation drop_operation(NSDragOperation mask) {
+    return (mask & NSDragOperationCopy) ?: (mask & NSDragOperationGeneric);
+}
+
+static BOOL perform_drop(NshHostView *root, NSPoint point, NSDragOperation mask) {
+    if (!drop_operation(mask)) {
+        clear_drop(root);
+        return NO;
+    }
     NshHostView *target = root.dragOffer ? drop_target(root,point) : nil;
     hover_drop(root,target);
     if (target) send_drop(target, root.dragOffer, point);
@@ -87,11 +145,24 @@ static NshHostView *drop_root(NSView *view) {
     return [root isKindOfClass:NshHostView.class] ? (NshHostView *)root : nil;
 }
 
+static void invalidate_drop(NshHostView *view) {
+    NshHostView *root = drop_root(view);
+    if (root.dragTarget == view) hover_drop(root,nil);
+}
+
+static BOOL finish_drop(NSView *view, id<NSDraggingInfo> sender) {
+    NshHostView *root = drop_root(view);
+    NSDragOperation mask = sender.draggingSourceOperationMask;
+    // The offered items and allowed operations may change after entry.
+    if (drop_operation(mask)) root.dragOffer = drag_offer(sender.draggingPasteboard.pasteboardItems, NO);
+    return perform_drop(root,[root convertPoint:sender.draggingLocation fromView:nil],mask);
+}
+
 static NSDragOperation update_drop(NSView *view, id<NSDraggingInfo> sender, BOOL begin) {
     NshHostView *root = drop_root(view);
-    if (begin) root.dragOffer = drag_offer(sender.draggingPasteboard.pasteboardItems);
+    if (begin) root.dragOffer = drag_offer(sender.draggingPasteboard.pasteboardItems, NO);
     NSDragOperation mask = sender.draggingSourceOperationMask;
-    NSDragOperation op = (mask & NSDragOperationCopy) ?: (mask & NSDragOperationGeneric);
+    NSDragOperation op = drop_operation(mask);
     NSPoint point = [root convertPoint:sender.draggingLocation fromView:nil];
     hover_drop(root, root.dragOffer && op ? drop_target(root,point) : nil);
     return root.dragTarget ? op : NSDragOperationNone;
@@ -104,8 +175,7 @@ static NSDragOperation update_drop(NSView *view, id<NSDraggingInfo> sender, BOOL
 - (void)draggingEnded:(id<NSDraggingInfo>)sender { clear_drop(drop_root(self)); }
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender { return update_drop(self,sender,NO) != NSDragOperationNone; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NshHostView *root = drop_root(self);
-    return perform_drop(root,[root convertPoint:sender.draggingLocation fromView:nil]);
+    return finish_drop(self,sender);
 }
 @end
 
@@ -118,21 +188,24 @@ bool macos_test_file_drag(NshMacSurface *s, uint32_t id, const uint8_t *json, si
     if (![spec isKindOfClass:NSDictionary.class]) return false;
     NSString *phase = spec[@"phase"];
     if ([phase isEqual:@"leave"]) { clear_drop(root); return true; }
+    NSString *operation = spec[@"operation"] ?: @"copy";
+    NSDragOperation mask;
+    if ([operation isEqual:@"copy"]) mask = NSDragOperationCopy;
+    else if ([operation isEqual:@"generic"]) mask = NSDragOperationGeneric;
+    else if ([operation isEqual:@"move"]) mask = NSDragOperationMove;
+    else if ([operation isEqual:@"link"]) mask = NSDragOperationLink;
+    else return false;
     if (spec[@"items"]) {
-        if (![spec[@"items"] isKindOfClass:NSArray.class]) return false;
-        NSMutableArray *items = [NSMutableArray array];
-        for (NSDictionary *row in spec[@"items"]) {
-            if (![row isKindOfClass:NSDictionary.class]) return false;
-            NSPasteboardItem *item = [NSPasteboardItem new];
-            if ([row[@"file"] isKindOfClass:NSString.class]) [item setString:row[@"file"] forType:NSPasteboardTypeFileURL];
-            if ([row[@"url"] isKindOfClass:NSString.class]) [item setString:row[@"url"] forType:NSPasteboardTypeURL];
-            [items addObject:item];
-        }
-        root.dragOffer = drag_offer(items);
+        NSArray *items = test_board_items(spec[@"items"]);
+        if (!items) return false;
+        root.dragOffer = drag_offer(items,[spec[@"single"] boolValue]);
     }
     NSPoint point = [root convertPoint:NSMakePoint(NSMidX(view.bounds),NSMidY(view.bounds)) fromView:view];
     if ([phase isEqual:@"drop"]) {
-        if (![spec[@"single"] boolValue]) return perform_drop(root,point);
+        if (![spec[@"single"] boolValue]) {
+            BOOL accepted = perform_drop(root,point,mask);
+            return accepted == ![spec[@"rejected"] boolValue];
+        }
         // A shared "event onFileDrop" requests one delivery. Native drag
         // tests still exercise enter and leave around a complete operation.
         NshHostView *target = root.dragOffer ? drop_target(root,point) : nil;
@@ -142,6 +215,6 @@ bool macos_test_file_drag(NshMacSurface *s, uint32_t id, const uint8_t *json, si
         return target != nil;
     }
     if (![phase isEqual:@"move"]) return false;
-    hover_drop(root,root.dragOffer ? drop_target(root,point) : nil);
+    hover_drop(root,root.dragOffer && drop_operation(mask) ? drop_target(root,point) : nil);
     return true;
 }

@@ -49,7 +49,7 @@ pub const UiEvent = union(enum) {
     hint_press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
-    input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
+    file_transfer: struct { id: ops.NodeId, kind: u8, packet: @import("desktop.zig").Pick },
     keep_selection: struct { cell: u32, keep: bool },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll_signal: ops.ScrollSignal,
@@ -466,7 +466,7 @@ pub const Engine = struct {
                 self.alloc.free(reply.value);
             },
             .build_error => |text| self.alloc.free(text),
-            .input_paste => |paste| paste.packet.release(paste.packet.data),
+            .file_transfer => |paste| paste.packet.release(paste.packet.data),
             .input_change => |ic| self.alloc.free(ic.text),
             .checked_reload => |request| request.complete(),
             .reload_script => |payload| {
@@ -924,8 +924,8 @@ pub const Engine = struct {
                 self.core.setInteractionState(f.id, null, null, f.focused);
                 if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
             },
-            .input_paste => |paste| {
-                if (self.core.input_paste) |hook| hook.run(hook.ptr, paste.id, paste.packet.data);
+            .file_transfer => |paste| {
+                if (self.core.file_transfer) |hook| hook.run(hook.ptr, paste.id, paste.kind, paste.packet.data);
             },
             .keep_selection => |e| self.core.keepSelection(e.cell, e.keep),
             .input_change => |ic| {

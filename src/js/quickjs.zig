@@ -44,9 +44,9 @@ export fn nsh_adapter_invoke(adapter: *NativeAdapter, name: [*:0]const u8, args:
     return null;
 }
 
-export fn nsh_grant_paste(userdata: ?*anyopaque, path: [*]const u8, len: usize) void {
+export fn nsh_grant_user_file(userdata: ?*anyopaque, path: [*]const u8, len: usize) void {
     const rt = QuickJsRuntime.fromPtr(userdata);
-    rt.file_service.grantPaste(rt.alloc, rt.dirs, path[0..len]);
+    rt.file_service.grantUserFile(rt.alloc, rt.dirs, path[0..len]);
 }
 
 // Pass host boundaries and declarations separately. NSH checks both for each
@@ -1251,7 +1251,7 @@ extern fn qjs_rt_shader_result(rt: *NshQjsRuntime, id: u32, token: u32, refused:
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
-extern fn qjs_rt_paste(rt: *NshQjsRuntime, id: u32, packet: *anyopaque) void;
+extern fn qjs_rt_transfer(rt: *NshQjsRuntime, id: u32, kind: u8, packet: *anyopaque) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, notify: bool, observed: bool, metrics: *const [7]f32) void;
@@ -1433,7 +1433,7 @@ pub const QuickJsRuntime = struct {
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.splitter_action = .{ .ptr = self, .run = splitterAction };
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
-        self.core.input_paste = .{ .ptr = self, .run = inputPaste };
+        self.core.file_transfer = .{ .ptr = self, .run = fileTransfer };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.after_batch = .{ .ptr = self, .run = drainBatch };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
@@ -1493,7 +1493,7 @@ pub const QuickJsRuntime = struct {
         self.touch_path.deinit(self.alloc);
         self.core.splitter_action = null;
         self.core.slider_action = null;
-        self.core.input_paste = null;
+        self.core.file_transfer = null;
         self.core.input_action = null;
         self.core.after_batch = null;
         self.core.native_poll = null;
@@ -1841,8 +1841,8 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .slider_part = .{ .id = id, .role = role } }) catch {};
     }
 
-    fn inputPaste(ptr: *anyopaque, id: u32, packet: *anyopaque) void {
-        qjs_rt_paste(fromPtr(ptr).qjs, id, packet);
+    fn fileTransfer(ptr: *anyopaque, id: u32, kind: u8, packet: *anyopaque) void {
+        qjs_rt_transfer(fromPtr(ptr).qjs, id, kind, packet);
     }
 
     fn inputAction(ptr: *anyopaque, id: u32, kind: ops.InputAction, text: []const u8) void {
