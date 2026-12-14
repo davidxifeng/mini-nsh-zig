@@ -19,39 +19,6 @@ static void send_input_event(NshHostView *host, uint8_t kind, NSDictionary *even
 @implementation NshDropOffer
 @end
 
-// Match nsh-core's stable suffixes, including the empty type for unknown
-// extensions, regardless of the user's installed file associations.
-static NSString *drop_mime(NSString *uri) {
-    static NSDictionary *types;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        types = @{
-            @"png":@"image/png", @"jpg":@"image/jpeg", @"jpeg":@"image/jpeg", @"jpe":@"image/jpeg",
-            @"gif":@"image/gif", @"webp":@"image/webp", @"avif":@"image/avif", @"heic":@"image/heic",
-            @"heif":@"image/heif", @"svg":@"image/svg+xml", @"bmp":@"image/bmp", @"tif":@"image/tiff",
-            @"tiff":@"image/tiff", @"ico":@"image/x-icon", @"mp4":@"video/mp4", @"m4v":@"video/mp4",
-            @"mov":@"video/quicktime", @"webm":@"video/webm", @"mkv":@"video/x-matroska", @"avi":@"video/x-msvideo",
-            @"mp3":@"audio/mpeg", @"m4a":@"audio/mp4", @"aac":@"audio/aac", @"wav":@"audio/wav",
-            @"ogg":@"audio/ogg", @"oga":@"audio/ogg", @"opus":@"audio/ogg", @"flac":@"audio/flac",
-            @"aif":@"audio/aiff", @"aiff":@"audio/aiff", @"caf":@"audio/x-caf", @"txt":@"text/plain",
-            @"text":@"text/plain", @"log":@"text/plain", @"md":@"text/markdown", @"markdown":@"text/markdown",
-            @"csv":@"text/csv", @"tsv":@"text/tab-separated-values", @"html":@"text/html", @"htm":@"text/html",
-            @"css":@"text/css", @"js":@"text/javascript", @"mjs":@"text/javascript", @"json":@"application/json",
-            @"xml":@"application/xml", @"yaml":@"application/yaml", @"yml":@"application/yaml",
-            @"pdf":@"application/pdf", @"rtf":@"application/rtf", @"doc":@"application/msword",
-            @"docx":@"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            @"xls":@"application/vnd.ms-excel", @"xlsx":@"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            @"ppt":@"application/vnd.ms-powerpoint", @"pptx":@"application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            @"zip":@"application/zip", @"gz":@"application/gzip", @"tgz":@"application/gzip", @"tar":@"application/x-tar",
-            @"7z":@"application/x-7z-compressed", @"rar":@"application/vnd.rar", @"wasm":@"application/wasm",
-            @"ttf":@"font/ttf", @"otf":@"font/otf", @"woff":@"font/woff", @"woff2":@"font/woff2"
-        };
-    });
-    NSRange end = [uri rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]];
-    NSString *path = end.location == NSNotFound ? uri : [uri substringToIndex:end.location];
-    return [path hasSuffix:@"/"] ? @"" : types[path.pathExtension.lowercaseString] ?: @"";
-}
-
 static NSString *drop_link(NSString *raw) {
     if (!raw.length || [raw lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 16384) return nil;
     NSURLComponents *url = [NSURLComponents componentsWithString:raw];
@@ -216,8 +183,7 @@ static NSArray *drop_packet(NSArray *taken, NSDictionary *event, NSArray *paths,
             name = meta[@"name"];
             modified = meta[@"modified"];
             size = meta[@"size"];
-            mime = drop_mime(file.absoluteString);
-            if (!mime.length) mime = @"application/octet-stream";
+            mime = meta[@"type"];
         } else {
             BoardImage kind = [object[@"kind"] unsignedIntegerValue];
             bytes = object[@"bytes"];

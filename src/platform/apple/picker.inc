@@ -89,7 +89,7 @@ static NSDictionary *pickedMetadata(NSURL *url, NSDictionary *options, BOOL imag
     if (fd < 0) return nil;
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) { close(fd); return nil; }
-    NSMutableDictionary *meta = [@{@"name": url.lastPathComponent, @"type": pickerMime(url.pathExtension),
+    NSMutableDictionary *meta = [@{@"name": url.lastPathComponent, @"type": image ? pickerMime(url.pathExtension) : @"",
         @"size": @(st.st_size), @"modified": @(st.st_mtimespec.tv_sec * 1000.0 + st.st_mtimespec.tv_nsec / 1e6)} mutableCopy];
     uint64_t limit = 512ull * 1024 * 1024;
     if (!image) limit = MIN(limit, [options[@"maxSize"] unsignedLongLongValue]);
@@ -111,6 +111,8 @@ static NSDictionary *pickedMetadata(NSURL *url, NSDictionary *options, BOOL imag
     if (image) {
         if (!bytes || !(bytes = preparePickedImage(bytes, options, meta))) return nil;
         meta[@"size"] = @(bytes.length);
+    } else {
+        meta[@"type"] = file_content_mime(url.lastPathComponent,bytes);
     }
     *out = bytes;
     return meta;

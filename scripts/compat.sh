@@ -427,6 +427,18 @@ run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
 run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
   --editor "field {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}}" \
   --await-native 5000 --expect-text 'paste read only'
+# Mirror nsh-core picker tests. Hover sees names only. Reading the file
+# recognizes the actual image type without rewriting the supplied name.
+printf '\211PNG\r\n\032\n\000\000\000\015' >"$paste_dir/shot.dat"
+printf '\377\330\377\340\000\000\000\000\000\000\000\000' >"$paste_dir/a"
+printf 'GIF8' >"$paste_dir/short.md"
+printf '\000\000\000\030ftypavif' >"$paste_dir/new.png"
+printf '\000\000\000\030ftypisom' >"$paste_dir/clip.mp4"
+run_case tests/compat/FileContents.tsx \
+  --file-drag "target {\"phase\":\"move\",\"items\":[{\"file\":\"file://$paste_dir/shot.dat\"},{\"file\":\"file://$paste_dir/a\"},{\"file\":\"file://$paste_dir/short.md\"},{\"file\":\"file://$paste_dir/new.png\"},{\"file\":\"file://$paste_dir/clip.mp4\"},{\"type\":\"public.jpeg\",\"data\":\"/9j/AQ==\"}]}" \
+  --expect-text '|,,text/markdown,image/png,video/mp4,image/jpeg|' --file-drag 'target {"phase":"drop"}' \
+  --expect-text '|image/png,image/jpeg,text/markdown,image/avif,video/mp4,image/jpeg||100|40|shot.dat,a,short.md,new.png,clip.mp4,image-6.jpg' \
+  --press-id read --expect-text '12:137,80/12:255,216/4:71,73/12:0,0/12:0,0/4:255,216'
 printf 'hello' >"$paste_dir/doc.txt"
 python3 -c 'import sys; open(sys.argv[1], "wb").truncate(512*1024*1024+1)' "$paste_dir/large.bin"
 run_case tests/compat/FileContents.tsx \
