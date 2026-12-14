@@ -312,6 +312,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
         Object.assign(view,{
           load:options => command("load",request(options)),
           injectJavaScript:script => { if (typeof script === "string") command("injectJavaScript",script); },
+          postMessage:data => { if (typeof data === "string") command("postMessage",data); },
           async evaluate(script,options) {
             if (typeof script !== "string" || this !== view) throw TypeError("evaluate expects a script string and a view");
             if (options !== undefined && (!options || typeof options !== "object")) throw TypeError("invalid options");

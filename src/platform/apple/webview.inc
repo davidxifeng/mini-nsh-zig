@@ -205,6 +205,14 @@
     if ([name isEqual:@"load"] && [value isKindOfClass:NSDictionary.class]) {
         [self loadSource:value[@"src"] headers:value[@"headers"]]; return;
     }
+    if ([name isEqual:@"postMessage"] && [value isKindOfClass:NSString.class]) {
+        NSData *json = [NSJSONSerialization dataWithJSONObject:value options:NSJSONWritingFragmentsAllowed error:nil];
+        if (!json) return;
+        NSString *literal = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+        NSString *script = [NSString stringWithFormat:@"window.dispatchEvent(new MessageEvent('message', {data: %@}));",literal];
+        [_page evaluateJavaScript:script completionHandler:nil];
+        return;
+    }
     if ([name isEqual:@"injectJavaScript"] && [value isKindOfClass:NSString.class]) {
         [_page evaluateJavaScript:value completionHandler:nil]; return;
     }

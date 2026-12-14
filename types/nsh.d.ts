@@ -1368,6 +1368,7 @@ declare module "nsh" {
     sendInput(input:WebInput):void;
     load(options:{src:string; headers?:Record<string,string>}):void;
     injectJavaScript(script:string):void;
+    postMessage(data:string):void;
     evaluate(script:string, options?:{timeout?:number}):Promise<{value:unknown}>;
   }
   export interface WebViewProps extends Omit<ViewProps,"children"|"ref"|"onLoad"|"onError"> {

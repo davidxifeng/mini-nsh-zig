@@ -2125,17 +2125,17 @@ run_case tests/compat/Video/App.tsx --expect-prop 'video attached true' --expect
 run_case tests/compat/WebView/App.tsx --expect-text true/false --expect-prop 'page webview input' \
   --expect-no-prop 'page allowOrigin' --press-id verify \
   --await-text '500 RangeError/RangeError/TypeError/ERR_FEATURE_UNAVAILABLE_ON_PLATFORM/TypeError/TypeError/TypeError' \
-  --press-id send --press-id toggle --expect-no-id page --press-id verify \
+  --press-id send --expect-text sent --press-id toggle --expect-no-id page --press-id verify \
   --await-text '500 RangeError/RangeError/TypeError/ERR_NSH_WEBVIEW_ABORTED/TypeError/TypeError/TypeError' \
   --press-id toggle --expect-prop 'page webview input'
 mkdir "$tmp/web"
 cp tests/compat/WebView/App.tsx "$tmp/web/"
 echo '{"capabilities":{"webview":{"hosts":[]}}}' >"$tmp/web/nsh.json"
-run_case "$tmp/web/App.tsx" --expect-text true/false --expect-prop 'page webview view' --press-id send
+run_case "$tmp/web/App.tsx" --expect-text true/false --expect-prop 'page webview view' --press-id send --expect-text sent
 echo '{"capabilities":{"webview":{"hosts":[],"runtimeOrigin":true}}}' >"$tmp/web/nsh.json"
 run_case "$tmp/web/App.tsx" --expect-prop 'page allowOrigin https://pages.example.com'
 echo '{"capabilities":{}}' >"$tmp/web/nsh.json"
-run_case "$tmp/web/App.tsx" --expect-text false/false --expect-prop 'page webview denied' --press-id send
+run_case "$tmp/web/App.tsx" --expect-text false/false --expect-prop 'page webview denied' --press-id send --expect-text sent
 run_case tests/compat/StatusBar/App.tsx --expect-statusbar 'foreground=light hidden=true animated=true' \
   --press-id under --expect-statusbar 'foreground=light hidden=false animated=true' \
   --press-id close --expect-statusbar 'foreground=auto hidden=false animated=false' \
