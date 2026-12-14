@@ -1167,10 +1167,10 @@ const NshJsHostCallbacks = extern struct {
     set_list_extra: *const fn (?*anyopaque, u32, u8, u32) callconv(.c) void,
     set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
-    signal_create: *const fn (?*anyopaque) callconv(.c) u32,
-    signal_track: *const fn (?*anyopaque, u32) callconv(.c) void,
-    signal_notify: *const fn (?*anyopaque, u32) callconv(.c) void,
-    effect_create: *const fn (?*anyopaque, u32, u32) callconv(.c) c_int,
+    signal_create: *const fn (?*anyopaque) callconv(.c) u64,
+    signal_track: *const fn (?*anyopaque, u64) callconv(.c) void,
+    signal_notify: *const fn (?*anyopaque, u64) callconv(.c) void,
+    effect_create: *const fn (?*anyopaque, u32, u64) callconv(.c) c_int,
     set_tracking: *const fn (?*anyopaque, u8) callconv(.c) u8,
     on_cleanup: *const fn (?*anyopaque, *anyopaque) callconv(.c) c_int,
     batch_begin: *const fn (?*anyopaque) callconv(.c) void,
@@ -1324,7 +1324,6 @@ pub const QuickJsRuntime = struct {
     local_storage: Storage,
     native_tasks: std.AutoHashMapUnmanaged(u64, NativeTask) = .empty,
     native_waiting: usize = 0,
-    signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
         const self = try alloc.create(QuickJsRuntime);
@@ -1519,7 +1518,6 @@ pub const QuickJsRuntime = struct {
         qjs_rt_destroy(self.qjs);
         if (self.extension_registry) |*registry| registry.deinit();
         self.local_storage.deinit();
-        self.signals.deinit(self.alloc);
         self.logs.deinit(self.alloc);
         self.log_fragments.deinit(self.alloc);
         self.alloc.destroy(self);
@@ -3173,27 +3171,18 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
-    fn cbSignalCreate(userdata: ?*anyopaque) callconv(.c) u32 {
-        const self = fromPtr(userdata);
-        const sig = self.graph.createSignal(u64, 0) catch return std.math.maxInt(u32);
-        const idx: u32 = @intCast(self.signals.items.len);
-        self.signals.append(self.alloc, sig) catch return std.math.maxInt(u32);
-        return idx;
+    // QuickJS owns the value. Only dependency edges live in the graph.
+    fn cbSignalCreate(userdata: ?*anyopaque) callconv(.c) u64 {
+        const sig = fromPtr(userdata).graph.createSignal(void, {}) catch return std.math.maxInt(u64);
+        return sig.id;
     }
 
-    fn cbSignalTrack(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
-        const self = fromPtr(userdata);
-        if (sig_id < self.signals.items.len and self.signals.items[sig_id].alive()) {
-            _ = self.signals.items[sig_id].get();
-        }
+    fn cbSignalTrack(userdata: ?*anyopaque, sig_id: u64) callconv(.c) void {
+        fromPtr(userdata).graph.track(sig_id);
     }
 
-    fn cbSignalNotify(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
-        const self = fromPtr(userdata);
-        if (sig_id < self.signals.items.len and self.signals.items[sig_id].alive()) {
-            const cur = self.signals.items[sig_id].getUntracked();
-            self.signals.items[sig_id].set(cur + 1);
-        }
+    fn cbSignalNotify(userdata: ?*anyopaque, sig_id: u64) callconv(.c) void {
+        fromPtr(userdata).graph.notify(sig_id);
     }
 
     fn cbSetTracking(userdata: ?*anyopaque, enabled: u8) callconv(.c) u8 {
@@ -3210,7 +3199,7 @@ pub const QuickJsRuntime = struct {
         return 0;
     }
 
-    fn cbEffectCreate(userdata: ?*anyopaque, cb_handle: u32, output: u32) callconv(.c) c_int {
+    fn cbEffectCreate(userdata: ?*anyopaque, cb_handle: u32, output: u64) callconv(.c) c_int {
         const self = fromPtr(userdata);
         const State = struct {
             rt: *QuickJsRuntime,
@@ -3223,7 +3212,7 @@ pub const QuickJsRuntime = struct {
             }
         };
         const eid = self.ui.effect(State, .{ .rt = self, .handle = cb_handle }, State.run) catch return -1;
-        if (output < self.signals.items.len) self.graph.linkComputed(self.signals.items[output].id, eid);
+        if (output != std.math.maxInt(u64)) self.graph.linkComputed(output, eid);
         return 0;
     }
 

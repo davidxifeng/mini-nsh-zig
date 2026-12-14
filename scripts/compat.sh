@@ -1842,6 +1842,8 @@ run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
   --expect-text 'Key 6 0' --expect-text 'Key 5 1' --expect-text 'Key 4 2' --expect-text 'Key 2 3' \
   --expect-text 'Key 1 4' --expect-text 'Key 3 5' --press-id drop --expect-absent 'Row 2 Bee 0' \
   --expect-text 'Row 1 Ay 0' --expect-text 'Slot 1 Ay 0' --expect-text 'Removed 1'
+run_case tests/compat/ReactiveReuse.tsx --expect-text 'value 1' --press-id cycle \
+  --expect-text 'value 1001' --expect-text '257/256/259'
 run_case tests/compat/Branch.tsx --expect-text 'Instance 1 A' --press-id replace --expect-text 'Instance 1 B' \
   --expect-text 'Removed 0' --press-id clear --expect-text Empty --expect-text 'Removed 1' \
   --press-id replace --expect-text 'Instance 2 B' --expect-absent Empty

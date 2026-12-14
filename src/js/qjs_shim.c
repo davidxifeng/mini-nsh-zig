@@ -110,12 +110,14 @@ struct NshQjsRuntime {
     uint32_t next_context;
     int callback_failed;
 
-    // Non-owning handles. IDs only increase during a VM's lifetime.
+    // Weak signal handles by graph slot. Setters check the generation.
+    // Free effect entries store a one-based link instead of a function.
     JSValue* signal_objects;
     size_t signal_capacity;
     JSValue* effects;
     size_t effects_len;
     size_t effects_cap;
+    uint32_t free_effect;
 
     NshHandlerEntry* handlers;
     size_t handlers_len;
@@ -127,7 +129,7 @@ struct NshQjsRuntime {
 };
 
 typedef struct {
-    uint32_t sig_id;
+    uint64_t sig_id;
     bool empty_undefined;
     JSValue value;
     NshQjsRuntime* owner_rt;
@@ -277,7 +279,10 @@ static JSValue js_nsh_context(JSContext* ctx, JSValue self, int argc, JSValue* a
 static void signal_finalizer(JSRuntime* rt, JSValue val) {
     NshSignalData* data = (NshSignalData*)JS_GetOpaque(val, JS_GetClassID(val));
     if (data) {
-        data->owner_rt->signal_objects[data->sig_id] = JS_UNDEFINED;
+        // An older wrapper may outlive the owner that created it.
+        JSValue *entry = &data->owner_rt->signal_objects[(uint32_t)data->sig_id];
+        if (JS_IsObject(*entry) && JS_VALUE_GET_PTR(*entry) == JS_VALUE_GET_PTR(val))
+            *entry = JS_UNDEFINED;
         JS_FreeValueRT(rt, data->value);
         js_free_rt(rt, data);
     }
@@ -352,10 +357,12 @@ static JSValue js_signal_update(JSContext* ctx, JSValue this_val, int argc, JSVa
 // after teardown does not keep the signal or its last value alive.
 static JSValue bound_signal_write(JSContext* ctx, JSValue self, int argc, JSValue* argv, int update, JSValue* data) {
     NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t id;
-    if (JS_ToUint32(ctx, &id, data[0])) return JS_EXCEPTION;
-    JSValue signal = JS_DupValue(ctx, rt->signal_objects[id]);
-    if (JS_IsUndefined(signal)) return JS_UNDEFINED;
+    uint32_t slot, generation;
+    if (JS_ToUint32(ctx, &slot, data[0]) || JS_ToUint32(ctx, &generation, data[1])) return JS_EXCEPTION;
+    JSValue weak = rt->signal_objects[slot];
+    NshSignalData *target = JS_GetOpaque(weak, rt->signal_class_id);
+    if (!target || (target->sig_id >> 32) != generation) return JS_UNDEFINED;
+    JSValue signal = JS_DupValue(ctx, weak);
     JSValue result = update ? js_signal_update(ctx, signal, argc, argv) : js_signal_set(ctx, signal, argc, argv);
     JS_FreeValue(ctx, signal);
     return result;
@@ -366,9 +373,8 @@ static JSValue bind_signal_write(JSContext* ctx, JSValue self, int update) {
     NshSignalData* signal = JS_GetOpaque2(ctx, self, rt->signal_class_id);
     if (!signal) return JS_EXCEPTION;
     const char* name = update ? "update" : "set";
-    JSValue id = JS_NewUint32(ctx, signal->sig_id);
-    JSValue fn = JS_NewCFunctionData2(ctx, bound_signal_write, name, 1, update, 1, &id);
-    JS_FreeValue(ctx, id);
+    JSValue id[] = {JS_NewUint32(ctx, (uint32_t)signal->sig_id), JS_NewUint32(ctx, signal->sig_id >> 32)};
+    JSValue fn = JS_NewCFunctionData2(ctx, bound_signal_write, name, 1, update, 2, id);
     if (JS_IsException(fn)) return JS_EXCEPTION;
     JS_DefinePropertyValueStr(ctx, self, name, JS_DupValue(ctx, fn), JS_PROP_CONFIGURABLE);
     return fn;
@@ -526,13 +532,14 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
         return JS_EXCEPTION;
     }
     data->sig_id = rt->cbs.signal_create(rt->userdata);
-    if (data->sig_id == UINT32_MAX) {
+    if (data->sig_id == UINT64_MAX) {
         js_free(ctx, data);
         JS_FreeValue(ctx, obj);
         return JS_ThrowOutOfMemory(ctx);
     }
-    if (data->sig_id >= rt->signal_capacity) {
-        size_t cap = ((size_t)data->sig_id + 16) * 2;
+    uint32_t slot = (uint32_t)data->sig_id;
+    if (slot >= rt->signal_capacity) {
+        size_t cap = ((size_t)slot + 16) * 2;
         JSValue* next = realloc(rt->signal_objects, cap * sizeof(*next));
         if (!next) {
             js_free(ctx, data);
@@ -542,7 +549,7 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
         rt->signal_objects = next;
         rt->signal_capacity = cap;
     }
-    rt->signal_objects[data->sig_id] = obj;
+    rt->signal_objects[slot] = obj;
     data->empty_undefined = argc == 0 || JS_IsUndefined(argv[0]);
     data->value = JS_DupValue(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
     data->owner_rt = rt;
@@ -551,19 +558,26 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
     return obj;
 }
 
-static JSValue register_effect(JSContext* ctx, JSValue fn, uint32_t output) {
+static JSValue register_effect(JSContext* ctx, JSValue fn, uint64_t output) {
     NshQjsRuntime* rt = get_rt(ctx);
-    if (rt->effects_len == rt->effects_cap) {
+    if (!rt->free_effect && rt->effects_len == rt->effects_cap) {
+        if (rt->effects_len > INT32_MAX) return JS_ThrowOutOfMemory(ctx);
         size_t new_cap = rt->effects_cap ? rt->effects_cap * 2 : 16;
         JSValue* next = realloc(rt->effects, new_cap * sizeof(JSValue));
         if (!next) return JS_ThrowOutOfMemory(ctx);
         rt->effects = next;
         rt->effects_cap = new_cap;
     }
-    uint32_t handle = (uint32_t)rt->effects_len;
     JSValue saved = capture_scope(ctx, fn);
     if (JS_IsException(saved)) return saved;
-    rt->effects[rt->effects_len++] = saved;
+    uint32_t handle;
+    if (rt->free_effect) {
+        handle = rt->free_effect - 1;
+        rt->free_effect = (uint32_t)JS_VALUE_GET_INT(rt->effects[handle]);
+    } else {
+        handle = (uint32_t)rt->effects_len++;
+    }
+    rt->effects[handle] = saved;
     if (rt->cbs.effect_create(rt->userdata, handle, output)) {
         qjs_rt_release_effect(rt, handle);
         return JS_ThrowOutOfMemory(ctx);
@@ -573,7 +587,7 @@ static JSValue register_effect(JSContext* ctx, JSValue fn, uint32_t output) {
 
 static JSValue js_nsh_effect(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     if (!argc || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "effect expects a function");
-    return register_effect(ctx, argv[0], UINT32_MAX);
+    return register_effect(ctx, argv[0], UINT64_MAX);
 }
 
 static JSValue compute_value(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
@@ -4828,6 +4842,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     for (size_t i = 0; i < rt->effects_len; i++) {
         JS_FreeValue(rt->ctx, rt->effects[i]);
     }
+    if (rt->trace_native)
+        fprintf(stderr, "[trace] reactive effect_slots=%zu signal_capacity=%zu\n", rt->effects_len, rt->signal_capacity);
     free(rt->effects);
     for (size_t i = 0; i < rt->handlers_len; i++) {
         JS_FreeValue(rt->ctx, rt->handlers[i].fn);
@@ -5055,7 +5071,7 @@ int qjs_rt_eval_bytecode(
 }
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
-    if (!rt || handle >= rt->effects_len || JS_IsUndefined(rt->effects[handle])) return;
+    if (!rt || handle >= rt->effects_len || !JS_IsObject(rt->effects[handle])) return;
     JSValue res = invoke_callback(rt->ctx, rt->effects[handle], 0, NULL);
     if (JS_IsException(res)) {
         report_callback_error(rt->ctx, "effect");
@@ -5066,9 +5082,11 @@ void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
 
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
     if (!rt || handle >= rt->effects_len) return;
-    if (!JS_IsUndefined(rt->effects[handle])) {
-        JS_FreeValue(rt->ctx, rt->effects[handle]);
-        rt->effects[handle] = JS_UNDEFINED;
+    if (JS_IsObject(rt->effects[handle])) {
+        JSValue fn = rt->effects[handle];
+        rt->effects[handle] = JS_NewInt32(rt->ctx, (int32_t)rt->free_effect);
+        rt->free_effect = handle + 1;
+        JS_FreeValue(rt->ctx, fn);
     }
 }
 

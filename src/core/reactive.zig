@@ -418,7 +418,7 @@ pub const Graph = struct {
         return prev;
     }
 
-    fn track(self: *Graph, sid: SignalId) void {
+    pub fn track(self: *Graph, sid: SignalId) void {
         if (!live(self.signals.items, sid)) return;
         if (self.pending_computeds.items.len != 0) {
             if (self.signals.items[index(sid)].producer) |producer| {
@@ -447,7 +447,8 @@ pub const Graph = struct {
         eff.deps.appendAssumeCapacity(.{ .signal = sid, .observer = observer });
     }
 
-    fn notify(self: *Graph, sid: SignalId) void {
+    pub fn notify(self: *Graph, sid: SignalId) void {
+        if (!live(self.signals.items, sid)) return;
         const sig = &self.signals.items[index(sid)];
 
         self.revision +%= 1;

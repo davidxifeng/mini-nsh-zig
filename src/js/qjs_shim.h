@@ -233,10 +233,10 @@ typedef struct NshJsHostCallbacks {
     void (*set_list_extra)(void* userdata, uint32_t list_id, uint8_t role, uint32_t node_id);
     void (*set_list_cell)(void* userdata, uint32_t list_id, uint32_t slot_id, uint32_t cell_node_id);
 
-    uint32_t (*signal_create)(void* userdata);
-    void (*signal_track)(void* userdata, uint32_t sig_id);
-    void (*signal_notify)(void* userdata, uint32_t sig_id);
-    int (*effect_create)(void* userdata, uint32_t cb_handle, uint32_t output);
+    uint64_t (*signal_create)(void* userdata);
+    void (*signal_track)(void* userdata, uint64_t sig_id);
+    void (*signal_notify)(void* userdata, uint64_t sig_id);
+    int (*effect_create)(void* userdata, uint32_t cb_handle, uint64_t output);
     uint8_t (*set_tracking)(void* userdata, uint8_t enabled);
     int (*on_cleanup)(void* userdata, void* callback);
     void (*batch_begin)(void* userdata);
