@@ -3588,10 +3588,23 @@ test "verified extensions activate once in order and isolate a failed trial" {
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
 
+test "tsx: computed keys keep their values inside arguments and destructuring" {
+    const a = testing.allocator;
+    const code = try tsx.compile(a,
+        \\keymap.bind({ "mod+b": () => result.set("partial"), [bad]: () => {} });
+        \\const parse = ({[key]: {item}}: Props) => item;
+    );
+    defer a.free(code);
+    try testing.expect(std.mem.indexOf(u8, code, "[bad]: () => {}") != null);
+    try testing.expect(std.mem.indexOf(u8, code, "({[key]: {item}}) => item") != null);
+}
+
 test "tsx: ref shadowing ends at the correct arrow, conditional or argument boundary" {
     const a = testing.allocator;
     for ([_]struct { []const u8, usize }{
         .{ "f(r, <Input ref={r}/>)", 1 },
+        .{ "({field, [r]: local}) => <Input ref={r}/>", 1 },
+        .{ "([field, [r]]) => <Input ref={r}/>", 0 },
         .{ "ok ? r => <Input ref={r}/> : <Input ref={r}/>", 1 },
         .{ "r => ok ? <Input ref={r}/> : <Input ref={r}/>", 0 },
         .{ "f((r) => <Input ref={r}/>, <Input ref={r}/>)", 1 },

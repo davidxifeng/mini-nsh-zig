@@ -1198,7 +1198,7 @@ const Parser = struct {
                     try self.bind(ident, stack.len, if (writable.*) .writable else .readonly);
                 } else if (parameter or (binding and prev == '.')) {
                     try self.bind(ident, stack.len, .candidate);
-                } else if (scope == 'p' and (prev == '{' or prev == '[' or prev == ',' or prev == ':' or binding)) {
+                } else if ((scope == 'p' or scope == 'a') and (prev == '{' or prev == '[' or prev == ',' or prev == ':' or binding)) {
                     // In {field: local}, only local is a binding.
                     const pattern = stack[stack.len - 1];
                     var look = self.*;
@@ -1368,9 +1368,11 @@ const Parser = struct {
             if (c == '{' or c == '[') {
                 // Mark possible binding patterns once, on entry. Their inner
                 // property renames and default expressions remain JS.
-                const nested = scope == 'p' and (prev == ':' or prev == '[' or prev == ',');
+                // Object patterns ('p') bind property values, never their
+                // computed keys. Array patterns ('a') bind each element.
+                const nested = (scope == 'p' and prev == ':') or (scope == 'a' and (prev == '[' or prev == ','));
                 const pattern = nested or binding or ((scope == '(' or scope == 'P') and (prev == '(' or prev == ','));
-                const kind: u8 = if (c == '{' and b.class_header) (if (b.derived) 'D' else 'C') else if (pattern) 'p' else c;
+                const kind: u8 = if (c == '{' and b.class_header) (if (b.derived) 'D' else 'C') else if (pattern) (if (c == '[') 'a' else 'p') else c;
                 try self.nesting.append(self.alloc, .{
                     .kind = kind,
                     .pattern = if (nested) stack[stack.len - 1].pattern else if (!binding or !declaring.*) .candidate else if (writable.*) .writable else .readonly,
@@ -1386,6 +1388,9 @@ const Parser = struct {
                 continue;
             }
             if (c == '}' or c == ']') {
+                // An annotation can follow the whole pattern only. Inside
+                // { [key]: value } the colon always belongs to JavaScript.
+                const annotated = (scope == 'p' or scope == 'a') and stack[stack.len - 1].pattern_depth == stack.len - 1;
                 if (self.nesting.items.len > base) _ = self.nesting.pop();
                 while (self.bindings.getLastOrNull()) |v| {
                     if (v.depth <= self.nesting.items.len) break;
@@ -1393,7 +1398,7 @@ const Parser = struct {
                 }
                 try out.append(self.alloc, c);
                 self.pos += 1;
-                if (scope == 'p') {
+                if (annotated) {
                     const save = self.pos;
                     self.skipWs();
                     if (self.peek() == ':') {
