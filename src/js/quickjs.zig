@@ -230,6 +230,21 @@ export fn nsh_image_ready(userdata: ?*anyopaque, id: u32, preview: bool, revisio
     rt.core.finishImage(id, preview, revision, denied, if (data) |bytes| bytes[0..count] else &.{}, .{ w, h });
 }
 
+// Borrow only resident data. The recorder copies it before returning to JS,
+// so an offscreen render never needs a runtime or a live image cache.
+export fn nsh_canvas_image_bytes(userdata: ?*anyopaque, src: [*]const u8, len: usize, count: *usize) ?[*]const u8 {
+    const app = QuickJsRuntime.fromPtr(userdata).core;
+    const url = src[0..len];
+    const asset = if (app.images.get(url)) |entry|
+        entry.asset
+    else if (std.mem.startsWith(u8, url, "asset:/"))
+        (app.assets orelse return null).image(url, 1) orelse return null
+    else
+        return null;
+    count.* = asset.bytes.len;
+    return asset.bytes.ptr;
+}
+
 export fn nsh_image_info(userdata: ?*anyopaque, src: [*]const u8, len: usize, bytes: ?[*]const u8, count: usize, result: *[2]f64) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const url = src[0..len];

@@ -95,6 +95,30 @@ static NSData *canvas_payload(const NshCanvasOp *op,size_t remaining) {
     return bytes;
 }
 
+static id canvas_bitmap(const NshCanvasOp *op, size_t remaining) {
+    NSData *bytes = canvas_payload(op,remaining);
+    if (op->args[1] && bytes) bytes = [[NSData alloc] initWithBase64EncodedData:bytes options:0];
+    if (!bytes.length) return nil;
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)bytes,NULL);
+    if (!src) return nil;
+    NSDictionary *meta = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL));
+    double w = [meta[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue];
+    double h = [meta[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue];
+    CGImageRef image = NULL;
+    if (w > 0 && h > 0 && w*h <= 8192.0*8192.0) image = CGImageSourceCreateImageAtIndex(src,0,NULL);
+    CFRelease(src);
+    return CFBridgingRelease(image);
+}
+
+static CGImageRef canvas_crop(CGImageRef image, const float *a) {
+    if (!image || !(a[2] > 0 && a[3] > 0)) return NULL;
+    return CGImageCreateWithImageInRect(image,CGRectMake(a[0],a[1],a[2],a[3]));
+}
+
+static bool canvas_static_crop(const NshCanvasOp *op) {
+    return !(op->slots[0] | op->slots[1] | op->slots[2] | op->slots[3]);
+}
+
 // Only on replacement. A moving label reuses its shaped line on every tick.
 static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     NSMutableDictionary *lines = [NSMutableDictionary dictionary];
@@ -131,7 +155,7 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
 @interface NshCanvasDrawing : NSObject
 @property (nonatomic, strong) NSData *commands;
 @property (nonatomic, strong) NSMutableData *samples;
-@property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients, *lines;
+@property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients, *lines, *images;
 @end
 
 @implementation NshCanvasDrawing
@@ -141,9 +165,22 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     self.samples = [NSMutableData dataWithLength:slots * sizeof(float)];
     const NshCanvasOp *ops = _commands.bytes;
     const size_t n = size / sizeof(*ops);
-    NSMutableDictionary *gradients = nil;
+    NSMutableDictionary *gradients = nil, *images = nil;
     self.lines = nil;
     for (size_t i = 0; i < n; ++i) {
+        if (ops[i].code == Canvas_bitmap) {
+            if (!images) images = [NSMutableDictionary dictionary];
+            images[@(ops[i].args[0])] = canvas_bitmap(ops+i,n-i-1);
+            i += (ops[i].slots[5]+NSH_CANVAS_BYTES-1)/NSH_CANVAS_BYTES;
+            continue;
+        }
+        // Positive keys are image IDs. Keep fixed sprite crops under their
+        // negative command index, independent of animated destinations.
+        if (ops[i].code == Canvas_drawImage && ops[i].args[5] == 1 && i+1 < n &&
+            ops[i+1].code == Canvas_crop && canvas_static_crop(ops+i+1)) {
+            CGImageRef src = (__bridge CGImageRef)images[@(ops[i].args[0])];
+            images[@(-1-(NSInteger)i)] = CFBridgingRelease(canvas_crop(src,ops[i+1].args));
+        }
         if (!_lines && (ops[i].code == Canvas_fillText || ops[i].code == Canvas_strokeText))
             self.lines = canvas_lines(ops,n);
         if (ops[i].code != Canvas_linear && ops[i].code != Canvas_radial && ops[i].code != Canvas_conic) continue;
@@ -154,6 +191,7 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
         i = end-1;
     }
     self.gradients = gradients;
+    self.images = images;
 }
 
 - (void)paint:(CGContextRef)c flipHeight:(CGFloat)flipHeight {
@@ -173,6 +211,10 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     NSMutableData *stack = nil;
     for (size_t i = 0; i < n; ++i) {
         const NshCanvasOp *op = ops+i;
+        if (op->code == Canvas_bitmap) {
+            i += (op->slots[5]+NSH_CANVAS_BYTES-1)/NSH_CANVAS_BYTES;
+            continue;
+        }
         if (op->code == Canvas_utf8 || op->code == Canvas_font) continue;
         float args[6];
         const float *a = canvas_args(op, args, samples, slots);
@@ -222,7 +264,36 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
             break;
         case Canvas_textAlign: s.align = (int)a[0]; break;
         case Canvas_textBaseline: s.baseline = (int)a[0]; break;
-        case Canvas_utf8: case Canvas_font: break;
+        case Canvas_bitmap: case Canvas_crop: case Canvas_utf8: case Canvas_font: break;
+        case Canvas_drawImage: {
+            if (s.matrix.a*s.matrix.d == s.matrix.b*s.matrix.c) break;
+            CGImageRef image = (__bridge CGImageRef)_images[@(a[0])], part = NULL;
+            if (!image) break;
+            CGFloat w = a[3], h = a[4];
+            if (a[5] < 0) {
+                w = CGImageGetWidth(image) / -a[5];
+                h = CGImageGetHeight(image) / -a[5];
+            }
+            if (!w || !h) break;
+            if (a[5] == 1) {
+                if (i+1 >= n || op[1].code != Canvas_crop) break;
+                if (canvas_static_crop(op+1)) image = (__bridge CGImageRef)_images[@(-1-(NSInteger)i)];
+                else {
+                    float source[6];
+                    image = part = canvas_crop(image,canvas_args(op+1,source,samples,slots));
+                }
+                ++i;
+                if (!image) break;
+            }
+            CGContextSaveGState(c);
+            CGContextConcatCTM(c,s.matrix);
+            CGContextTranslateCTM(c,a[1],a[2]+h);
+            CGContextScaleCTM(c,1,-1);
+            CGContextDrawImage(c,CGRectMake(0,0,w,h),image);
+            CGContextRestoreGState(c);
+            if (part) CGImageRelease(part);
+            break;
+        }
         case Canvas_fillText: case Canvas_strokeText:
         case Canvas_fill: case Canvas_stroke: case Canvas_fillRect: case Canvas_strokeRect: {
             BOOL label = op->code==Canvas_fillText || op->code==Canvas_strokeText;

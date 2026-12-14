@@ -1162,6 +1162,7 @@ declare module "nsh" {
     textAlign: "start" | "end" | "left" | "center" | "right";
     textBaseline: "alphabetic" | "top" | "hanging" | "middle" | "ideographic" | "bottom";
     measureText(text: string): TextMetrics;
+    drawImage(image: string | ImageAsset, ...args: CanvasNumber[]): void;
     fillText(text: string, x: CanvasNumber, y: CanvasNumber, maxWidth?: number): void;
     strokeText(text: string, x: CanvasNumber, y: CanvasNumber, maxWidth?: number): void;
     lineCap: "butt" | "round" | "square";

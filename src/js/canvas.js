@@ -43,6 +43,7 @@ prototypes.CanvasGradient.addColorStop = function(at,value) {
 };
 function context(ops, size) {
   const stack = [], colors = new Map();
+  let images;
   let state = {fillStyle:"#000000", strokeStyle:"#000000", globalAlpha:1,
     font:"10px sans-serif", textAlign:"start", textBaseline:"alphabetic",
     lineWidth:1, lineDash:[], lineDashOffset:0, lineCap:"butt", lineJoin:"miter", miterLimit:10};
@@ -64,6 +65,30 @@ function context(ops, size) {
     set font(v) { if (v !== state.font && typeof v==="string" && ops.font(v)) state.font=v; },
     get font() { return state.font; },
     measureText(text) { return ops.measure(String(text),state.font); },
+    drawImage(image,...args) {
+      const url = typeof image === "string" ? image : image?.url;
+      if (!url || typeof url !== "string") return;
+      let id = images?.get(url);
+      if (!id) {
+        images ??= new Map();
+        id = images.size + 1;
+        const data = /^data:image\/[^;,]{1,64};base64,/i.exec(url);
+        if (!ops.bitmap(id,!!data,data ? url.slice(data[0].length) : url)) return;
+        images.set(url,id);
+      }
+      // Mode 1 has a source rectangle. A negative mode carries the file
+      // density for natural dimensions when no asset metadata was supplied.
+      if (args.length >= 8) {
+        ops.drawImage(id,args[4],args[5],args[6],args[7],1);
+        ops.crop(args[0],args[1],args[2],args[3]);
+      } else if (args.length >= 4) {
+        ops.drawImage(id,args[0],args[1],args[2],args[3],0);
+      } else {
+        const [x=0,y=0] = args, size = image.size;
+        if (size) ops.drawImage(id,x,y,size.width,size.height,0);
+        else ops.drawImage(id,x,y,0,0,-Number(/@([1-9]\d*)x\.[^/.?]+(?:\?|$)/.exec(url)?.[1] || 1));
+      }
+    },
     fillText(text,x,y,maxWidth=-1) { ops.fillText(x,y,maxWidth,String(text)); },
     strokeText(text,x,y,maxWidth=-1) { ops.strokeText(x,y,maxWidth,String(text)); },
     fill(path,rule) {

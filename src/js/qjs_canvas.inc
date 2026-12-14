@@ -102,6 +102,8 @@ static CanvasRecorder *canvas_get(JSContext *ctx,JSValue obj) {
     return r;
 }
 
+extern const uint8_t *nsh_canvas_image_bytes(void *, const char *, size_t, size_t *);
+
 // Record directly into a flat native list. Only animated expressions pass
 // through the animation descriptor decoder, never paths or ordinary numbers.
 static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *argv, int code) {
@@ -123,22 +125,29 @@ static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *ar
         op.args[i] = (float)x;
         if (!isfinite(op.args[i])) return JS_UNDEFINED;
     }
-    if (code==Canvas_font || code==Canvas_fillText || code==Canvas_strokeText) {
+    if (code==Canvas_bitmap || code==Canvas_font || code==Canvas_fillText || code==Canvas_strokeText) {
         const int index = canvas_arity[code];
         if (argc<=index) return JS_FALSE;
         size_t len;
-        const char *bytes = JS_ToCStringLen(ctx,&len,argv[index]);
-        if (!bytes) return JS_EXCEPTION;
-        if (code==Canvas_font) {
+        const char *text = JS_ToCStringLen(ctx,&len,argv[index]);
+        if (!text) return JS_EXCEPTION;
+        const char *bytes = text;
+        if (code==Canvas_bitmap) {
+            if (!op.args[1]) bytes = (const char *)nsh_canvas_image_bytes(get_rt(ctx)->userdata,text,len,&len);
+            if (!bytes || !len || len > (op.args[1] ? 64 : 48)*1024*1024) {
+                JS_FreeCString(ctx,text);
+                return JS_FALSE;
+            }
+        } else if (code==Canvas_font) {
             NshCanvasFont f;
-            if (!nsh_canvas_font(bytes,len,&f)) { JS_FreeCString(ctx,bytes); return JS_FALSE; }
+            if (!nsh_canvas_font(bytes,len,&f)) { JS_FreeCString(ctx,text); return JS_FALSE; }
             op.args[0] = f.size;
             op.args[1] = f.weight;
             op.args[2] = f.italic;
             op.slots[4] = f.family_at;
         }
         if (!canvas_reserve(ctx,r,1+(len+NSH_CANVAS_BYTES-1)/NSH_CANVAS_BYTES)) {
-            JS_FreeCString(ctx,bytes);
+            JS_FreeCString(ctx,text);
             return JS_EXCEPTION;
         }
         op.slots[5] = len;
@@ -149,7 +158,7 @@ static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *ar
             size_t n = len-offset < NSH_CANVAS_BYTES ? len-offset : NSH_CANVAS_BYTES;
             memcpy((unsigned char *)chunk+sizeof(chunk->code),bytes+offset,n);
         }
-        JS_FreeCString(ctx,bytes);
+        JS_FreeCString(ctx,text);
         return JS_TRUE;
     }
     if (!canvas_reserve(ctx,r,1)) return JS_EXCEPTION;
