@@ -251,7 +251,7 @@ function richMarksAt(row,pos) {
 }
 
 export class RichEditorSession {
-  constructor(options={}) {
+  constructor(options={},ownedByView=false) {
     this.schema = options.schema && (options.schema instanceof RichSchema ? options.schema : defineSchema(options.schema));
     richInstall(this,options);
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
@@ -281,7 +281,7 @@ export class RichEditorSession {
     this._doc = this.schema ? this.schema.parse(options.doc ?? options.content,options.format) : richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"),this.atomTypes);
     this.prepareNodes(this._doc);
     this.composing = false;
-    this.isEditable = options.editable !== false;
+    this._editable = signal(ownedByView || options.editable !== false);
     this.index = richIndex(this._doc,this);
     if (this.characterLimit != null && this.countOptions.autoTrim !== false && this.characters() > this.characterLimit) {
       let excess = this.characters()-this.characterLimit;
@@ -481,6 +481,11 @@ export class RichEditorSession {
   getText() { return this.index.atoms.size || this.tableOptions ? richPlain(this._doc.content,this.atomTypes) : this.index.text; }
   getJSON() { return JSON.parse(JSON.stringify(this._doc)); }
   get doc() { return this.snapshot ? this.getJSON() : this._doc; }
+  get isEditable() { return this._editable(); }
+  setEditable(value) {
+    if (typeof value !== "boolean") throw TypeError("Expected a boolean");
+    this._editable.set(value);
+  }
   get undoDepth() { return this.past.length; }
   get redoDepth() { return this.future.length; }
   get isEmpty() { return this._doc.content.length === 1 && this._doc.content[0].type === "paragraph" && !this.index.text; }
@@ -684,7 +689,10 @@ export class RichEditorSession {
       return richSearchCommand(this,cmd,commit);
     } else if (type === "document") {
       doc = cmd.doc;
-      selection = cmd.selection ?? selection;
+      if (cmd.replaceAll) {
+        prepared = richIndex(doc,this);
+        selection = richSelection(prepared.rows.at(-1)?.to ?? 0);
+      } else selection = cmd.selection ?? selection;
     } else if (type === "first") {
       for (const part of cmd.commands) if (this.applyCommand(part,commit)) return true;
       return false;
@@ -1060,7 +1068,7 @@ function richViewDecorations(session,buffer,styles,viewSizes,tableSizes) {
 
 // Only the first line of a visible list item owns a marker. Keep the
 // native editing string free of synthetic characters and selection offsets.
-function richMarker(props,current) {
+function richMarker(props,current,editable) {
   const box = createView(), task = current().task;
   const checked = () => !!current().item.attrs?.checked;
   bindProp(box,"style",() => {
@@ -1075,9 +1083,9 @@ function richMarker(props,current) {
     bindProp(box,"class",() => project(props.classes?.taskCheckbox,"checked:",checked()));
     bindProp(box,"testID",() => (props.testID ?? "rich")+"-task-"+current().offset);
     bindProp(box,"accessibilityLabel",() => current().label);
-    bindProp(box,"disabled",() => props.editable === false || !!props.disabled);
+    bindProp(box,"disabled",() => !editable());
     prop(box,"onPress",() => {
-      if (props.editable !== false && !props.disabled) current().toggle();
+      if (editable()) current().toggle();
     });
     cond(box,() => checked() && !!(props.classes?.taskCheckmark || props.styles?.taskCheckmark),() => {
       const mark = createText("✓");
@@ -1138,10 +1146,10 @@ export class RichNodeViewProps {
 
 const richHost = Symbol("richHost");
 export function RichEditor(props) {
-  const session = props.editor ?? createRichEditor(props);
-  const previousEditable = session.isEditable;
-  effect(() => { session.isEditable = previousEditable && props.editable !== false && !props.disabled; });
-  cleanup(() => { session.isEditable = previousEditable; session.composing = false; });
+  const session = props.editor ?? new RichEditorSession(props,true);
+  // A view can be read-only without locking other views of the same session.
+  const editable = () => session.isEditable && props.editable !== false && !props.disabled;
+  cleanup(() => { session.composing = false; });
   const revision = signal(0), menu = signal(null);
   const layer = "contentLayer" in props ? signal({}) : null;
   const contentStyle = () => props.styles?.content ?? {};
@@ -1254,7 +1262,7 @@ export function RichEditor(props) {
     if (prefix && /[\ud800-\udbff]/.test(text[prefix-1])) --prefix;
     const removed = sinkText.length-prefix, inserted = text.slice(prefix);
     sinkText = text;
-    if (!session.isEditable) {
+    if (!editable()) {
       if (inserted) adapter.readonlyInput();
       return;
     }
@@ -1275,7 +1283,7 @@ export function RichEditor(props) {
       updateViews();
     },
     history(cmd) {
-      if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
+      if (editable()) session.run(cmd === "undo" ? undo() : redo());
     },
     composing(value) {
       if (value === session.composing) return;
@@ -1288,7 +1296,7 @@ export function RichEditor(props) {
       if (alive) props.onCompositionChange?.({composing:value});
     },
     readonlyInput() { props.onReadonlyInput?.(); },
-    paste(text) { return session.pasteText(text); },
+    paste(text) { return editable() && session.pasteText(text); },
     edited(changes,pasting) {
       if (applying) return;
       if (session.composing) {
@@ -1318,11 +1326,23 @@ export function RichEditor(props) {
     const at = richOffset(session.index,pos);
     host.send({reveal:at,center:options?.block === "center",start:options?.block === "start"});
   }
+  async function setDocJson(value) {
+    if (!alive) throw Error("setDocJson: unmounted editor");
+    let doc;
+    try {
+      const schema = richViewSchema(session);
+      doc = schema.check(JSON.parse(JSON.stringify(value)));
+      session.prepareNodes(doc);
+    } catch (e) { throw Error("setDocJson: "+e.message); }
+    if (!session.run({type:"document",doc,replaceAll:true})) throw Error("setDocJson: transaction rejected");
+    held = null;
+    sinkText = "";
+  }
   const editor = Editor({
     [richHost]:adapter,
     get accessibilityLabel() {return props.accessibilityLabel;},
-    autoFocus:props.autoFocus && props.editable !== false,
-    get readOnly() {return !previousEditable || props.editable === false;},
+    autoFocus:props.autoFocus && editable(),
+    get readOnly() {return !editable();},
     get disabled() {return props.disabled;},
     defaultValue:displayed().text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
     autoIndent:false, autoClose:false, softWrap:true, scrollBeyondLastLine:false,
@@ -1354,15 +1374,35 @@ export function RichEditor(props) {
       if (alive) props.onScroll?.(e);
     },
     ref:node => {
-      if (node) Object.assign(node,{scrollToPosition,setSelection:(a,h=a) => session.run(setTextSelection(a,h))});
-      if (node) publishRef(props.ref,node);
+      if (!node || !props.ref) return;
+      publishRef(props.ref,Object.assign(node,{
+        scrollToPosition, setDocJson,
+        docJson:async () => session.getJSON(),
+        stateJson:async () => {
+          const {type,anchor,head,anchorCell,headCell} = session.selection;
+          const selection = type === "all" ? {type} : type === "node" ? {type,anchor} :
+            type === "cell" ? {type,anchor:anchorCell,head:headCell} : {type,anchor,head};
+          const state = {doc:session.getJSON(),selection};
+          if (session.storedMarks) state.storedMarks = JSON.parse(JSON.stringify(session.storedMarks));
+          return state;
+        },
+        selection:async () => {
+          const {kind,anchor,head,from,to,empty} = session.selection;
+          return {kind,anchor,head,from,to,empty};
+        },
+        setSelection:(a,h=a) => { if (alive) session.run(setTextSelection(a,h)); },
+        insertText:text => {
+          if (typeof text !== "string") throw TypeError("Expected text");
+          if (alive && editable() && text) session.run({...insertText(text),typing:true});
+        }
+      }));
     }
   });
   hostControl(editor,typing,{
     onCompositionChange:({composing})=>adapter.composing(composing),
     onChange:({text})=>sinkChange(text)
   });
-  richShortcuts(editor,session);
+  richShortcuts(editor,session,editable);
   insert(parent,editor);
   if (tables) each(parent,tables,t=>t.node,current=>richTableView(current,session,props,(node,height)=>{
     if (tableSizes.get(node) === height) return;
@@ -1372,7 +1412,7 @@ export function RichEditor(props) {
   if (viewSizes) each(parent,views,item => item.key.id,current => {
     const {key,type} = current(), box = createView();
     const {extension,render} = factories.get(type);
-    const view = new RichNodeViewProps(session,extension,key,() => session.isEditable);
+    const view = new RichNodeViewProps(session,extension,key,editable);
     mounted.set(key,view);
     cleanup(() => { mounted.delete(key); view.key = null; });
     bindProp(box,"style",() => ({position:"absolute",left:current().x,top:current().y}));
@@ -1386,7 +1426,7 @@ export function RichEditor(props) {
     insert(box,render(view));
     return box;
   },true);
-  each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current),true);
+  each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current,editable),true);
   if (layer) {
     const box = createView();
     bindProp(box,"style",()=>({position:"absolute",pointerEvents:"box-none",...layer()}));

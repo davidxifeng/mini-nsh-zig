@@ -45,6 +45,6 @@ if (!invalid || transformed.textBetween(1,3) !== "ok" || transformed.undoDepth !
 mount(() => <View style={{flex:1}}>
   <RichEditor editor={session} editable={!locked()} testID="rich"/>
   <View testID="read" onPress={read}><Text>{status()}</Text></View>
-  <View testID="lock" onPress={() => locked.set(true)}><Text>Lock</Text></View>
+  <View testID="lock" onPress={() => { session.setEditable(false); locked.set(true); }}><Text>Lock</Text></View>
   <View testID="paste" onPress={() => session.pasteText("[link]")}><Text>Paste</Text></View>
 </View>);

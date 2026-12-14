@@ -417,7 +417,7 @@ function richTransform(block,tail,rules) {
     return {block:richContainer(name,content,attrs),delta:(rule === "textblock" ? 0 : list ? 2 : 1)-tail.text.length};
   }
 }
-function richShortcuts(node,session) {
+function richShortcuts(node,session,editable) {
   const active = session.plugins.filter(p=>p.options?.bindings || p.keys);
   if (!active.length && !session.suggestions) return;
   const normalize = name => name.toLowerCase().replace(/^arrow/,"").replace(/-/g,"+").split("+").sort().join("+");
@@ -440,7 +440,7 @@ function richShortcuts(node,session) {
         const k = normalize(name);
         if (commands.has(k)) continue;
         keys.push(name.replace(/^Arrow/,"").replace(/-/g,"+"));
-        commands.set(k,bindings ? () => session.isEditable && session.run(bindings[name]) : () => p.handler(name));
+        commands.set(k,bindings ? () => editable() && session.run(bindings[name]) : () => p.handler(name));
       }
     }
     return keys;

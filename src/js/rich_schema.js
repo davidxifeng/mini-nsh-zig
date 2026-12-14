@@ -79,6 +79,30 @@ export class RichSchema {
     throw Error("Unsupported rich format "+format);
   }
 }
+// Compile the view schema only for an explicit document replacement.
+function richViewSchema(session) {
+  if (session.schema) return session.schema;
+  const base = defaultRichAttrs ??= starterSchema();
+  if (!session.extensions.length) return base;
+  if (session.viewSchema) return session.viewSchema;
+  const nodes = {...base.spec.nodes}, marks = {...base.spec.marks};
+  for (const name of session.disabledTypes ?? []) { delete nodes[name]; delete marks[name]; }
+  for (const e of session.extensions) {
+    if (e.node) nodes[e.name] = e.node;
+    if (e.mark) marks[e.name] = e.mark;
+  }
+  if (session.hasDetails) Object.assign(nodes,{
+    details:{group:"block",content:"detailsSummary detailsContent",attrs:{open:{default:true}}},
+    detailsSummary:{content:"inline*"},detailsContent:{content:"block+"}
+  });
+  if (session.tableOptions) {
+    const attrs = {rowspan:{default:1},colspan:{default:1},colwidth:{default:null}};
+    const cell = {content:"block+",attrs};
+    Object.assign(nodes,{table:{group:"block",content:"tableRow+"},
+      tableRow:{content:"(tableCell|tableHeader)+"},tableCell:cell,tableHeader:cell});
+  }
+  return session.viewSchema = new RichSchema({nodes,marks});
+}
 export function defineSchema(spec) { return new RichSchema(spec); }
 export function starterSchema() {
   const paragraph = {group:"block",content:"inline*",attrs:{textAlign:{default:null}}};

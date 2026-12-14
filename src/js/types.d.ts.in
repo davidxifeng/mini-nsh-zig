@@ -2155,6 +2155,7 @@ declare module "nsh/base" {
     getJSON(): RichNodeJSON;
     readonly composing: boolean;
     readonly isEditable: boolean;
+    setEditable(editable:boolean): void;
     findParentNode(name:string,pos?:number): {pos:number;start:number;depth:number;node:RichNodeJSON} | null;
     dispatch(tr:RichTransactionJSON): void;
     dispatchTransaction: ((tr:RichTransactionJSON)=>void) | null;
@@ -2203,8 +2204,13 @@ declare module "nsh/base" {
     dispose(): void;
   }
 
-  export type RichEditorSelection = RichSelection;
+  export type RichEditorSelection = Pick<RichSelection,"kind"|"anchor"|"head"|"from"|"to"|"empty">;
   export interface RichEditorRef extends NodeRef {
+    docJson(): Promise<unknown>;
+    stateJson(): Promise<unknown>;
+    selection(): Promise<RichEditorSelection>;
+    setDocJson(doc:unknown): Promise<void>;
+    insertText(text:string): void;
     scrollOffset(): Promise<{x:number;y:number}>;
     focus(): void;
     setSelection(anchor:number,head?:number): void;
