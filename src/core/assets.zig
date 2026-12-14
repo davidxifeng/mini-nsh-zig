@@ -86,6 +86,8 @@ pub const ImageCache = struct {
 };
 
 /// Immutable build metadata. These fields do not grant host permissions.
+pub const native_index = "nsh:nativeModules";
+
 pub const AppInfo = struct {
     id: ?[]const u8 = null,
     name: ?[]const u8 = null,
@@ -254,6 +256,12 @@ pub const Store = struct {
                 var it = std.mem.splitScalar(u8, rules, '\n');
                 while (it.next()) |rule| if (!@import("host.zig").validRule(rule)) return error.InvalidArchive;
                 store.host_rules = rules;
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, native_index)) {
+                // CLI companion metadata is opaque to the runtime. Embedders
+                // must explicitly supply their own native module registry.
                 rest = rest[n + len ..];
                 continue;
             }

@@ -576,7 +576,9 @@ pub fn manifestBytes(bytes: []const u8) []const u8 {
     return if (std.mem.startsWith(u8, bytes, "\xef\xbb\xbf")) bytes[3..] else bytes;
 }
 
+pub const native_index = @import("../core/assets.zig").native_index;
 pub const Options = struct {
+    native_modules: ?[]const u8 = null,
     /// Canonical directory of nsh.json when the CLI resolves a nested entry.
     root: ?[]const u8 = null,
     development: bool = true,
@@ -656,6 +658,10 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
         if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
         return err;
     };
+    if (opts.native_modules) |index| {
+        try graph.files.put(a, native_index, index);
+        graph.asset_bytes += 8 + native_index.len + index.len;
+    }
     const entry_name = if (opts.root != null) try path.relativeAllocPosix(a, root, root, entry) else path.basename(entry);
     const key = try graph.addFile(entry_name, lower);
     const hooks = Hooks{

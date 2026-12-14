@@ -9,21 +9,17 @@ const Dev = @This();
 
 files: Watch,
 command: []const Str,
-out: Str,
 failed: bool = false,
 
 pub fn init(process: std.process.Init, app: Entry, input: Str, opts: mini.js.project.Options, adapters: []const Str) !Dev {
     const a = process.arena.allocator();
     const io = process.io;
-    var nonce: [10]u8 = undefined;
-    io.random(&nonce);
-    const out = try std.fmt.allocPrint(a, "{s}/.nsh/dev-{s}.nshbc", .{ app.root, std.fmt.bytesToHex(nonce, .lower) });
     var cmd: std.ArrayList(Str) = .empty;
-    try cmd.appendSlice(a, &.{ try std.process.executablePathAlloc(io, a), "build", input, "-o", out });
+    try cmd.appendSlice(a, &.{ try std.process.executablePathAlloc(io, a), "build", input, "--check-imports" });
     if (!opts.development) try cmd.append(a, "--release");
     for (opts.dependency_roots) |dir| try cmd.appendSlice(a, &.{ "--dependency-root", dir });
     for (adapters) |lib| try cmd.appendSlice(a, &.{ "--native", lib });
-    var dev = Dev{ .files = .{ .alloc = process.gpa }, .command = cmd.items, .out = out };
+    var dev = Dev{ .files = .{ .alloc = process.gpa }, .command = cmd.items };
     errdefer dev.files.deinit();
     const value = app.manifest.zig.?;
     if (value == .array) {
@@ -75,7 +71,6 @@ pub fn preflight(dev: *Dev, io: std.Io, source: *Watch) !void {
     dev.failed = true;
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    defer std.Io.Dir.cwd().deleteFile(io, dev.out) catch {};
     const result = try std.process.run(arena.allocator(), io, .{ .argv = dev.command });
     if (!result.term.success()) {
         std.debug.print("[dev] {s}{s}", .{ result.stdout, result.stderr });

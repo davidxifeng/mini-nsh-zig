@@ -588,6 +588,10 @@ fn startHost(init: std.process.Init) !void {
                 failure = err;
                 break :blk &.{};
             };
+        if (command == .run and bytecode_path != null) {
+            errdefer alloc.free(bytes);
+            try @import("cli/artifacts.zig").load(init, jsp, bytes);
+        }
         const archive = if (failure == null) try project.Archive.createOwned(alloc, bytes) else null;
         var archive_transferred = false;
         defer if (!archive_transferred) {

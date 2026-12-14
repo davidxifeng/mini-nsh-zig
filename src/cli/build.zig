@@ -16,6 +16,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !v
     var options = @import("package.zig").Options{};
     var libs: std.ArrayList(Str) = .empty;
     var trace = false;
+    var preflight = false;
     var roots: std.ArrayList(Str) = .empty;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
@@ -32,6 +33,8 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !v
             release = true;
         } else if (package and eq(u8, arg, "--development")) {
             release = false;
+        } else if (!package and eq(u8, arg, "--check-imports")) {
+            preflight = true;
         } else if (eq(u8, arg, "--trace")) {
             trace = true;
         } else if (!std.mem.startsWith(u8, arg, "-")) {
@@ -64,13 +67,15 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !v
         options.bridge = lib;
     }
     const info = if (package) try options.metadata(entry.manifest, !release) else null;
-    const opts = mini.js.project.Options{ .app_info = info, .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
+    var opts = mini.js.project.Options{ .app_info = info, .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
+    if (preflight) return opts.checkImports(a, io, entry.file);
+    const dest = out orelse try path.join(a, &.{ entry.root, ".nsh/out" });
+    const file = if (std.mem.endsWith(u8, dest, ".nshbc")) dest else try path.join(a, &.{ dest, "App.nshbc" });
+    if (!package) opts.native_modules = try @import("artifacts.zig").publish(init, file, libs.items, options.bridge);
     const start = if (trace) mini.core.trace.now() else 0;
     const bytes = try opts.compile(a, io, entry.file, !std.ascii.endsWithIgnoreCase(entry.file, ".js"), null);
     if (trace) mini.core.trace.build(start, "compile", bytes.len);
-    const dest = out orelse try path.join(a, &.{ entry.root, ".nsh/out" });
     if (package) return @import("package.zig").publish(init, entry, options, info.?, dest, libs.items, bytes);
-    const file = if (std.mem.endsWith(u8, dest, ".nshbc")) dest else try path.join(a, &.{ dest, "App.nshbc" });
     if (path.dirname(file)) |parent| try Dir.cwd().createDirPath(io, parent);
     var output = try Dir.cwd().createFileAtomic(io, file, .{ .replace = true });
     defer output.deinit(io);

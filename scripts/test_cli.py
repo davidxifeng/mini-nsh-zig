@@ -157,6 +157,7 @@ mount(() => <Text>{echo("Zig 桜") + ":" + negate(false) + ":" + increment(41)}<
     cli("check", root)
     cli("run", root, "--headless", "--expect-text", "Zig 桜:true:42")
     cli("build", root, "--release")
+    detached = (root / ".nsh/out").rename(base / "relocated")
     cli("package", root, "--trace", "-o", base / "Zig.app")
     native.write_text("not valid zig")
     assert "ZigExtensionBuildFailed" in cli("build", root, fail=True).stderr
@@ -164,6 +165,11 @@ mount(() => <Text>{echo("Zig 桜") + ":" + negate(false) + ":" + increment(41)}<
     config.write_text('{"zig":"../escape.zig"}')
     assert "InvalidProjectPath" in cli("run", root, "--headless", fail=True).stderr
     shutil.rmtree(root)
+    cli("run", detached / "App.nshbc", "--headless", "--expect-text", "Zig 桜:true:42")
+    cli("--bytecode", detached / "App.nshbc", "--headless", fail=True)
+    lib, = (detached / ".nsh-libs").glob("*.dylib")
+    lib.write_bytes(b"wrong library")
+    assert "NativeLibraryChanged" in cli("run", detached / "App.nshbc", "--headless", fail=True).stderr
     moved = (base / "Zig.app").rename(base / "Zig moved.app")
     assert (moved / "Contents/Frameworks/adapter-0.dylib").is_file()
     subprocess.run([moved / "Contents/MacOS/mini-nsh-app", "--headless", "--expect-text", "Zig 桜:true:42"],
