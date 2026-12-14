@@ -36,11 +36,13 @@ All probed names are present. Member coverage and behavior still need separate c
 
 ## Declaration members
 
-Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. Methods include callable members of exported values, constructed instances and `*Ref` types. Component props come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, `ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit a field without naming it. These overlapping counts are useful for finding differences, not for scoring compatibility.
+Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. Methods include callable members of exported values, instances, explicit prototypes and `*Ref` types. Component props come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, `ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit a field without naming it. These overlapping counts are useful for finding differences, not for scoring compatibility.
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
-| methods | 999/1187 | `global.AbortSignal#addEventListener`, `global.AbortSignal#dispatchEvent`, `global.AbortSignal#onabort` |
+| methods | 1004/1187 | `net.Socket#dispose`, `nsh.CanvasRenderingContext2D#createConicGradient`, `nsh.CanvasRenderingContext2D#drawImage` |
+| ↳ excluding `nsh/test` | 1004/1076 | `net.Socket#dispose`, `nsh.CanvasRenderingContext2D#createConicGradient`, `nsh.CanvasRenderingContext2D#drawImage` |
+| ↳ `nsh/test` | 0/111 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
 | props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
 | payloads | 10063/11592 | `nsh.Canvas.onWheel.delta`, `nsh.Canvas.onWheel.deltaMode`, `nsh.Canvas.onWheel.modifiers` |

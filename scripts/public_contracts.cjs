@@ -91,7 +91,10 @@ function read(rootDir, native) {
         d.getSourceFile().fileName.endsWith("/llrt-sources.d.ts"))) continue;
       values.push(id);
       const t = valueType(s);
-      const instance = t.getConstructSignatures()[0]?.getReturnType();
+      // AbortSignal and other host-created objects can expose a typed
+      // prototype without allowing users to construct instances.
+      const proto = t.getProperty("prototype");
+      const instance = t.getConstructSignatures()[0]?.getReturnType() ?? (proto && valueType(proto));
       for (const [obj,sep] of [[t,"."],[instance,"#"]]) {
         for (const f of properties(obj)) {
           if (f.name !== "prototype" && checker.getNonNullableType(valueType(f)).getCallSignatures().length)
@@ -237,14 +240,24 @@ if (args.markdown) {
     sections.push("All probed names are present. Member coverage and behavior still need separate checks.");
   sections.push("", "## Declaration members", "",
     "Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. "+
-      "Methods include callable members of exported values, constructed instances and `*Ref` types. Component props "+
+      "Methods include callable members of exported values, instances, explicit prototypes and `*Ref` types. Component props "+
       "come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads "+
       "are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, "+
       "`ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit "+
       "a field without naming it. These overlapping counts are useful for finding differences, not for scoring compatibility.",
     "", "| Member group | Shared | First missing examples |", "| --- | ---: | --- |");
-  for (const [k,row] of Object.entries(surface))
+  function memberRow(k,row) {
     sections.push("| "+[k, score(row), names(row.missing.slice(0,3))].join(" | ")+" |");
+  }
+  for (const [k,row] of Object.entries(surface)) {
+    memberRow(k,row);
+    if (k === "methods") {
+      for (const testOnly of [false,true]) {
+        const members = sdk => sdk.surface.methods.filter(id=>id.startsWith("nsh/test.") === testOnly);
+        memberRow(testOnly ? "↳ `nsh/test`" : "↳ excluding `nsh/test`", compare(members(reference),members(zig)));
+      }
+    }
+  }
   const total = obj => Object.values(obj.diagnostics).reduce((n,ds)=>n+ds.length,0);
   sections.push("", "## Case diagnostics", "",
     "TypeScript "+ts.version+" checks "+Object.keys(files).length+" original case files with strict checking, "+
