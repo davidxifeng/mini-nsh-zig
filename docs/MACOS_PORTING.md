@@ -30,7 +30,7 @@ Both list runs created four nodes, laid out two cells and emitted 5,018 items fo
 
 At `91f295a` all 506 reference names were present across 19 module namespaces and the global probe in both loaders. Zig also exposed 46 names outside those reference sets. The [comparison](PUBLIC_CONTRACTS.md) counts methods on host-created prototypes even when there is no public constructor. That accounts for five existing `AbortSignal` members. Of 1,076 callable application SDK members, 1,004 match by owner and name. Of the 72 differences, 43 concern `dispose`. Inspect resource ownership and behavior before porting those methods. The separate `nsh/test` tool surface has 111 unmatched methods. These counts exclude signature mismatches and do not establish behavior.
 
-- **Hashes and keys.** [Hash](../tests/compat/Hash.tsx) checks incremental views, finalization, constructor aliases and CRC snapshots. Native Shell's LLRT hash provider informed the algorithm mapping. The Zig bridge stores a fixed-size state per hash in the VM allocator and clears it on finalization or collection. [WebCrypto](../tests/compat/WebCrypto.tsx) covers SHA digests, HMAC, key usage, extraction and verification. AES, RSA, key derivation and JWK are outside this implementation. The installed `nsh` panicked on HMAC-MD5. [Crypto](../tests/compat/Crypto.tsx) checks that case against a known result on Zig.
+- **Hashes and keys.** [Hash](../tests/compat/Hash.tsx) checks incremental views, finalization, constructor aliases and CRC snapshots. Native Shell's LLRT hash provider informed the algorithm mapping. The Zig bridge stores a fixed-size state per hash in the VM allocator and clears it on finalization or collection. [WebCrypto](../tests/compat/WebCrypto.tsx) covers SHA digests, HMAC, key usage, extraction and verification. This increment covered raw keys. [HMAC key formats](#m41-stream-ownership-reloads-and-hmac-keys) were added later. The installed `nsh` panicked on HMAC-MD5. [Crypto](../tests/compat/Crypto.tsx) checks that case against a known result on Zig.
 - **Streams.** [The replay script](../scripts/test_standard_streams.py) takes six JS bodies and expected logs directly from `crates/nsh-js/tests/web.rs` at `d9266d3fc`. Run `python3 scripts/test_standard_streams.py --root ../native-shell` after a build. Zig passed 6/6 as TSX and 6/6 after removing the source. With `--reference` the installed `nsh 0.9.0 (24aaed6)` passed five. Its text encoder lost the pending high surrogate across empty chunks. Zig matches the pinned source on that case. [Streams](../tests/compat/Streams.tsx) adds transferred views and sink failure. HTTP and Blob use the same reader machinery. The denied-upload fixture sets a zero high water mark to separate producer prefetch from reads initiated by the transport.
 - **Control flow and editing.** [ControlValues](../tests/compat/ControlValues.tsx) uses `If` and `Each` as component values and verifies keyed row identity after reordering. The 17 new editor commands reuse the document index, persistent tree rewrites and transaction history. [RichMarks](../tests/compat/RichMarks.tsx), [RichDelete](../tests/compat/RichDelete.tsx) and [RichLists](../tests/compat/RichLists.tsx) exercise selection, marks, metadata, range movement, undo and list structure. All three passed in the installed CLI and both Zig loaders. Nested list conversions reproduce the four selection ranges in `nsh-base`'s `toggle_list_converts_every_level_of_a_nested_list`. Custom schemas, arbitrary cross-container cuts and all combinations of plugins remain unverified.
 - **Regression checks.** The default build, 201/201 Zig tests and upstream-enabled CI passed. Both loaders passed all 27 Mac and 225 applicable shared scripts, in isolation and in the nine domain apps. Each mode checked 4,651 assertions per loader. The four platform exclusions are unchanged. UI checks used headless or offscreen hosts. The iOS Simulator check only built the target. Optional application adapter suites were outside this run. The SDK comparison of 256 case sources found 213 clean files, 31 with diagnostics only on the installed SDK, 12 on both and none unique to Zig. This comparison uses the default SDKs. The result can also reflect permissive declarations.
@@ -212,6 +212,52 @@ The baseline is the previous CI release (`398eaed`, SHA-256 prefix `442916f53e99
 | Showcase scroll median / p95 (µs) | 54 / 110 | 53.5 / 108 |
 
 Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. M4.1 remains open for the [next behavior checks](ROADMAP.md#m41-delivery-order).
+
+### M4.1 stream ownership, reloads and HMAC keys
+
+On 2026-12-14 the framework at `e892a2a` used the [same toolchain and two references](#m41-macos-event-delivery-and-stream-lifetime). The six stream test bodies in `nsh-js/tests/web.rs` at `d9266d3fc` pass through both Zig loaders. Installed `nsh 0.9.0 (24aaed6)` passes five. Its `TextEncoderStream` still loses a pending high surrogate across an empty chunk. Keep this discrepancy separate from the new runtime comparisons.
+
+| Area | Observed difference and verification |
+| --- | --- |
+| [Pending reads](../tests/compat/ReadLifetime.tsx) | Cancelling after one byte of a `Uint16Array` read used to fail on an incomplete element. Following `cancel_stream` in `nsh-js/src/web/streams/readable.rs`, settle the reads before waiting for source cleanup. A requested close still allows cancellation until the queue drains. A stale or failed reader leaves the caller's buffer attached. |
+| [BYOB handoff](../tests/compat/ByteHandoff.tsx) | Reader release used to invalidate a producer's outstanding request. Keep the first in-flight buffer and offset without retaining the old promises. Check partial bytes, replacement subviews, invalidated requests, misaligned close and explicit `respond(0)`. |
+| [Pipe shutdown](../tests/compat/PipeLifetime.tsx) | With the first write blocked and a high water mark of three, Zig accepted one chunk and NSH accepted three. Following `pipe_loop` and `pipe_after_writes`, reuse one read request and let `writer.ready` limit pulls. Both drain the three accepted writes before abort and cancellation. The fixture also checks zero credit, cleanup errors, lock release, and reuse with shutdown actions disabled. |
+| [Asynchronous iteration](../tests/compat/IteratorLifetime.tsx) | A queued `return()` used to cancel two earlier `next()` calls. As in NSH's `AsyncIter`, serialize overlapping requests. Check error delivery once, `preventCancel` and a later reader. `ReadableStream.from` caches the iterator's `next` method and distinguishes promised synchronous values from promises carried as asynchronous chunks. |
+| [Live HTTP reload](../tests/compat/Http/Reload.tsx) | The existing reload implementation passed a new Zig regression. [Loopback HTTP](../scripts/http_checks.py) holds the original pipe open through a rejected staging VM and delivers another byte. After publication the server requires the previous connection to close. Each VM reports one finished fetch, zero listeners and zero pending transports. The rejected and retired VMs each abort one fetch. The replacement reads to EOF. |
+| [HMAC keys](../tests/compat/WebCryptoKeys.tsx) | Follow `quickjs-jit-stdlib` 0.14.2 from NSH's lockfile for `raw-secret` and symmetric `jwk`. Verify view bounds, unpadded base64url, algorithms, usage order, extractability, signatures and isolated metadata for SHA-1/256/384/512. Only generation applies the 1,024-bit limit. Compare rejection on invalid inputs, since the installed CLI sometimes reports an internal initialization error and Zig reports DOM exceptions. AES, RSA and key derivation remain open. |
+| [Conditional types](../tests/compat/Syntax.tsx) | The fallback for `lib.dom` versions without `ReadableStream.from` exposed a TSX parse error. NSH strips TypeScript with Oxc. The Zig scanner now tracks nested conditional types in `as` and `satisfies` in one pass, preserving runtime ternaries. The desktop fixture reports `Count 2` after the press on both runtimes. |
+
+The read, pipe, iterator, key and syntax fixtures were compared with the installed macOS runtime and both Zig loaders. The installed SDK types `crypto.webcrypto` as `unknown`. The key fixture exercises runtime behavior on both sides and the Zig declarations in strict mode. It does not establish dual-SDK type parity.
+
+Run the [previous verification commands](#m41-macos-event-delivery-and-stream-lifetime) with `$previous` set to the `9b2117c` ReleaseFast binary (SHA-256 prefix `05c5c87f4520`). Also run the following from the repository root. The final reference command reproduces the known sixth-case failure.
+
+```sh
+python3 scripts/test_standard_streams.py
+python3 scripts/http_checks.py
+python3 scripts/bench_streams.py --baseline "$previous" --runs 9
+python3 scripts/bench_upload.py --baseline "$previous" --runs 9
+python3 scripts/test_standard_streams.py --reference
+```
+
+Default build, 201/201 Zig tests, strict declaration checks, nonactivating AppKit checks and upstream-enabled CI passed. All four reports used the same executable (SHA-256 prefix `63b24ffa2944`). Each loader passed the 27 Mac and 225 applicable shared scripts in isolation and across nine unmodified galleries. Each checked 4,651 assertions over 5,755 isolated or 6,007 gallery steps. The four platform exclusions remain. The 256-file SDK check again found 213 clean, 31 with diagnostics only in the installed SDK, 12 on both and none only in Zig. No product repositories changed. The optional app integrations, foreground input and non-macOS runtime behavior were outside this run.
+
+[Pipe timings](../scripts/bench_streams.py) include startup and verification of 16,384 ordered integer chunks and both released locks. The producer has zero high water mark and the sink writes synchronously. Pipe, upload and editor results are medians of nine alternating pairs after warmup. List results use ten measured runs per version.
+
+| Measure | `9b2117c` | `e892a2a` |
+| --- | ---: | ---: |
+| Pipe, sink high water mark 1 (ms / peak MiB) | 107.49 / 19.59 | 104.92 / 19.75 |
+| Pipe, sink high water mark 16 (ms / peak MiB) | 91.71 / 19.58 | 92.31 / 19.75 |
+| 8 MiB loopback upload (ms / peak MiB) | 26.11 / 25.47 | 25.60 / 25.62 |
+| ReleaseFast executable (bytes) | 15,139,936 | 15,139,936 |
+| EditorLarge NSHB (bytes) | 549,107 | 549,107 |
+| EditorLarge first offscreen mount (ms) | 22.694 | 22.817 |
+| Full edit TSX / NSHB peak (MiB) | 60.328 / 59.188 | 60.250 / 59.234 |
+| Text plus base TSX / NSHB wall (ms) | 20.583 / 18.898 | 20.876 / 18.493 |
+| Pool scroll median / p95 (µs) | 12 / 12.5 | 12 / 13.5 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Showcase scroll median / p95 (µs) | 52 / 106.5 | 52 / 102.5 |
+
+Pipe time moved in opposite directions at the two water marks. Peak process RSS rose by 0.16–0.17 MiB. These short runs do not establish a general speedup. The blocked writer fixture independently verifies backpressure. Over 100 frames the steady list still created no nodes, laid out no cells and emitted no mount items. Pool reuse still required four nodes and two cell layouts. Neither performed any outer layouts. See the [remaining M4.1 work](ROADMAP.md#m41-delivery-order).
 
 ## M4 results
 
