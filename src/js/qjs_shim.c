@@ -4341,6 +4341,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("terminal", 2, js_terminal),
     JS_CFUNC_DEF("diffMeasure", 2, js_diff_measure),
     JS_CFUNC_DEF("diffRanges", 3, js_diff_ranges),
+    JS_CFUNC_DEF("editorWords", 1, js_editor_words),
     JS_CFUNC_DEF("editorSearch", 3, js_editor_search),
     JS_CFUNC_DEF("editorStyle", 1, js_editor_style),
     JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),

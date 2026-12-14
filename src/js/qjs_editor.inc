@@ -54,6 +54,17 @@ static JSValue js_editor_search(JSContext *ctx, JSValue self, int argc, JSValue 
 #endif
 }
 
+extern size_t nsh_unicode_words(const char *, size_t);
+static JSValue js_editor_words(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (!argc) return JS_NewInt32(ctx,0);
+    size_t len;
+    const char *text = JS_ToCStringLen(ctx,&len,argv[0]);
+    if (!text) return JS_EXCEPTION;
+    size_t count = nsh_unicode_words(text,len);
+    JS_FreeCString(ctx,text);
+    return JS_NewInt64(ctx,count);
+}
+
 extern bool nsh_editor_available(void *);
 extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

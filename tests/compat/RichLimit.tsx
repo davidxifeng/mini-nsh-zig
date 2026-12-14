@@ -1,0 +1,10 @@
+import { mount, Text } from "nsh";
+import { characterCount, createRichEditor, setTextSelection, insertText, setCharacterLimit, undo } from "nsh/base";
+const doc = createRichEditor({content:"ab😀c",plugins:[characterCount({limit:3})]});
+if (doc.getText() !== "😀c" || doc.characters() !== 3 || doc.characters("nodeSize") !== 7) throw Error("trim");
+doc.run(setTextSelection(4));
+if (doc.run(insertText("!")) || doc.undoDepth) throw Error("rejected");
+doc.run(setCharacterLimit(6));
+if (!doc.pasteText("d雪😀") || doc.getText() !== "😀cd雪" || doc.words() !== 2) throw Error(doc.getText()+"/"+doc.words());
+if (!doc.run(undo()) || doc.getText() !== "😀c") throw Error("undo trim");
+mount(() => <Text>limits passed</Text>);

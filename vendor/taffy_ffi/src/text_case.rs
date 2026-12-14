@@ -35,3 +35,11 @@ pub unsafe extern "C" fn nsh_unicode_case(
     }
     mapped.len()
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nsh_unicode_words(src: *const u8, n: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(src, n) })
+        .map(|s| s.unicode_words().count())
+        .unwrap_or(0)
+}

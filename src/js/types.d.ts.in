@@ -1882,7 +1882,19 @@ declare module "nsh/base" {
     capturing:boolean;
   }
   export function markdown(options?: {paste?: boolean;copyAsMarkdown?: boolean}): RichEditorPlugin;
-  export function link(options?: {autolink?: boolean}): RichEditorPlugin;
+  export interface RichLinkOptions {
+    autolink?:boolean; linkOnPaste?:boolean; openOnClick?:boolean; enableClickSelection?:boolean;
+    protocols?:string[]; defaultProtocol?:string;
+  }
+  export function link(options?:RichLinkOptions): RichEditorPlugin;
+  export function setLink(attrs:Record<string,unknown>): RichCommand;
+  export function toggleLink(attrs?:Record<string,unknown>): RichCommand;
+  export function unsetLink(): RichCommand;
+  export type RichCountMode = "textSize" | "nodeSize";
+  export function characterCount(options?:{mode?:RichCountMode;limit?:number;autoTrim?:boolean}): RichEditorPlugin;
+  export function setCharacterLimit(limit:number|null): RichCommand;
+  export function withMention(schema:RichSchema,options?:{name?:string;char?:string}): RichSchema;
+  export function insertMention(range:RichRange,id:string,label?:string,name?:string): RichCommand;
   export function history(options?: {depth?: number;newGroupDelay?:number}): RichEditorPlugin;
   export function keymap(bindings:Record<string,RichCommand>): RichEditorPlugin;
   export function baseKeymap(): RichEditorPlugin;
@@ -1979,6 +1991,11 @@ declare module "nsh/base" {
     getHTML(): string;
     getMarkdown(): string;
     suggestion(key?:string): RichSuggestionState | null;
+    getAttributes(name:string):Record<string,unknown>;
+    getMarkRange(pos:number,name:string,attrs?:Record<string,unknown>):RichRange|null;
+    characters(mode?:RichCountMode):number;
+    words():number;
+    readonly characterLimit:number|null;
     getSearchState(): {query: Required<RichSearchQuery>;range:RichRange|null} | null;
     getMatchHighlights(): RichRange[];
     setContent(content:RichContent,format?:RichFormat): void;

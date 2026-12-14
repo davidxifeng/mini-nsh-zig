@@ -238,6 +238,9 @@ export class RichEditorSession {
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
     this.rules = this.plugins.flatMap(p => p.options?.rules ?? []).map(r=>({...r,pattern:new RegExp(r.pattern)}));
+    this.linkOptions = this.plugins.find(p=>p.key === "link")?.options;
+    this.countOptions = this.plugins.find(p=>p.key === "characterCount")?.options;
+    this.characterLimit = this.countOptions?.limit ?? null;
     this.searchOptions = this.plugins.find(p=>p.key === "search")?.options;
     if (this.searchOptions)
       this.searchState = richSearchState(this.searchOptions.initialQuery,this.searchOptions.initialRange);
@@ -255,6 +258,20 @@ export class RichEditorSession {
     this.composing = false;
     this.isEditable = options.editable !== false;
     this.index = richIndex(this._doc,this);
+    if (this.characterLimit != null && this.countOptions.autoTrim !== false && this.characters() > this.characterLimit) {
+      let excess = this.characters()-this.characterLimit;
+      const changes = new Map();
+      for (const row of this.index.rows) {
+        if (excess <= 0) break;
+        if (row.atom) continue;
+        let n = Math.min(excess,row.text.length);
+        if (/[\udc00-\udfff]/.test(row.text[n])) ++n;
+        changes.set(row.node,{...row.node,content:richSlice(row,row.from+n,row.to)});
+        excess -= n;
+      }
+      this._doc = richRewrite(this._doc,changes);
+      this.index = richIndex(this._doc,this);
+    }
     this.selection = richSelection(this.index.rows[0]?.from ?? 0);
     this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
     this.past = [];
@@ -326,6 +343,33 @@ export class RichEditorSession {
     }
     return null;
   }
+  characters(mode=this.countOptions?.mode ?? "textSize") { return richCount(this.index,mode); }
+  words() { return editorWords(this.index.text); }
+  getAttributes(name) {
+    const {from,to,empty} = this.selection;
+    const row = richRow(this.index.rows,from);
+    if (!row) return {};
+    const mark = (empty ? this.storedMarks ?? richMarksAt(row,from) :
+      richSlice(row,from,to).flatMap(n=>n.marks ?? [])).find(m=>m.type === name);
+    if (mark) return {...mark.attrs};
+    return {...this.findParentNode(name,from)?.node.attrs};
+  }
+  getMarkRange(pos,name,attrs) {
+    this.position(pos);
+    this.validateCommand(setMark(name));
+    const row = richRow(this.index.rows,pos);
+    if (!row || pos < row.from || pos > row.to) return null;
+    let start, at = row.from;
+    for (const n of row.node.content ?? []) {
+      if (n.marks?.some(m=>richHas(m,name,attrs))) start ??= at;
+      else {
+        if (start != null && start <= pos && pos <= at) return {from:start,to:at};
+        start = null;
+      }
+      at += richLength(n);
+    }
+    return start != null && start <= pos ? {from:start,to:at} : null;
+  }
   suggestion(key="suggestion") {
     const state = this.suggestions?.get(key)?.state;
     return state ? {...state,range:{...state.range}} : null;
@@ -381,6 +425,12 @@ export class RichEditorSession {
   }
   pasteText(text) {
     if (!this.isEditable || this.disposed || !text) return false;
+    if (this.characterLimit != null && this.selection.empty) {
+      text = richCut(text,this.characterLimit-this.characters());
+      if (!text) return false;
+    }
+    if (this.linkOptions?.linkOnPaste !== false && this.linkOptions && !this.selection.empty &&
+        /^\w+:\S+$/.test(text) && richAllowed(text,this.linkOptions)) return this.run(setLink({href:text}));
     if (!this.plugins.some(p => p.paste || p.transform)) return this.run({...insertText(text),origin:"paste"});
     return this.acceptPaste(richDocument(text).content,text,"");
   }
@@ -558,7 +608,10 @@ export class RichEditorSession {
       try { return this.applyCommand(typeof custom === "function" ? custom(cmd.args) : custom,commit); }
       finally { this.resolving.delete(type); }
     }
-    if (type === "dismiss" || type === "suggestionOpen" || type === "replaceSuggestion" || type === "suggestionKey") {
+    if (type === "limit") {
+      if (!this.countOptions || cmd.limit != null && (!Number.isInteger(cmd.limit) || cmd.limit < 0)) return false;
+      stored = this.storedMarks;
+    } else if (type === "dismiss" || type === "suggestionOpen" || type === "replaceSuggestion" || type === "suggestionKey") {
       const key = cmd.key ?? "suggestion", state = this.suggestions?.get(key)?.state;
       if (!state?.active) return false;
       if (type === "replaceSuggestion")
@@ -593,6 +646,7 @@ export class RichEditorSession {
       // Stage edits on the same persistent tree. Only the resulting
       // transaction reaches filters, listeners and the real undo stack.
       const draft = Object.assign(Object.create(RichEditorSession.prototype),this,{
+        suggestions:this.suggestions && new Map([...this.suggestions].map(([k,e])=>[k,{...e,capture:signal(0)}])),
         plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false
       });
       for (const part of cmd.commands) {
@@ -721,6 +775,8 @@ export class RichEditorSession {
           if (i+1 === lines.length) richSlice(b,to,b.to,nodes);
           blocks.push(i ? richContainer("paragraph",nodes) : {...a.node,content:nodes});
         }
+        if (this.linkOptions && this.linkOptions.autolink !== false && /\s$/.test(text) && a.node.type !== "codeBlock")
+          richAutoLink(blocks[0],this.linkOptions);
         changes.set(a.node,blocks);
         for (let i=a.index+1; i<=b.index; i++) changes.set(a.parent.content[i],[]);
         let cursor = from+text.length+lines.length-1;
@@ -768,6 +824,13 @@ export class RichEditorSession {
           changes.set(row.node,richContainer(target,row.node.content ?? [],off ? null : attrs));
       } else if (type === "toggleMark" || type === "setMark" || type === "unsetMark") {
         const remove = type === "unsetMark" || (type === "toggleMark" && this.isActive(name,attrs));
+        if (name === "link") {
+          if (!remove && !richAllowed(attrs?.href,this.linkOptions ?? {})) return false;
+          if (empty && !cmd.range && remove) {
+            const range = this.getMarkRange(from,"link");
+            if (range) return this.applyCommand({...cmd,range},commit);
+          }
+        }
         const alter = (marks=[]) => {
           const next = marks.filter(m => m.type !== name);
           if (!remove) next.push(attrs ? {type:name,attrs} : {type:name});
@@ -791,10 +854,15 @@ export class RichEditorSession {
       prepared = null;
     }
     const changed = doc !== this._doc;
+    if (changed && this.characterLimit != null) {
+      prepared ??= richIndex(doc,this);
+      const count = richCount(prepared,this.countOptions.mode ?? "textSize");
+      if (count > this.characterLimit && count > this.characters()) return false;
+    }
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion) return true;
+    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
+    const entry = {tr,prepared,moved,stored,pop,push,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
     if (this.dispatcher && !cmd.bypass) {
       this.pending ??= new Map();
       this.nextId = (this.nextId ?? 0)+1;
@@ -805,7 +873,7 @@ export class RichEditorSession {
     }
     return this.commit(entry);
   }
-  commit({tr,prepared,moved,stored,pop,push,searchState,suggestion}) {
+  commit({tr,prepared,moved,stored,pop,push,limit,searchState,suggestion}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
@@ -819,6 +887,7 @@ export class RichEditorSession {
       this._doc = doc;
       this.index = prepared ?? richIndex(doc,this);
     }
+    if (limit !== undefined) this.characterLimit = limit;
     if (searchState) this.searchState = searchState;
     if (changed || searchState) this.searchCache = null;
     this.selection = selection;
