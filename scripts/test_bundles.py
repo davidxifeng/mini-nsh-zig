@@ -1,16 +1,16 @@
 """Verify trusted local .app builds in a fresh directory with isolated data."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-
-from sakura_http import exercise_chat, local_gateway
 
 
 def relocate(source, home):
@@ -132,6 +132,42 @@ def exercise_vrm(run, home, source, gateway):
     print("Sakura VRM framing, orbit, reset and wave passed", samples, flush=True)
 
 
+def interaction(bundle):
+    # The same signed app can be checked on another Mac without Zig or a checkout.
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        run = relocate(bundle, home)
+        contents = bundle / "Contents"
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        assert info["CFBundleIdentifier"] == "org.mini-nsh.macos.interaction"
+        assert info["LSMinimumSystemVersion"] == "14.0"
+        print(f"macOS {platform.mac_ver()[0]} {platform.machine()}, target {info['LSMinimumSystemVersion']}")
+        for name in ("MacOS/mini-nsh-app", "Resources/App.nshbc"):
+            print(name, hashlib.sha256((contents / name).read_bytes()).hexdigest(), flush=True)
+        run("--expect-text", "累计提交 0 次，仅保存次数",
+            "--expect-accessibility", 'main-input {"label":"主窗口输入框"}',
+            "--focus-id", "main-input", "--editor", 'main-input {"mark":"桜"}',
+            "--expect-text", "主窗口 · 组合中", "--editor", 'main-input {"confirm":"cell"}',
+            "--expect-text", "主窗口 · 已聚焦", "--editor", 'main-input {"expect":"桜"}',
+            "--expect-text", "主窗口提交 0 次 · 快捷键 0 次",
+            "--editor", 'main-input {"return":true}', "--key", "mod+k",
+            "--expect-text", "主窗口提交 1 次 · 快捷键 1 次",
+            "--key", "mod+shift+p", "--expect-desktop", '{"window":"panel","shown":true}',
+            "--expect-accessibility", 'panel-input {"label":"辅助窗口输入框"}',
+            "--focus-id", "panel-input", "--editor", 'panel-input {"insert":"你好"}',
+            "--editor", 'panel-input {"confirm":"editor"}', "--key", "id:panel mod+k",
+            "--expect-text", "辅助窗口提交 1 次 · 快捷键 1 次",
+            "--expect-text", "主窗口提交 1 次 · 快捷键 1 次",
+            "--editor", 'main-input {"expect":"桜"}', "--editor", 'panel-input {"expect":"你好"}',
+            "--expect-text", "累计提交 2 次，仅保存次数",
+            "--press-id", "panel-action", "--expect-desktop", '{"windows":0}',
+            "--press-id", "main-action", "--expect-text", "辅助窗口提交 0 次 · 快捷键 0 次",
+            "--editor", 'main-input {"expect":"桜"}')
+        assert json.loads((home / "data/storage.json").read_text()) == {"submits": "2"}
+        run("--expect-text", "累计提交 2 次，仅保存次数", "--expect-text", "主窗口提交 0 次 · 快捷键 0 次",
+            "--expect-desktop", '{"windows":0}')
+
+
 def fixture():
     repo = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
@@ -151,18 +187,35 @@ def fixture():
         run = relocate(output, root)
         run("--expect-text", "Count: 0", "--press", "Increment (+1)", "--expect-text", "Count: 1")
 
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        project = root / "interaction"
+        shutil.copytree(repo / "tests/macos/interaction", project, ignore=shutil.ignore_patterns(".nsh"))
+        cli = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
+        bundle = root / "Interaction.app"
+        subprocess.run([cli, "package", project, "-o", bundle], check=True, timeout=60)
+        shutil.rmtree(project)
+        interaction(bundle)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apps", type=Path, nargs="?", help="directory of trusted mini-nsh development builds")
     parser.add_argument("--avatar-model", type=Path, help="LivLiv Studio's p01.livliv for Sakura's avatar dock")
     parser.add_argument("--vrm-model", type=Path, help="LivLiv Studio's sendagaya_shino.vrm for Sakura Voice Studio")
+    parser.add_argument("--interaction", type=Path, help="verify a trusted NSH Interaction.app on this Mac")
     args = parser.parse_args()
+    if args.interaction:
+        if args.apps or args.avatar_model or args.vrm_model:
+            parser.error("--interaction takes a single app bundle")
+        interaction(args.interaction)
+        return
     if (args.avatar_model or args.vrm_model) and not args.apps:
         parser.error("model checks require the applications directory")
     if args.apps is None:
         fixture()
         return
+    from sakura_http import exercise_chat, local_gateway
     with tempfile.TemporaryDirectory() as tmp:
         run = relocate(args.apps / "Sakura.app", Path(tmp).resolve())
         run("--await-native", "5000", "--expect-window-title", "Sakura", "--expect-id", "chat-input",

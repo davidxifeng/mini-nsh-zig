@@ -1,0 +1,7 @@
+{
+  "name": "NSH Interaction",
+  "id": "org.mini-nsh.macos.interaction",
+  "entry": "App.tsx",
+  "macos": { "infoPlist": { "LSMinimumSystemVersion": "14.0" } },
+  "capabilities": { "application": true, "windows": { "max": 2, "kinds": ["panel"] } }
+}
