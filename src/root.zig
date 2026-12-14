@@ -3588,6 +3588,25 @@ test "verified extensions activate once in order and isolate a failed trial" {
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
 
+test "tsx: shifts stay inside concise arrows and do not consume type arguments" {
+    const a = testing.allocator;
+    const code = try tsx.compile(a,
+        \\const mask = 1<<MAX, other = 1<<Tag.ok, pair = a<<b>>(c);
+        \\const nested = cast<Box<Box<X>>>(x), generic = cast<<T>(x:T)=>T>(id);
+        \\const el = <View onPress={() => x >> 1} onChange={() => x >>> 2}>
+        \\  <Text>{1<<BIT}</Text><Text>{() => count() >> 1}</Text>
+        \\  <Text>{() => count() >>> 1}</Text><Text>{() => 1<<Tag.ok}</Text>
+        \\  <Text>{() => x <<= 2}</Text><Text>{() => x >>= 1}</Text><Text>{() => x >>>= 3}</Text>
+        \\</View>;
+    );
+    defer a.free(code);
+    try testing.expect(std.mem.indexOf(u8, code, "pair = a<<b>>(c)") != null);
+    try testing.expect(std.mem.indexOf(u8, code, "nested = cast(x), generic = cast(id)") != null);
+    try testing.expectEqual(0, std.mem.count(u8, code, "__rt.bindProp("));
+    try testing.expectEqual(7, std.mem.count(u8, code, "__rt.bindText("));
+    try testing.expectEqual(0, std.mem.count(u8, code, "() => (() =>"));
+}
+
 test "tsx: async arrows stay dormant at mount, synchronous getters still run" {
     const a = testing.allocator;
     var te = core.mount.MockTextEngine{};

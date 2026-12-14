@@ -661,6 +661,14 @@ const Parser = struct {
                         self.pos += 1;
                         return true;
                     }
+                    // In f<<T>(x:T)=>T>(id) the inner type parameters
+                    // introduce a signature. a<<b>>(c) is two shifts.
+                    if (depth == 1 and self.src[start + 1] == '<') {
+                        var look = self.*;
+                        look.pos += 1;
+                        look.skipWsAndComments(null) catch unreachable;
+                        if (look.peek() != '(') break;
+                    }
                 },
                 '=' => if (self.peekAt(1) == '>') {
                     self.pos += 1;
@@ -1326,6 +1334,18 @@ const Parser = struct {
                 continue;
             }
             if (self.peekAt(1)) |next| {
+                // Consume shifts before a second '<' can start a JSX tag.
+                // Type argument lists have already consumed their own '>'.
+                if ((c == '<' or c == '>') and next == c) {
+                    const width: usize = if (c == '>' and self.peekAt(2) == '>') 3 else 2;
+                    const assign = self.peekAt(width) == '=';
+                    const len = width + @as(usize, @intFromBool(assign));
+                    try out.appendSlice(self.alloc, self.src[self.pos..][0..len]);
+                    self.pos += len;
+                    self.jsx_allowed = true;
+                    if (folding) token = if (assign) .assign else .binary;
+                    continue;
+                }
                 // Equality, short circuit and coalescing must be one infix,
                 // particularly at the end of a concise arrow body.
                 if (((c == '&' or c == '|' or c == '?' or c == '*') and next == c) or
