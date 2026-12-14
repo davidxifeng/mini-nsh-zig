@@ -2,6 +2,75 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
 
+## M4.1 acceptance
+
+The [four frozen exit checks](ROADMAP.md#m41-frozen-exit-checks) passed on 2026-12-14. The host was arm64 macOS 27.0.1 with Zig 0.17.1. The source reference was Native Shell `d9266d3fc` and the installed SDK was `nsh 0.9.0 (24aaed6)`. The [backlog](BACKLOG.md) separates follow-up work from these results.
+
+1. **Compiler and bindings.** `510f19e` replaced in-band markers with byte offsets, shared the lowering scanner and folded expression metadata on the stack. [ExprFold](../tests/compat/ExprFold.tsx) originally failed on a reserved enum key. It exercises postfix arithmetic, comparisons, TS erasure, namespace exports, optional refs and mixed objects. The `for ... of` annotation is an intentional transpile-only input that TypeScript diagnoses. [Unit tests](../src/root.zig) check embedded NUL, mapped locations, tracking through wrappers, closure boundaries, self-writes, cleanup and exceptions. QuickJS borrows the first callback, retains only a binding with dependencies, cleanup or a child owner, then flushes the batch. The first upstream replay exposed an uncaught initial binding error. `1210b65` routes it through the active scope. [Boundary](../tests/compat/Boundary.tsx) and the original `core-error-boundary` passed 23 and 13 steps per loader.
+2. **Apple lifetime.** `763fe77` revokes callbacks on the main thread before joining the engine. A queued drain retains a delegate whose surface is cleared at shutdown. Detached editors stop notifications and timers. Engine turns and native worker calls drain autoreleased objects. [EditorDetach](../tests/compat/EditorDetach.tsx) removes and remounts the editor during scrolling and exits with a pending gesture. The run also covered threaded first mount, streaming, audio and CoreText. Each [TextKit 1 measurement](../src/platform/apple/rich_text.inc) owns its storage, layout manager and container, disables background layout and shares only immutable strings and value geometry. This limits cross-thread access. M5 must still check AppKit thread affinity with Main Thread Checker and TSan during concurrent measure, reload and close. No CoreText migration was made.
+3. **Runtime ownership.** `e925001` covers reentrant native release, JSON buffer termination, list render callbacks, handler and image cancellation, failed commits, selection holds, storage retry and paired windows. [Plugin tasks](../src/js/plugin_tasks.zig) cancel queued payloads and wait for callbacks already running before context close. A forced main drain inside cancellation initially ran one of three pending callbacks. `d651841` reserves all three for cancellation. The [native callback](../scripts/native_callbacks.py) and [paired window](../scripts/native_apps.py) checks exercised reload rollback, replacement and two-engine close. A child can close its own channel without application-wide privileges.
+4. **Public declarations.** `6c1d98c` fixes [SDKCalls](../tests/compat/SDKCalls.ts) failures for `ImageStyle`, input font fields and shared SVG styles. The [macOS comparison](PUBLIC_CONTRACTS.md#macos-application-scope) covers 572/572 style entries, 1,076/1,076 application method names and 1,844/1,844 events. The 88 missing macOS prop entries represent 24 names. The report counts 371 unmatched non-macOS props and 111 `nsh/test` methods separately. Declaration counts do not prove native rendering or overload parity.
+
+### M4.1 final regression and cost
+
+At `1210b65` the default build, 211/211 Zig tests, strict TypeScript checks and upstream-enabled CI passed, including 434 compatibility runs, threaded startup, offscreen AppKit and the iOS Simulator compile check. All four replay reports identify the same ReleaseFast executable (SHA-256 prefix `c3efdb361349`). Each loader passed 27 Mac and 225 shared scripts, with four platform exclusions. Each executed 4,651 assertions in 5,755 isolated steps and again in 6,007 steps across nine galleries. Mutated negative controls failed at the expected steps.
+
+Using the local adapters, mymd passed 22/22 notebook and reload checks and Sakura passed 7/7 framework checks. LivLiv retained one layer and released all handles after ten model swaps per loader. Studio kept generation 0 through a failed reload and advanced to 1 on recovery. These runs used private data, local services and headless or nonactivating offscreen surfaces. They do not qualify physical input, permissions on a clean machine, signed distribution or the full Sakura product suite.
+
+**Same-machine comparison.** The baseline is `1526b96` (SHA-256 prefix `bde60f65374a`), the runtime at `b93a17a`. The [compiler comparison](../scripts/tsx/compare.py) uses 300 timed compilations per module after warmup, including source locations.
+
+Both Zig revisions compiled 13/13 local modules, 32/32 upstream modules, 16/16 syntax probes and the 1,000-row synthetic module. The reference bundler with Oxc 0.153.0 rejected `RuntimeTypes.tsx` and passed the other positive cases. Both rejected the mismatched tag. For the malformed expression, Zig still emits invalid JS caught at the JS parsing stage while the reference rejects the TSX. Building the reference library emitted a warning from `rust-objcopy` about missing `libLLVM.dylib` during debug symbol stripping. The library built and ran.
+
+| Module, p50 µs | Before | Final | Reference | Seven paired runs, before → final |
+| --- | ---: | ---: | ---: | ---: |
+| Counter | 46 | 46 | 138 | 39 → 38 |
+| Tasks | 42 | 39 | 158 | 42.5 → 39 |
+| Showcase | 35 | 33 | 149 | 35 → 33 |
+| core-reactive | 19 | 17 | 81 | 19 → 17 |
+| Synthetic Rows | 310 | 322 | 1,578.5 | 317 → 323 |
+
+The first three columns use the two `compare.py` reports. The median across the 13 local p50 values fell from 12 to 11 µs. For the last column, save `.cache/tsx-comparison/driver` from each revision and run each driver with `<module.tsx> 300` seven times, alternating which binary runs first. Take the median of the seven per-process medians. The three examples met the 30–40 µs range in this paired comparison. Counter exceeded 40 µs in the single reports. The large synthetic module took 1.9% longer in paired runs.
+
+| Median unless noted | `1526b96` | `1210b65` |
+| --- | ---: | ---: |
+| ReleaseFast executable (bytes) | 15,256,464 | 15,256,784 |
+| Static forwarding, effect slots | 8,193 | 1 |
+| Static forwarding, peak RSS (MiB) | 86.141 | 81.000 |
+| 1,000-row project compile (ms) | 1.768 | 1.791 |
+| 1,000-row first mount (ms) | 24.231 | 23.623 |
+| Pool scroll median / p95 (µs) | 13 / 15 | 13 / 15 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| EditorLarge first offscreen mount (ms) | 23.575 | 23.367 |
+| Full edit TSX / NSHB peak (MiB) | 60.219 / 59.141 | 60.266 / 59.250 |
+| 512 rich edits, dispatch (ms) | 19.584 | 19.011 |
+| 16,384 branch / keyed row replacements, peak (MiB) | 21.625 / 22.094 | 21.594 / 22.047 |
+
+The [static forwarding test](../scripts/tsx/forwarding.py) alternates seven runs of 4,096 prop/text pairs and checks the last row. The slot count is the high-water mark of the QuickJS callback table. The unit test separately counts effects still attached to the owner. The 5.141 MiB peak reduction applies to this workload. Full editor peak RSS rose by up to 0.109 MiB. The template still emits two operations and a 36,030-byte archive. Steady scrolling produced no new nodes, cell layouts or mount items. The template, list, editor and reactive runs used 20, 10, 9 and 5 samples respectively. These are local comparisons, with no hard timing threshold in CI.
+
+### Reproduce M4.1 acceptance
+
+Set `previous` to the archived ReleaseFast executable from `1526b96`. Build the [native adapters](../README.md#native-macos-extensions) first and set the four plugin paths below to those artifacts. Keep the standard `NSH_ROOT` gate for a framework-only run. The [public comparison](PUBLIC_CONTRACTS.md#reproduce) has its own SDK and namespace probe.
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+export MYMD_PLUGIN="$PWD/.cache/native/nsh-app-stoatmd/nsh-app-stoatmd.dylib"
+export NSH_ZIG_PLUGIN="$PWD/.cache/native/nsh-zig/nsh-zig.dylib"
+export SAKURA_PLUGIN="$PWD/.cache/native/sakura-native/sakura-native.dylib"
+export LIVLIV_PLUGIN="$PWD/.cache/native/livliv-nsh-native/livliv-nsh-native.dylib"
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- python3 scripts/native_callbacks.py .cache/native/nsh-callback-probe-0-9-0/nsh-callback-probe-0-9-0.dylib
+mise exec -- python3 scripts/native_apps.py "$MYMD_PLUGIN" --windows-only
+NSH_ROOT=../native-shell mise exec -- python3 scripts/tsx/compare.py
+python3 scripts/tsx/templates.py "$previous"
+python3 scripts/tsx/forwarding.py "$previous"
+python3 scripts/tsx/lists.py "$previous"
+python3 scripts/bench_reactive.py --baseline "$previous"
+python3 scripts/bench_editor.py --memory --baseline "$previous" --runs 9
+python3 scripts/bench_editor.py --rich --baseline "$previous" --runs 9
+```
+
 ## M4.1 progress
 
 The [public comparison](PUBLIC_CONTRACTS.md) tracks the current runtime. The M4 results below are the entry baseline.
@@ -211,7 +280,7 @@ The baseline is the previous CI release (`398eaed`, SHA-256 prefix `442916f53e99
 | Steady scroll p95 (µs) | 1 | 1 |
 | Showcase scroll median / p95 (µs) | 54 / 110 | 53.5 / 108 |
 
-Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. M4.1 remains open for the [next behavior checks](ROADMAP.md#m41-frozen-exit-checks).
+Across 100 frames the steady fixture still created no nodes, laid out no cells and emitted no mount items. The pool fixture still created four nodes and laid out two cells. Neither fixture required an outer layout. These measurements cover ordinary scrolling. The separate selection fixture verifies retention and release while dragging across windows of rows. Physical mouse and trackpad input, the system clipboard and foreground focus transitions were not exercised. The [M4.1 acceptance report](#m41-acceptance) covers the subsequent checks.
 
 ### M4.1 stream ownership, reloads and HMAC keys
 
