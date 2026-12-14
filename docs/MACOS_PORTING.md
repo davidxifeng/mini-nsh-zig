@@ -53,6 +53,57 @@ Use the [M4 commands](#reproduce-m4) with the `5a525b9` ReleaseFast binary as ba
 
 The CLI shrank 10.5% and the editor archive 62.4%. First mount varied in both directions. The 100-scroll workload again created four nodes, laid out two cells and emitted 5,018 items with no outer layout. Steady scrolling created no nodes and performed no cell layouts. Peak RSS remains above the M3 measurement.
 
+### M4.1 application SDK methods
+
+On 2026-12-14 the [comparison](PUBLIC_CONTRACTS.md) found 506/506 namespace names in both loaders and 1,076/1,076 declared application methods by owner and name, up from 1,004. The reference checkout is `d9266d3fc`. The installed CLI and its generated types are `nsh 0.9.0 (24aaed6)`. The separate `nsh/test` driver still has 111 unmatched methods. Of 256 case files, 213 checked cleanly with both SDKs, 31 reported diagnostics only with the installed SDK, and 12 reported diagnostics with both. The check allows differences in signature precision. Reproduce with the command in the [comparison](PUBLIC_CONTRACTS.md).
+
+- [RichRef](../tests/compat/RichRef.tsx) reads snapshots on demand, rejects an invalid document without changing the revision, replaces the document with undo support and checks selection, insertion and read-only behavior. View restrictions compose with session editability. [RefFocus](../tests/compat/RefFocus.tsx) exercises focus and blur requests through the host, including a stale blur. The event sequence was `AaBbRrRr` in the installed CLI and both Zig loaders. Custom plugin state in `stateJson` and real foreground responder transitions remain unverified.
+- Of 43 disposal differences, 36 came from built-in extension classes. The instance prototype owns disposal. Calling `configure` returns a disposable object. [HandleDispose](../tests/compat/HandleDispose.tsx) checks idempotent disposal and continued editing with installed definitions. The seven other owners cover extension, schema, plugin, node view, toast, socket and child handles. [TCP](../scripts/tcp_checks.py) and [process](../scripts/process_checks.py) exercise pending operations. Releasing the public process handle leaves exit delivery and the background reader's 8 MiB line limit in force.
+- [DockCommands](../tests/compat/DockCommands.tsx) moves a panel without losing its counter or reporting removal, retains the width of an empty dock, inserts without activation and splits adjacent slots in one row. [ScrollEnd](../tests/compat/ScrollEnd.tsx) resolves requests after layout in call order. The installed CLI returned `300/300` and `300/40`. Zig follows `scroll_end_offset` in the reference checkout including trailing insets, yielding `310/308` and `310/40`.
+- [CanvasEllipse](../tests/compat/CanvasEllipse.tsx) checks both path forms and conic gradients. Quartz reuses 360 wedge colors per drawing. [CanvasImage](../tests/compat/CanvasImage.tsx) draws bundled, density-qualified and inline raster images and compares a cropped offscreen PNG with a reference made from solid rectangles. Resident images can also come from the image cache. The recorder copies each source once per drawing. Repaint reuses the image and fixed crops. Uncached network requests, SVG rasterization and live blob URLs remain outside the check.
+- The installed `nsh test` passed RichRef, RefFocus, HandleDispose, DockCommands, CanvasEllipse and the regular drawing callback of CanvasImage. Its headless host rejected offscreen export. The PNG comparison ran on Zig only. The installed SDK lacks the `If` export used by [WebView](../tests/compat/WebView/App.tsx), so the reference message probe used a single mounted view. Zig exercised view permissions, escaped strings and stale refs. Actual message delivery inside a live WKWebView remains unverified.
+
+The 1,251 missing prop entries include platform-specific declarations and inherited members. Of the 307 missing component-event pairs, 290 are ten repeated event names on the same 12 base controls and 17 plot components. Another 13 are `onWheel`. The other four are `onSelectionChange`, `onPreviewPress`, `onPasteFiles` and `onTableMenu`. This makes event forwarding and actual target selection a higher priority than adding declarations individually. Check whether each control even has a host that can receive the event.
+
+At `b00c597`, `mise exec -- zig build`, `mise exec -- zig build test` and `NSH_ROOT=../native-shell mise exec -- scripts/ci.sh` passed. The run covered 201 Zig tests, 27 Mac scripts and 225 shared scripts. Both loaders passed the individual scripts and all nine galleries with 4,651 assertions per loader in each mode. Four platform exclusions are unchanged. UI runs used headless or offscreen hosts, including the nonactivating threaded startup check. CI also built the iOS Simulator target. Optional application adapter suites were outside this framework run.
+
+### M4.1 process memory
+
+On macOS arm64, build ReleaseFast with Zig 0.17.1. Save the previous `91f295a` CLI as `$previous` and the M3 release as `$m3`. Run each comparison from the repository root. The [benchmark](../scripts/bench_editor.py) reads peak resident memory from separate fresh processes. These measurements overlap and cannot be added.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+python3 scripts/bench_editor.py --baseline "$previous" --memory --runs 9
+python3 scripts/bench_editor.py --baseline "$m3" --memory --runs 9
+python3 scripts/tsx/lists.py "$previous"
+```
+
+Two nine-run comparisons of `91f295a` and `caacca0` after warmup gave the following medians. The later process reader fix in `b00c597` keeps the same CLI size. The large editor archive remained byte-identical after that fix. The M4 Crypto archive still loaded and `codesign --verify` passed. Debug builds skip the extra Apple local symbol stripping step because the debug link layout can be incompatible with `strip -x`.
+
+| Measurement | Previous | With application methods |
+| --- | ---: | ---: |
+| Installed CLI bytes | 15,089,808 | 15,106,784 |
+| Large editor NSHB bytes | 532,652 | 539,531 |
+| TSX full edit peak MiB | 63.219 / 63.125 | 63.406 / 63.078 |
+| NSHB full edit peak MiB | 59.000 / 59.016 | 59.047 / 59.094 |
+| First offscreen mount ms | 24.288 / 22.908 | 24.012 / 22.741 |
+| Pooled list median / p95 µs | 12 / 12 | 12 / 13 |
+
+The list still created four nodes and laid out two cells over 100 scrolls, with 5,018 items and no outer layout. Steady scrolling produced zero nodes, cell layouts and mount items. The editor timings do not show a consistent regression.
+
+The M3 comparison below uses nine alternating runs after warmup. Both tiny projects mount only `<Text>ok</Text>`. One adds a side-effect import of `nsh/base`. The larger fixture is [EditorLarge](../tests/compat/EditorLarge.tsx). The mount probe requests the initial selection to exercise the offscreen backend.
+
+| Peak RSS (MiB) | M3 | With application methods |
+| --- | ---: | ---: |
+| Text only, TSX / NSHB | 17.453 / 17.234 | 18.578 / 18.281 |
+| Text plus base, TSX / NSHB | 21.188 / 18.859 | 25.734 / 20.531 |
+| Compile editor to NSHB | 14.234 | 18.750 |
+| Editor headless, TSX / NSHB | 20.312 / 18.469 | 25.719 / 20.984 |
+| First mount, TSX / NSHB | 57.531 / 56.328 | 60.234 / 55.953 |
+| Full edit, TSX / NSHB | 58.672 / 56.891 | 63.312 / 59.125 |
+
+The extra TSX peak for a single base import grew from 3.735 to 7.156 MiB. The corresponding NSHB increment grew from 1.625 to 2.250 MiB. [The module graph](../src/js/project.zig) compiles a concatenated base module even for an otherwise empty import. Compare preparing that module once with compiling it on every launch before changing its module boundaries. Preserve user source locations, side effects and bytecode compatibility.
+
 ## M4 results
 
 **M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.

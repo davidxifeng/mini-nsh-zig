@@ -49,11 +49,11 @@ Preserve the [M3 gate](MACOS_PORTING.md#reproduce-m3) with both loaders. Every o
 
 ### M4.1 delivery order
 
-The [second M4.1 comparison](MACOS_PORTING.md#m41-framework-contracts) found all 506 probed reference names across 19 modules and globals. It also separated the 111 missing `nsh/test` methods from application-facing methods. M4.1 remains open.
+The [latest comparison](MACOS_PORTING.md#m41-application-sdk-methods) matched all 506 probed namespace names and 1,076 declared application method names. M4.1 remains open. The 111 missing `nsh/test` methods belong to the test driver.
 
-1. **Standard library.** The Buffer, hash, HMAC and stream fixtures now run through both loaders. Web Crypto supports SHA and raw HMAC. Compare additional algorithms and key formats against the pinned provider before widening its declarations.
-2. **Editor and SDK.** The 17 editor command exports have focused comparisons. Next, verify `RichEditorRef` and `RichEditorSession` document, selection, focus and editability methods against NSH. Classify the 43 `dispose` differences by resource ownership. Check signatures, events and payloads separately from method names. Track the test driver independently.
-3. **Resource costs.** The [release measurements](MACOS_PORTING.md#m41-release-measurements) isolate savings from Mach-O local symbols and duplicated JS source. Continue profiling the remaining peak RSS increase over M3 while protecting scroll work and initial mount latency.
+1. **SDK behavior.** Compare accepted and rejected calls, return types and stale handles for shared methods. Start with editor transactions and asynchronous resource lifetimes. Keep Web Crypto algorithm and key support explicit.
+2. **Events.** Trace forwarding through the 12 base and 17 plot components that share ten missing event names. Compare the target, coordinates and modifiers on actual macOS events. Exercise `onWheel` separately. Filter platform-only declarations before estimating work.
+3. **Resource costs.** [The memory probes](MACOS_PORTING.md#m41-process-memory) show a larger peak when importing `nsh/base` on the TSX path. Measure reuse of the compiled framework module against the current path. Check module initialization, source locations, cold launch, archive compatibility, editor latency and list work before adopting it.
 
 ## Architecture commitments
 
