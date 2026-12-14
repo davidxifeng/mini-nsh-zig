@@ -178,7 +178,7 @@ Verified on 2026-12-14 against the pinned Native Shell checkout `d9266d3fc`. Pai
 
 | Change | Reference and observed behavior |
 | --- | --- |
-| List selection (`8c1a085`) | In the upstream `selection-items/Long.tsx` a scroll of 1,500 points used to recycle row 1. Following `nsh-core/src/selection.rs` and `Core::set_kept`, retain the two endpoint cells and their enclosing rows, releasing them on movement or clear. The original `App.tsx` and `Long.tsx` and [duplicate text, UTF-16 offsets and reversed endpoints](../tests/compat/ListSelection.tsx) pass. Selection uses mounted text. The fixture does not establish full-range copying through unmounted rows. |
+| List selection (`8c1a085`) | In the upstream `selection-items/Long.tsx` a scroll of 1,500 points used to recycle row 1. Following `nsh-core/src/selection.rs` and `Core::set_kept`, retain the two endpoint cells and their enclosing rows, releasing them on movement or clear. The original `App.tsx` and `Long.tsx` and [duplicate text, UTF-16 offsets and reversed endpoints](../tests/compat/ListSelection.tsx) pass. Selection uses mounted text. The later [gap comparison](#m41-reactive-lifetimes-and-list-selection) checks the exact text before and after recycling. |
 | Rich paste (`1746d8a`, `63bf141`, `2d574f1`) | [Conditional listeners](../tests/compat/DynamicHandler.tsx) now follow changes in component props. [File paste](../tests/compat/RichPasteFiles.tsx) uses isolated pasteboard items, one byte copy into a typed array, metadata for oversized images and no duplicate Finder icon. Following `nsh-engine/tests/engine/rich_editor_paste.rs` and `nsh-core/src/runtime/fs.rs`, [read access](../tests/compat/RichPasteAccess.tsx) uses the native list after conversion and listener lookup. The VM retains up to 4,096 exact grants, resolving links on delivery. Explicit host roots still apply. No permission propagates to writes, neighboring files or a selected folder’s children. |
 | Table grips (`3b08498`) | `nsh-base/src/rich_editor/view/table.rs` selects on press and reports a menu on release within the four-point drag threshold. [RichTableMenu](../tests/compat/RichTableMenu.tsx) checks both axes, root-relative bounds, cancellation, reordering and read-only state. The installed runtime agreed on the two rectangles and column reorder. |
 | Writable streams (`51f3cd3`) | Following `nsh-js/src/web/streams/writable.rs`, signal abort immediately, wait for the in-flight operation, and then finish cleanup. An in-flight close takes precedence. [StreamLifetime](../tests/compat/StreamLifetime.tsx) gives identical traces in installed NSH and both Zig loaders for successful and failed writes and closes, concurrent aborts, and writer replacement during `size()`. |
@@ -310,6 +310,62 @@ Timings and RSS use nine alternating pairs after warmup. List costs use ten meas
 | Showcase scroll median / p95 (µs) | 52 / 103.5 | 52 / 103 |
 
 A second comparison isolates index reuse. With grouping already enabled on both sides, `db6711c` (SHA-256 prefix `9ea4d0340064`) took 189.017 ms and 23.719 MiB against 19.063 ms and 22.109 MiB. This workload measures a flat document on one Mac. It gives no frame-time guarantee for nested editors. The executable grew by 16,512 bytes and the EditorLarge archive by 15,389 bytes. The steady list still required zero new nodes, cell layouts and mount items. Pool reuse still required four nodes and two cell layouts, with no outer layout on either list. The [next checks](ROADMAP.md#m41-delivery-order) continue M4.1.
+
+### M4.1 reactive lifetimes and list selection
+
+On 2026-12-14, macOS 27.0.1 arm64 and Zig 0.17.1 were used to compare `3ea365c` against the [previous rich editor build](#m41-rich-replacement-typing-and-history) at `7da3de7`. The intervening documentation commit `6f1dc37` has the same runtime. Read `crates/nsh-core/src/reactive.rs`, `chunked_slab.rs`, `selection.rs` and `core/list.rs` at `d9266d3fc`. Paired desktop probes used the installed `nsh 0.9.0 (24aaed6)` in temporary homes.
+
+**Reactive lifetimes.** The original graph dropped the signal value, released effect contexts and unlinked dependencies. It left every disposed child in its parent, kept the inner list buffers and appended fresh slots on every mount. At 100,000 sequential subtrees the [isolated benchmark](../scripts/bench_reactive.zig) went from 100,001 owner slots and 100,000 each for signals and effects to two owners including the root, one signal and one effect.
+
+- `da991db` uses a 32-bit slot index and 32-bit generation. Free links live in the slots. Detaching a child takes constant time and preserves reverse creation order. Disposal drains callbacks without tracking, frees nested buffers and defers destruction of an executing effect until it returns. A root reset preserves generations. Stale queued work and handles cannot address replacements.
+- `0019fda` uses graph handles for QuickJS signals. A saved setter checks the generation and a late finalizer checks object identity. The callback table reuses entries. JS retains the value, so the graph needs no per-signal revision box.
+- After those two changes the shadow tree still grew with the largest public ID. `07b21c2` keeps monotonic IDs for event delivery and stores nodes in ordered pages of 64. A live bitmap skips empty slots. One empty page is retained for reuse. Dense page lookup uses the index directly, with binary search across gaps. The graph's outer arrays still retain their high-water capacity. This run did not measure recovery after one exceptionally large concurrent tree or unbounded allocations under a still-live root.
+
+The standalone benchmark prints peak RSS (107.09 → 1.81 MiB at 100,000 cycles). To measure the earlier graph with the same driver, export `7da3de7:src/core/reactive.zig` using `git show` and point `-Mreactive` to that file. For current RSS, a temporary copy paused for 250 ms after each report while `/bin/ps -o rss= -p "$pid"` sampled that process. At 1,000 / 10,000 / 50,000 / 100,000 cycles, the medians across five pairs were 3.47 / 15.83 / 60.13 / 107.14 MiB before and 1.78 MiB at all four points after.
+
+**Headless TSX peak RSS in MiB.** The [comparison script](../scripts/bench_reactive.py) alternates five pairs per point. Each process starts fresh and performs 256 replacements per press. The script checks mount, cleanup and effect counts and compares the bridge table sizes with the first sample. `If` held five effect entries and `Each` ten, both with signal capacity 74.
+
+| Replacements | If before | If after | Keyed Each before | Keyed Each after |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 24.062 | 21.281 | 22.734 | 21.688 |
+| 1,024 | 30.375 | 21.391 | 29.141 | 21.875 |
+| 4,096 | 49.359 | 21.562 | 47.531 | 22.031 |
+| 16,384 | 133.500 | 21.688 | 129.469 | 22.078 |
+
+**Desktop comparison.** Copy each fixture to `App.tsx` in a temporary project. Open it with `nsh/test` at `platform:"macos"`, 480 × 520. The corresponding Zig actions and expected texts are in [compat.sh](../scripts/compat.sh) for TSX and NSHB.
+
+- Press `cycle` twice in [ReactiveReuse](../tests/compat/ReactiveReuse.tsx) and [EachReuse](../tests/compat/EachReuse.tsx). All three runs agree on `513/512/517` and `515/512/521` respectively. The conditional calls escaped setters and drops the old wrapper after slot reuse. The keyed case retains both neighboring rows.
+- First run the reference `selection-items/Long.tsx` scroll and Shift-drag. For [ListSelectionGap](../tests/compat/ListSelectionGap.tsx), use a selectable view around a list with `estimatedItemSize`. The installed CLI warns on Zig's direct list `selectable`, `itemHeight` and `overscan` props. Drag `id:k1` by (−100, 0), scroll `id:list` by 1,500, hold Shift and drag `id:k51` by (−36, 0). Both runtimes select from `k1@10` to `k51@5` in UTF-16. The text is `🌸!\n\nitem 46\nitem 47\nitem 48\nitem 49\nitem 50\nitem `. Releasing Shift and scrolling another 900 on the reference or setting Zig's absolute offset to 2,400 leaves `🌸!\n\nitem `. Both keep the two endpoints and omit unmounted rows. An additional offscreen run also reversed the initial selection to `k1@0` before scrolling and verified `k80` was mounted after the second scroll. Zig also checks the string used by Copy before and after recycling. No system clipboard was accessed.
+
+Set `$previous` to the ReleaseFast binary for `7da3de7` (SHA-256 prefix `c2c97afe1c7a`).
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- zig run -O ReleaseFast -lc --dep reactive -Mroot=scripts/bench_reactive.zig -Mreactive=src/core/reactive.zig
+python3 scripts/bench_reactive.py --baseline "$previous"
+python3 scripts/tsx/templates.py "$previous"
+python3 scripts/tsx/lists.py "$previous"
+python3 scripts/bench_editor.py --memory --baseline "$previous" --runs 9
+python3 scripts/bench_editor.py --rich --baseline "$previous" --runs 9
+```
+
+**Regression results.** The default build, 205/205 unit tests, strict TypeScript checks and upstream-enabled CI passed. The four reports identify `3ea365c` and the same ReleaseFast binary (SHA-256 prefix `ec9aa7294dc0`). Each loader passed the 27 macOS and 225 applicable shared scripts, with four platform exclusions. Each checked 4,651 assertions over 5,755 isolated steps and again over 6,007 steps in nine galleries. UI tests used headless and nonactivating offscreen hosts. The optional product adapters and physical input were outside this run.
+
+| Measure | `7da3de7` | `3ea365c` |
+| --- | ---: | ---: |
+| ReleaseFast executable (bytes) | 15,156,448 | 15,189,536 |
+| 1,000-row template mount (ms) | 22.948 | 22.984 |
+| Pool scroll median / p95 (µs) | 11.5 / 12 | 12 / 13 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Signal dispatch to 1,024 readers (µs) | 40 | 40 |
+| EditorLarge first offscreen mount (ms) | 22.504 | 22.595 |
+| Full edit TSX / NSHB peak (MiB) | 60.281 / 59.234 | 59.922 / 59.016 |
+| 512 rich edits, dispatch (ms) | 19.250 | 19.161 |
+
+Template times used 20 measured runs, list costs ten and editor costs nine per version. The template still used two operations. Steady scrolling created no nodes and emitted no mount items. The replacement tests show a lower peak RSS at each sample. The mixed timing changes do not establish a general speedup.
 
 ## M4 results
 
