@@ -611,9 +611,9 @@ pub const Plan = struct {
                 var start_thumb = false;
                 var choice: ops.NodeId = 0;
                 var focused: ops.NodeId = 0;
-                for (eng.core.slots.items) |slot| {
-                    const node = slot orelse continue;
-                    if (!node.interaction.focused or eng.core.windowRoot(&node) != focus.root) continue;
+                var live_nodes = eng.core.slots.iterator();
+                while (live_nodes.next()) |node| {
+                    if (!node.interaction.focused or eng.core.windowRoot(node) != focus.root) continue;
                     focused = node.id;
                     if (native) |surface| if (surface.focusCovered(node.id)) {
                         focus.covered = true;
@@ -2581,9 +2581,9 @@ fn editInput(eng: *core.engine.Engine, step: Step, id: ops.NodeId, selector: []c
         if (blur) _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = false } });
     } else {
         if (step == .focus_id) {
-            for (eng.core.slots.items) |slot| {
-                const prev = slot orelse continue;
-                if (prev.interaction.focused and prev.id != id and eng.core.windowRoot(&prev) == eng.core.windowRoot(node)) {
+            var live_nodes = eng.core.slots.iterator();
+            while (live_nodes.next()) |prev| {
+                if (prev.interaction.focused and prev.id != id and eng.core.windowRoot(prev) == eng.core.windowRoot(node)) {
                     _ = try eng.stepEvent(.{ .focus = .{ .id = prev.id, .focused = false } });
                     break;
                 }
@@ -2854,8 +2854,8 @@ fn findTargetOn(native: ?*macos.MacosBackend, tree: *const core.Core, label: []c
     const by_label = by_id and std.mem.startsWith(u8, label, "label:");
     const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
     var match: ?ops.NodeId = null;
-    outer: for (tree.slots.items) |*slot| {
-        const candidate = if (slot.*) |*n| n else continue;
+    var live_nodes = tree.slots.iterator();
+    outer: while (live_nodes.next()) |candidate| {
         if (image_label) {
             // A dialog title and its image can have the same accessible name.
             if (candidate.tag != .image or label.len == 12 or !std.mem.eql(u8, label[12..], candidate.label)) continue;

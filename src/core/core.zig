@@ -1,7 +1,7 @@
 //! Shadow Tree, Taffy layout synchronization, and incremental `MountBatch` commit.
 //!
 //! Mirrors `nsh-core/src/core/mod.rs`:
-//! - Dense `NodeId` indexing (`slots`).
+//! - Sparse pages of stable `NodeId` slots.
 //! - `apply(op)` mutates the Shadow Tree and marks fine-grained dirty flags.
 //! - `setInteractionState(id, state)` updates `:hover` / `:active` natively without re-running layout.
 //! - `commit(text_engine)` runs Taffy ONLY when `layout_dirty`, diffs frames/styles/text/events,
@@ -456,6 +456,134 @@ const ScrollMotion = struct {
     }
 };
 
+// Public NodeIds stay monotonic so delayed platform events cannot target a
+// replacement. Like nsh's chunked_slab, free empty pages and keep one spare.
+// Use the low six ID bits as a local key and a bitmap to skip empty slots.
+// Sorted pages preserve tree scan and reload order, even across long gaps.
+const NodeSlots = struct {
+    const Block = [64]Node;
+    const Page = struct { key: u32, live: u64 = 0, block: *Block };
+    pages: std.ArrayList(Page) = .empty,
+    spare: ?*Block = null,
+    count: usize = 0,
+
+    fn deinit(self: *NodeSlots, alloc: std.mem.Allocator) void {
+        for (self.pages.items) |page| alloc.destroy(page.block);
+        if (self.spare) |block| alloc.destroy(block);
+        self.pages.deinit(alloc);
+    }
+
+    // Dense trees hit the direct index. After removals bound the search
+    // by the number of occupied pages, independent of historical IDs.
+    fn locate(self: *const NodeSlots, key: u32) usize {
+        const pages = self.pages.items;
+        if (key < pages.len and pages[key].key == key) return key;
+        if (pages.len == 0 or pages[pages.len - 1].key < key) return pages.len;
+        var lo: usize = 0;
+        var hi: usize = @min(key, pages.len);
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (pages[mid].key < key) lo = mid + 1 else hi = mid;
+        }
+        return lo;
+    }
+
+    fn get(self: *const NodeSlots, id: u32) ?*Node {
+        const key = id >> 6;
+        const i = self.locate(key);
+        if (i >= self.pages.items.len) return null;
+        const page = self.pages.items[i];
+        const bit: u6 = @truncate(id);
+        if (page.key != key or page.live & (@as(u64, 1) << bit) == 0) return null;
+        return &page.block[bit];
+    }
+
+    // The caller initializes the node before any other fallible operation.
+    fn insert(self: *NodeSlots, alloc: std.mem.Allocator, id: u32) !?*Node {
+        const key = id >> 6;
+        const i = self.locate(key);
+        if (i == self.pages.items.len or self.pages.items[i].key != key) {
+            try self.pages.ensureUnusedCapacity(alloc, 1);
+            const block = self.spare orelse try alloc.create(Block);
+            self.spare = null;
+            self.pages.insertAssumeCapacity(i, .{ .key = key, .block = block });
+        }
+        const page = &self.pages.items[i];
+        const bit: u6 = @truncate(id);
+        const mask = @as(u64, 1) << bit;
+        if (page.live & mask != 0) return null;
+        page.live |= mask;
+        self.count += 1;
+        return &page.block[bit];
+    }
+
+    fn remove(self: *NodeSlots, alloc: std.mem.Allocator, id: u32) void {
+        std.debug.assert(self.get(id) != null);
+        const i = self.locate(id >> 6);
+        const page = &self.pages.items[i];
+        page.live &= ~(@as(u64, 1) << @as(u6, @truncate(id)));
+        self.count -= 1;
+        if (page.live == 0) {
+            const block = self.pages.orderedRemove(i).block;
+            if (self.spare == null) self.spare = block else alloc.destroy(block);
+        }
+    }
+
+    const Iterator = struct {
+        pages: []const Page,
+        remaining: u64 = 0,
+
+        pub fn next(it: *Iterator) ?*Node {
+            if (it.pages.len == 0) return null;
+            const page = it.pages[0];
+            if (it.remaining == 0) it.remaining = page.live;
+            const bit = @ctz(it.remaining);
+            it.remaining &= it.remaining - 1;
+            if (it.remaining == 0) it.pages = it.pages[1..];
+            return &page.block[bit];
+        }
+    };
+
+    pub fn iterator(self: *const NodeSlots) Iterator {
+        return .{ .pages = self.pages.items };
+    }
+};
+
+test "sparse node IDs release empty pages while preserving lookup and reload order" {
+    const t = std.testing;
+    const a = t.allocator;
+    var slots: NodeSlots = .{};
+    defer slots.deinit(a);
+    const max = std.math.maxInt(u32);
+    const ids = [_]u32{ 1, 63, 64, 65, max };
+    for ([_]u32{ 64, max, 63, 65, 1 }) |id| {
+        const node = (try slots.insert(a, id)).?;
+        node.* = .{ .id = id, .tag = .view, .taffy_id = 0 };
+    }
+    try t.expectEqual(3, slots.pages.items.len);
+    var it = slots.iterator();
+    for (ids) |id| {
+        try t.expectEqual(id, it.next().?.id);
+        try t.expect((try slots.insert(a, id)) == null);
+    }
+    try t.expect(it.next() == null);
+    slots.remove(a, 65);
+    slots.remove(a, 64);
+    try t.expectEqual(2, slots.pages.items.len);
+    const spare = slots.spare.?;
+    for (2..4096) |k| {
+        const id: u32 = @intCast(64 * k + 1);
+        const node = (try slots.insert(a, id)).?;
+        node.* = .{ .id = id, .tag = .view, .taffy_id = 0 };
+        try t.expect(slots.get(id) == &spare[1]);
+        try t.expect(slots.get(id - 64) == null);
+        slots.remove(a, id);
+    }
+    try t.expectEqual(3, slots.count);
+    try t.expectEqual(max, slots.get(max).?.id);
+    try t.expectEqual(2, slots.pages.items.len);
+}
+
 pub const Core = struct {
     // Reveal and scroll-to-end need final geometry. Queue later scrolls
     // with them to preserve command order within a single turn.
@@ -561,7 +689,7 @@ pub const Core = struct {
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
-    slots: std.ArrayList(?Node) = .empty,
+    slots: NodeSlots = .{},
     // Allocated only by the synchronous test runner. No per-node or native
     // mount storage for selectors in interactive apps.
     test_http_port: u16 = 0,
@@ -610,20 +738,20 @@ pub const Core = struct {
             .taffy = taffy_mod.TaffyTree.init(),
             .viewport = initial_viewport,
         };
-        // Slot 0 unused; Slot 1 is ROOT_ID.
-        try core.slots.append(alloc, null);
+        errdefer core.taffy.deinit();
+        const root = (try core.slots.insert(alloc, ops.ROOT_ID)).?;
         const root_style = ops.Style{
             .width = .{ .px = initial_viewport.w },
             .height = .{ .px = initial_viewport.h },
             .flex_direction = .column,
         };
         const taffy_id = core.taffy.newLeaf(root_style, ops.ROOT_ID, false);
-        try core.slots.append(alloc, .{
+        root.* = .{
             .id = ops.ROOT_ID,
             .tag = .view,
             .taffy_id = taffy_id,
             .style = root_style,
-        });
+        };
         return core;
     }
 
@@ -657,8 +785,8 @@ pub const Core = struct {
     /// and invalidate layout only for text that may have used a fallback.
     pub fn fontsChanged(self: *Core, family: u32) void {
         self.text_measure_cache.clearRetainingCapacity();
-        for (self.slots.items) |*slot| {
-            const node = if (slot.*) |*n| n else continue;
+        var text_nodes = self.slots.iterator();
+        while (text_nodes.next()) |node| {
             if (node.tag != .text and node.tag != .input) continue;
             if (node.style.paragraph.family != family) {
                 for (node.text_runs) |run| {
@@ -939,11 +1067,8 @@ pub const Core = struct {
         self.pending_list_binds.deinit(self.alloc);
         self.scaled_runs.deinit(self.alloc);
         self.text_measure_cache.deinit(self.alloc);
-        for (self.slots.items) |*slot| {
-            if (slot.*) |*node| {
-                node.deinit(self.alloc);
-            }
-        }
+        var live_nodes = self.slots.iterator();
+        while (live_nodes.next()) |node| node.deinit(self.alloc);
         self.focus_path.deinit(self.alloc);
         self.focus_scratch.deinit(self.alloc);
         self.slots.deinit(self.alloc);
@@ -1221,8 +1346,7 @@ pub const Core = struct {
     }
 
     pub fn getNode(self: *const Core, id: ops.NodeId) ?*const Node {
-        if (id >= self.slots.items.len) return null;
-        return if (self.slots.items[id]) |*n| n else null;
+        return self.slots.get(id);
     }
 
     // A layout listener that reads the resolved direction needs one
@@ -1234,14 +1358,7 @@ pub const Core = struct {
     }
 
     fn getNodeMut(self: *Core, id: ops.NodeId) ?*Node {
-        if (id >= self.slots.items.len) return null;
-        return if (self.slots.items[id]) |*n| n else null;
-    }
-
-    fn ensureSlot(self: *Core, id: ops.NodeId) !void {
-        while (self.slots.items.len <= id) {
-            try self.slots.append(self.alloc, null);
-        }
+        return self.slots.get(id);
     }
 
     fn advanceScrolls(self: *Core) void {
@@ -1356,8 +1473,8 @@ pub const Core = struct {
         self.layout_dirty = true;
         if (self.pixel_signal) |sig| sig.set(ratio);
         const store = self.assets orelse return;
-        for (self.slots.items) |*slot| {
-            const node = if (slot.*) |*n| n else continue;
+        var image_nodes = self.slots.iterator();
+        while (image_nodes.next()) |node| {
             const image = node.image orelse continue;
             const changed = !std.mem.eql(u8, store.imageName(image.src, old), self.imageName(image.src));
             if (!changed and std.mem.eql(u8, store.imageName(image.placeholder, old), self.imageName(image.placeholder))) continue;
@@ -1708,8 +1825,9 @@ pub const Core = struct {
         defer paragraph.deinit(self.alloc);
         var children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
         defer children.deinit(self.alloc);
-        for (self.slots.items) |*slot| {
-            var node = if (slot.*) |*n| n else continue;
+        var dirty_nodes = self.slots.iterator();
+        while (dirty_nodes.next()) |start_node| {
+            var node = start_node;
             if (!node.children_dirty) continue;
             if (node.tag == .span or node.tag == .text) {
                 if (node.tag == .text) {
@@ -1985,52 +2103,50 @@ pub const Core = struct {
                 const secondary = self.getNode(id) orelse continue;
                 self.taffy.computeLayout(secondary.taffy_id, surface.size.w, surface.size.h, mctx, measureNode);
             }
-            for (self.slots.items) |*slot| {
-                if (slot.*) |*onode| {
-                    if (onode.tag.isOverlay() and onode.parent != null) {
-                        // Menu height depends on the final anchor, which can
-                        // itself be inside another popup. Lay it out below.
-                        if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
-                        var viewport = self.viewportOf(onode);
-                        var ost = onode.style;
-                        if (self.popups.getPtr(onode.id)) |entry| {
-                            viewport = popupRoom(viewport, entry.config.margin);
-                            if (ost.width == .auto and ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
-                            if (ost.height == .auto and ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
-                        } else {
-                            if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
-                            if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
-                        }
-                        self.taffy.setStyle(onode.taffy_id, ost);
-                        self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, mctx, measureNode);
+            var overlays = self.slots.iterator();
+            while (overlays.next()) |onode| {
+                if (onode.tag.isOverlay() and onode.parent != null) {
+                    // Menu height depends on the final anchor, which can
+                    // itself be inside another popup. Lay it out below.
+                    if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
+                    var viewport = self.viewportOf(onode);
+                    var ost = onode.style;
+                    if (self.popups.getPtr(onode.id)) |entry| {
+                        viewport = popupRoom(viewport, entry.config.margin);
+                        if (ost.width == .auto and ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
+                        if (ost.height == .auto and ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
+                    } else {
+                        if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
+                        if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
                     }
+                    self.taffy.setStyle(onode.taffy_id, ost);
+                    self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, mctx, measureNode);
                 }
             }
         }
 
         // Update list viewports from their laid-out outer frame.
-        for (self.slots.items) |*slot| {
-            if (slot.*) |*lnode| {
-                if (lnode.tag == .list) {
-                    if (lnode.list_state) |ls| {
-                        const f = self.taffy.getLayout(lnode.taffy_id);
-                        const insets = ls.orient(self.resolvedInsets(lnode));
-                        const pad_l = insets.left + ls.content.padding.left;
-                        const pad_r = insets.right + ls.content.padding.right;
-                        const pad_t = insets.top;
-                        const pad_b = insets.bottom;
-                        const avail_w = @max((if (ls.horizontal) f.h else f.w) - pad_l - pad_r, 0.0);
-                        const avail_h = if (ls.outer != null) ls.viewport_h else @max((if (ls.horizontal) f.w else f.h) - pad_t - pad_b, 0.0);
-                        if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
-                        if (ls.viewport_w != avail_w) {
-                            ls.keepPosition();
-                            ls.markAllDirty();
-                            ls.deltas.clearRetainingCapacity();
-                        }
-                        ls.viewport_w = avail_w;
-                        ls.viewport_h = avail_h;
-                        self.list_cells_dirty = true;
+        var viewport_nodes = self.slots.iterator();
+        while (viewport_nodes.next()) |lnode| {
+            if (lnode.tag == .list) {
+                if (lnode.list_state) |ls| {
+                    const f = self.taffy.getLayout(lnode.taffy_id);
+                    const insets = ls.orient(self.resolvedInsets(lnode));
+                    const pad_l = insets.left + ls.content.padding.left;
+                    const pad_r = insets.right + ls.content.padding.right;
+                    const pad_t = insets.top;
+                    const pad_b = insets.bottom;
+                    const avail_w = @max((if (ls.horizontal) f.h else f.w) - pad_l - pad_r, 0.0);
+                    const avail_h = if (ls.outer != null) ls.viewport_h else @max((if (ls.horizontal) f.w else f.h) - pad_t - pad_b, 0.0);
+                    if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
+                    if (ls.viewport_w != avail_w) {
+                        ls.keepPosition();
+                        ls.markAllDirty();
+                        ls.deltas.clearRetainingCapacity();
                     }
+                    ls.viewport_w = avail_w;
+                    ls.viewport_h = avail_h;
+                    self.list_cells_dirty = true;
                 }
             }
         }
@@ -2115,30 +2231,29 @@ pub const Core = struct {
             if (round == 128) return error.ListLayoutDidNotConverge;
             self.list_cells_dirty = false;
             self.pending_list_binds.clearRetainingCapacity();
-            for (self.slots.items) |*slot| {
-                if (slot.*) |*lnode| {
-                    if (lnode.tag == .list) {
-                        if (lnode.list_state) |ls| {
-                            if (ls.outer) |outer| self.readOuter(lnode, ls, outer);
-                            if (round == 0 or ls.outer != null) ls.baseline = ls.scroll_offset_y;
-                            if (ls.extras_dirty) {
-                                ls.keepPosition();
-                                ls.extras_dirty = false;
-                                for (&ls.extras.values) |*extra| {
-                                    const wrapper = self.getNodeMut(extra.node orelse continue) orelse continue;
-                                    extra.height = self.layoutListItem(wrapper, ls, ls.viewport_w, ls.viewport_h, &mctx);
-                                }
+            var binding_nodes = self.slots.iterator();
+            while (binding_nodes.next()) |lnode| {
+                if (lnode.tag == .list) {
+                    if (lnode.list_state) |ls| {
+                        if (ls.outer) |outer| self.readOuter(lnode, ls, outer);
+                        if (round == 0 or ls.outer != null) ls.baseline = ls.scroll_offset_y;
+                        if (ls.extras_dirty) {
+                            ls.keepPosition();
+                            ls.extras_dirty = false;
+                            for (&ls.extras.values) |*extra| {
+                                const wrapper = self.getNodeMut(extra.node orelse continue) orelse continue;
+                                extra.height = self.layoutListItem(wrapper, ls, ls.viewport_w, ls.viewport_h, &mctx);
                             }
-                            try self.settleList(lnode.id, ls);
-                            const first = self.pending_list_binds.items.len;
-                            ls.paced = self.paced_lists;
-                            ls.budget = self.frame_budget;
-                            _ = try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds);
-                            ls.budget = 0;
-                            self.frame_budget -|= @intCast(self.pending_list_binds.items.len - first);
-                            if (ls.variable) {
-                                for (self.pending_list_binds.items[first..]) |bind| ls.cells.items[bind.slot_id].dirty = true;
-                            }
+                        }
+                        try self.settleList(lnode.id, ls);
+                        const first = self.pending_list_binds.items.len;
+                        ls.paced = self.paced_lists;
+                        ls.budget = self.frame_budget;
+                        _ = try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds);
+                        ls.budget = 0;
+                        self.frame_budget -|= @intCast(self.pending_list_binds.items.len - first);
+                        if (ls.variable) {
+                            for (self.pending_list_binds.items[first..]) |bind| ls.cells.items[bind.slot_id].dirty = true;
                         }
                     }
                 }
@@ -2166,33 +2281,32 @@ pub const Core = struct {
             if (self.timing) |t| t.lists += t.lap();
             self.list_cells_dirty = false;
             self.deferred_rows = 0;
-            for (self.slots.items) |*slot| {
-                if (slot.*) |*lnode| {
-                    if (lnode.tag == .list) {
-                        if (lnode.list_state) |ls| {
-                            const avail_w = ls.cellWidth();
-                            var measure_grid = false;
-                            for (ls.cells.items) |*cell| {
-                                if (cell.bound_index != null and cell.node_id != 0 and cell.dirty) {
-                                    cell.dirty = false;
-                                    if (self.getNodeMut(cell.node_id)) |cnode| {
-                                        const height = self.layoutListItem(cnode, ls, avail_w, ls.item_height, &mctx);
-                                        if (ls.variable or ls.fixed_separator) {
-                                            if (ls.columns > 1) {
-                                                cell.extent = height;
-                                                measure_grid = true;
-                                            } else try ls.setMeasured(self.alloc, cell.bound_index.?, height);
-                                        }
-                                        list_cell_layouts += 1;
+            var measured_nodes = self.slots.iterator();
+            while (measured_nodes.next()) |lnode| {
+                if (lnode.tag == .list) {
+                    if (lnode.list_state) |ls| {
+                        const avail_w = ls.cellWidth();
+                        var measure_grid = false;
+                        for (ls.cells.items) |*cell| {
+                            if (cell.bound_index != null and cell.node_id != 0 and cell.dirty) {
+                                cell.dirty = false;
+                                if (self.getNodeMut(cell.node_id)) |cnode| {
+                                    const height = self.layoutListItem(cnode, ls, avail_w, ls.item_height, &mctx);
+                                    if (ls.variable or ls.fixed_separator) {
+                                        if (ls.columns > 1) {
+                                            cell.extent = height;
+                                            measure_grid = true;
+                                        } else try ls.setMeasured(self.alloc, cell.bound_index.?, height);
                                     }
+                                    list_cell_layouts += 1;
                                 }
                             }
-                            if (measure_grid) try ls.measureGrid(self.alloc);
-                            // Measured heights may expose another row in this batch.
-                            try self.settleList(lnode.id, ls);
-                            self.deferred_rows += ls.deferredRows();
-                            if (ls.windowChanged()) self.list_cells_dirty = true;
                         }
+                        if (measure_grid) try ls.measureGrid(self.alloc);
+                        // Measured heights may expose another row in this batch.
+                        try self.settleList(lnode.id, ls);
+                        self.deferred_rows += ls.deferredRows();
+                        if (ls.windowChanged()) self.list_cells_dirty = true;
                     }
                 }
             }
@@ -2475,13 +2589,14 @@ pub const Core = struct {
         if (base <= ops.ROOT_ID or nodes.len == 0 or nodes.len > std.math.maxInt(u32) - base)
             return error.InvalidTemplateRange;
         const end = base + nodes.len;
-        try self.slots.ensureTotalCapacity(self.alloc, end);
-        try self.ensureSlot(@intCast(end - 1));
-        for (self.slots.items[base..end]) |*slot| if (slot.* != null) return error.TemplateIdCollision;
+        for (base..end) |id| if (self.getNode(@intCast(id)) != null) return error.TemplateIdCollision;
         try items.ensureUnusedCapacity(self.alloc, nodes.len * 2 - 1);
 
         for (nodes, 0..) |*src, i| {
             const id = base + @as(u32, @intCast(i));
+            const node = (try self.slots.insert(self.alloc, id)).?;
+            var initialized = false;
+            errdefer if (!initialized) self.slots.remove(self.alloc, id);
             const tag: ops.Tag = if (as_span) .span else if (src.text != null) .text else .view;
             var classes = if (src.classes) |cp| cp.* else null;
             if (src.theme_classes) |source| try self.bindTheme(id, source);
@@ -2496,7 +2611,7 @@ pub const Core = struct {
                 try decl.copyLayers(self.alloc);
             }
             const style = effectiveStyle(classes, inl, if (src.parent) |p| self.getNode(base + p) else null);
-            self.slots.items[id] = .{
+            node.* = .{
                 .id = id,
                 .tag = tag,
                 .parent = if (src.parent) |p| base + p else null,
@@ -2512,7 +2627,7 @@ pub const Core = struct {
                 .text_dirty = tag == .text,
                 .children_dirty = src.children != 0,
             };
-            const node = &self.slots.items[id].?;
+            initialized = true;
             if (!as_span and style.environment.bits != 0) {
                 try self.env_bindings.put(self.alloc, id, .{ .area = .{}, .keyboard = 0 });
                 self.env_dirty = true;
@@ -2533,8 +2648,8 @@ pub const Core = struct {
             while (cursor != next_parent) {
                 const parent = nodes[cursor].parent orelse break;
                 if (parent >= cursor) return error.InvalidTemplateParent;
-                const owner = &self.slots.items[base + parent].?;
-                const child = &self.slots.items[base + cursor].?;
+                const owner = self.getNodeMut(base + parent).?;
+                const child = self.getNodeMut(base + cursor).?;
                 try owner.children.append(self.alloc, child.id);
                 if (child.rank() != 0) owner.ranked_children += 1;
                 items.appendAssumeCapacity(.{ .insert = .{ .parent = owner.id, .child = child.id, .before = if (owner.ranked_children == 0) null else self.stackBefore(owner, child, null) } });
@@ -2709,10 +2824,9 @@ pub const Core = struct {
             },
             .create_template => |t| try self.createTemplate(t.id, t.template.nodes, t.as_span, items),
             .create => |c| {
-                try self.ensureSlot(c.id);
-                if (self.slots.items[c.id] != null) return;
+                const created = try self.slots.insert(self.alloc, c.id) orelse return;
                 if (c.tag == .span) {
-                    self.slots.items[c.id] = .{ .id = c.id, .tag = .span, .taffy_id = 0 };
+                    created.* = .{ .id = c.id, .tag = .span, .taffy_id = 0 };
                     return;
                 }
                 const default_style = ops.Style{};
@@ -2727,7 +2841,7 @@ pub const Core = struct {
                     };
                     const inner_tid = self.taffy.newLeaf(inner_style, c.id, false);
                     self.taffy.setChildren(outer_tid, &.{inner_tid});
-                    self.slots.items[c.id] = .{
+                    created.* = .{
                         .id = c.id,
                         .tag = c.tag,
                         .taffy_id = outer_tid,
@@ -2735,10 +2849,13 @@ pub const Core = struct {
                         .style = default_style,
                     };
                 } else if (c.tag == .list) {
-                    const list = try self.alloc.create(list_mod.ListState);
+                    const list = self.alloc.create(list_mod.ListState) catch |err| {
+                        self.slots.remove(self.alloc, c.id);
+                        return err;
+                    };
                     list.* = .{};
                     const outer_tid = self.taffy.newLeafWithOverflowY(default_style, c.id, false, 2);
-                    self.slots.items[c.id] = .{
+                    created.* = .{
                         .id = c.id,
                         .tag = c.tag,
                         .taffy_id = outer_tid,
@@ -2747,7 +2864,7 @@ pub const Core = struct {
                     };
                 } else {
                     const tid = self.taffy.newLeaf(default_style, c.id, has_measure);
-                    self.slots.items[c.id] = .{
+                    created.* = .{
                         .id = c.id,
                         .tag = c.tag,
                         .taffy_id = tid,
@@ -2760,7 +2877,7 @@ pub const Core = struct {
                 if (c.tag == .image) {
                     const image = try self.alloc.create(Node.Image);
                     image.* = .{};
-                    self.slots.items[c.id].?.image = image;
+                    created.image = image;
                 }
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
@@ -2876,7 +2993,7 @@ pub const Core = struct {
                     }
                     if (n.tag == .span) {
                         n.deinit(self.alloc);
-                        self.slots.items[del.id] = null;
+                        self.slots.remove(self.alloc, del.id);
                         if (parent_id_opt) |pid| self.dirtyParagraph(pid);
                         return;
                     }
@@ -2896,7 +3013,7 @@ pub const Core = struct {
                     if (self.title_bars.count() != 0) _ = self.title_bars.swapRemove(del.id);
                     if (n.tag == .popup or n.tag == .overlay) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
-                    self.slots.items[del.id] = null;
+                    self.slots.remove(self.alloc, del.id);
                     if (parent_id_opt) |pid| {
                         self.markLayoutDirtyForNode(pid);
                     } else {
@@ -3057,8 +3174,8 @@ pub const Core = struct {
                 if (scale == self.font_scale) return;
                 const before = self.font_scale;
                 self.font_scale = scale;
-                for (self.slots.items) |*slot| {
-                    const node = if (slot.*) |*n| n else continue;
+                var scaled_nodes = self.slots.iterator();
+                while (scaled_nodes.next()) |node| {
                     if (node.tag != .text and node.tag != .input) continue;
                     if (node.fit) |fit| if (fit.multiplier(before) == fit.multiplier(scale)) continue;
                     self.invalidateTextMetrics(node);
@@ -4724,7 +4841,7 @@ pub const Core = struct {
         }
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
-            const cid = self.slots.items[id].?.children.items[i];
+            const cid = node.children.items[i];
             try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, if (through) .{ .x = 0, .y = 0 } else null, false);
             if (visible) if (self.getNode(cid)) |child| child.extendBounds(&extent);
         }

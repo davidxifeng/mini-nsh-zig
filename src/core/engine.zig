@@ -651,7 +651,7 @@ pub const Engine = struct {
             if (script) |sp| if (hooks.check_callbacks) |check| try check(sp);
             if (code != null) {
                 if (next.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
-                try batch.replaceTree(self.engine.core.slots.items);
+                try batch.replaceTree(&self.engine.core.slots);
             }
             if (request) |r| {
                 if (r.ready) |ready| try ready.run(ready.ptr);

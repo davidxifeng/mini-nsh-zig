@@ -3109,8 +3109,8 @@ test "quickjs: an error boundary releases nested owners and their event handlers
     );
     _ = try eng.commitAndSubmit();
     for (0..5) |_| {
-        const id = for (eng.core.slots.items) |slot| {
-            const node = slot orelse continue;
+        var live_nodes = eng.core.slots.iterator();
+        const id = while (live_nodes.next()) |node| {
             if (node.event_mask.press) break node.id;
         } else return error.MissingButton;
         try testing.expectEqual(2, eng.ui.owner_nodes.count());

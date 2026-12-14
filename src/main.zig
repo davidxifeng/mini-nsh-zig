@@ -427,13 +427,12 @@ pub fn main(init: std.process.Init) !void {
 
         var list_id: ?ops.NodeId = null;
         var list_vh: f32 = 400.0;
-        for (eng.core.slots.items) |slot| {
-            if (slot) |n| {
-                if (n.tag == .list) {
-                    list_id = n.id;
-                    if (n.last_frame) |lf| list_vh = lf.h;
-                    break;
-                }
+        var live_nodes = eng.core.slots.iterator();
+        while (live_nodes.next()) |n| {
+            if (n.tag == .list) {
+                list_id = n.id;
+                if (n.last_frame) |lf| list_vh = lf.h;
+                break;
             }
         }
 

@@ -209,18 +209,15 @@ pub const MountBatch = struct {
     }
 
     pub fn replaceTree(self: *MountBatch, slots: anytype) !void {
-        var count: usize = 0;
-        for (slots[2..]) |slot| {
-            if (slot != null) count += 1;
-        }
+        const count = slots.count - 1; // Root remains mounted.
         if (count == 0) return;
         const combined = try self.alloc.alloc(MountItem, count + self.items.len);
         var index = count;
-        for (slots[2..]) |slot| {
-            if (slot) |node| {
-                index -= 1;
-                combined[index] = .{ .delete = .{ .id = node.id } };
-            }
+        var nodes = slots.iterator();
+        while (nodes.next()) |node| {
+            if (node.id == ops.ROOT_ID) continue;
+            index -= 1;
+            combined[index] = .{ .delete = .{ .id = node.id } };
         }
         @memcpy(combined[count..], self.items);
         self.alloc.free(self.items);
