@@ -333,20 +333,20 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
 
 ## Development bundles
 
-With the four previously built native adapters and the Sakura Zig library, run the following from the repository root. These are local development builds for the current Mac. Use an unused destination directory.
+With the four previously built native adapters and the Sakura Zig library, run the following from the repository root. These are local development builds for the current Mac. Use an unused destination directory. Set `SAKURA_LIBRARY` to a rebuilt bridge for the desired deployment version. The [CLI package checks](CLI.md#shipping-the-result) use each embedded binary's actual requirement. The older Python packaging script is still exercised separately as a development fixture.
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
 apps=zig-out/apps
-python3 scripts/package_macos.py ../sakura/App.tsx -o "$apps/Sakura.app" \
+mise exec -- zig-out/bin/mini-nsh-zig package ../sakura/App.tsx -o "$apps/Sakura.app" \
   --native "$bridge" --native "$sakura" --native "$livliv" \
   --dependency-root ../livliv-nsh/ext/livliv-nsh-native \
-  --zig-lib ../sakura/native-zig/zig-out/lib/libsakura_native.dylib \
+  --zig-lib "${SAKURA_LIBRARY:-../sakura/native-zig/zig-out/lib/libsakura_native.dylib}" \
   --microphone 'Sakura uses the microphone for voice conversations.'
-python3 scripts/package_macos.py ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
-python3 scripts/package_macos.py ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
+mise exec -- zig-out/bin/mini-nsh-zig package ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
+mise exec -- zig-out/bin/mini-nsh-zig package ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
   --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
-python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv \
+mise exec -- python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv \
   --vrm-model ../livliv-nsh/assets/vrm/sendagaya_shino.vrm
 ```
 

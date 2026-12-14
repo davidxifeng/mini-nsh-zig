@@ -2,6 +2,58 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
 
+## M5 initial qualification
+
+**In progress, 2026-12-14.** One Mac15,3 running macOS 27.0.1 (26A434), arm64, Zig 0.17.1. Reference Native Shell `d9266d3fc`. The tests used real AppKit controls and Metal on this Mac with prohibited activation and hidden windows. Keyboard input and composition were driven through the test harness. Physical input, VoiceOver speech and on-screen frames still need observation.
+
+### Deployment and interaction
+
+- **Deployment, `5f7e46d`.** At `3ef7027` both the launcher and the stock Sakura Zig bridge recorded `minos 27.0.1`. All three apps passed local signature verification even though their property lists omitted `LSMinimumSystemVersion`. The default launcher and source extensions now use Native Shell's macOS 14.0 floor from `nsh-cli/src/apple.rs`. The [packager](CLI.md#shipping-the-result) inspects staged code without loading it. Regression tests cover invalid versions, cache separation, raised minima and incompatible prebuilt requirements.
+- **Input, `b800663`.** Compare `nsh-platform-macos/src/text_input.rs` and `tests/accessibility/input_confirm.rs`. A Return during marked input left the text marked. The native cell also failed `AXConfirm`. [InputComposition](../tests/compat/InputComposition.tsx) and [InputConfirm](../tests/compat/InputConfirm.tsx) check the live text, event order, submit count, focus, legacy cell action, masked fields and rejection cases through TSX and NSHB. A confirm during composition ends the mark. The next confirm submits once without sending Enter. Logical offscreen focus comes from the corresponding window's engine state.
+- **Two windows, `8b8536c`.** [NSH Interaction](../tests/macos/interaction/README.md) passed signature verification after a move to a Unicode path and after extracting a separate archive. The first 29 steps cover distinct labels, drafts, local key bindings, confirmation, close and reopen. The script inspected the stored JSON and ran three more checks after restart. Only the aggregate count was saved. Both windows use one engine. The fixture is independent of the external host embedding check.
+- **Thread diagnostics, `9d4ea33`.** [The Xcode probe](../scripts/check_macos_text.py) ran `RichText.tsx` on the engine thread with AppKit on the main thread. Main Thread Checker and ThreadSanitizer each saw the initial generation, a failed edit with the previous content retained under the overlay, five successful replacements and shutdown without a diagnostic. This covers the selected workload. The Rust dependency was reused without sanitizer instrumentation.
+
+Zig 0.17.1 failed to build libtsan for an explicit deployment target because the runtime build could not find SDK headers. Its native runtime reported a race reading `NshSyntaxSession._document` after a dispatch handoff. A minimal control using a write before `dispatch_group_async`, worker access and a read after `dispatch_group_wait` reproduced that report with Zig's runtime. Xcode's runtime passed the synchronized control and caught a deliberately unsynchronized write. The probe verifies the loaded Xcode library and enables no race suppressions. The production highlighter is unchanged.
+
+### Application and performance evidence
+
+The original TSX checkouts were Sakura `ddbbf23`, LivLiv Studio `fe8fed4` and mymd `8a6f431`. The [bundle workflow](MACOS_PARITY.md#development-bundles) used ad-hoc signatures, temporary homes and private test data. Each relocated app passed `codesign --verify --deep --strict` and reported minimum 14.0. The four cached Rust adapters had minimum 11.0. Their SHA-256 prefixes were `8765e860ee37` (nsh-zig), `9c72444a4578` (Sakura), `713eb545bbcc` (LivLiv) and `5be31be94445` (StoatMD). For Sakura, a temporary copy of `native-zig/build.zig` added macOS SDK search paths for translation, headers, libraries and frameworks with `-Dtarget=aarch64-macos.14.0 -Doptimize=ReleaseFast`. This produced bridge `bb78c5a5fbf2`. The app repositories were unchanged. Clean native dependency builds remain open.
+
+- Sakura passed desktop and private tray actions, loopback chat and history, plus sampled avatar, pet and VRM framing, orbit, reset and wave checks.
+- LivLiv Studio passed 34 steps with Metal. StoatMD passed 29 then 11 steps with two engines, including a temporary vault write and restart.
+- The default build, 218 Zig tests and upstream-enabled CI passed. The CI run at `8b8536c` included 437 compatibility cases, 252 upstream scripts and nine complete galleries through both loaders, with 4,651 gallery assertions per loader. The import audit linked 256/256 samples. After the opt-in diagnostic switch, default builds, tests and relocated fixtures passed again. The ReleaseFast binary matched the CI executable byte for byte.
+
+Threaded first offscreen mount medians in milliseconds, comparing `3ef7027` (`658c9dff0476`) to `b800663` (`9d5d69e6fe1a`). Both executables read the same final archives and adapters. Each series warmed up both builds and alternated 11 fresh process pairs per app. The second series reversed the initial order. Peak RSS is the median of five separate traced launches of the new bundles.
+
+| App | Initial items | Before → after | Repeat, before → after | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Sakura | 1,514 | 43.05 → 43.53 | 43.12 → 43.26 | 98.22 |
+| LivLiv Studio | 2,393 | 41.11 → 39.06 | 37.37 → 37.31 | 174.73 |
+| StoatMD | 296 | 22.21 → 21.98 | 20.79 → 20.73 | 90.17 |
+
+Mount counts were stable. The timing differences varied across series. No sustained slowdown was evident. This measures the Zig revision change only. Native Shell parity and display-frame timings remain open.
+
+### Reproduce the M5 checks
+
+Use a local diagnostic prefix. The native sanitizer build below reuses the Cargo library from the default build. Run [the bundle commands](MACOS_PARITY.md#development-bundles) before the timings and set `before` to a saved ReleaseFast executable from `3ef7027`.
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+mise exec -- zig build -Doptimize=ReleaseFast
+mise exec -- python3 scripts/upstream_imports.py --root ../native-shell --json .cache/upstream-imports.json
+mise exec -- python3 scripts/check_macos_text.py
+mise exec -- zig build -Dtsan -Dstrip=true -Dskip-cargo=true -p .cache/m5/tsan
+mise exec -- python3 scripts/check_macos_text.py --tsan --bin .cache/m5/tsan/bin/mini-nsh-zig
+after=zig-out/bin/mini-nsh-zig
+mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$before" "$after" --runs 11
+mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$before" --runs 11
+mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
+```
+
+**Still open.** Schedule [manual checks](../tests/macos/interaction/README.md) and the [live system workflows](#native-and-performance-checks). Verify independent embedded AppKit surfaces, clean builds, a second Mac and the real macOS 14 floor. This machine had zero valid code-signing identities. Developer ID signing, hardened runtime distribution, notarization and Gatekeeper acceptance are unverified.
+
 ## CLI phase 1 acceptance
 
 The [macOS project workflow](CLI.md) passed on 2026-12-14. Host and reference versions match [M4.1](#m41-acceptance). Before this series, `init` and `run` failed with `InvalidArguments` and `check App.tsx` treated the file as a directory.
