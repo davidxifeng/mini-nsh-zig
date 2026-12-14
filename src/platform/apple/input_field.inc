@@ -224,7 +224,9 @@ static void input_key(NshHostView *v,NSString *text) {
 
 static void apply_corrections(NshHostView *host, NSTextView *editor) {
     if (!editor) return;
-    BOOL correct = !(host.inputFlags & NshNoCorrect);
+    set_text_corrections(editor, !(host.inputFlags & NshNoCorrect));
+}
+static void set_text_corrections(NSTextView *editor, BOOL correct) {
     editor.continuousSpellCheckingEnabled = correct;
     editor.automaticSpellingCorrectionEnabled = correct;
     editor.automaticQuoteSubstitutionEnabled = correct && NSSpellChecker.isAutomaticQuoteSubstitutionEnabled;

@@ -83,6 +83,13 @@ PLATFORM_ASSERTIONS = {
         "prop id:content-type ios.textContentType email": (
             "prop id:content-type autoComplete default", "iOS-only autofill overrides do not apply to AppKit"),
     },
+    "base/base-rich-editor-accessory": {
+        "expect Format bar": ("absent Format bar", ACCESSORY),
+        "prop label:AccessoryNotes inputAccessoryView true": (
+            "noprop label:AccessoryNotes inputAccessoryView",
+            "nsh-base rich_editor/view/render.rs forwards the ID. "
+            "nsh-platform-macos text_input.rs::accessory never presents the software keyboard bar."),
+    },
     "props/props-view-styling": {
         "expect Accessory bar": ("absent Accessory bar", ACCESSORY),
         "prop id:field ios.inputAccessoryViewID bar": ("frame id:field 0 213 390 40", ACCESSORY),

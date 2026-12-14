@@ -452,7 +452,7 @@ export function Editor(props) {
       folding:props.folding !== false,
       whitespaces:!!props.showWhitespaces,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
-      hasBlocks:"blocks" in props,rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
+      hasBlocks:"blocks" in props,rich:!!adapter,autoCorrect:adapter?.autoCorrect,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
       digit:props.lineNumbers===false || props.fontFamily ? 0 : editorWidth("0".repeat(32),size,true)/32,
       strip:props.gutterDecorationsWidth??3,inset:props.scrollbarInset,
       size, lineHeight:lineHeight(), family:props.fontFamily || "",

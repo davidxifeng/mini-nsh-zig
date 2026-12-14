@@ -362,6 +362,7 @@ static void flush_input_layouts(NshMacSurface *s);
 static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
 static void insert_input_text(NshHostView *host, NSString *text);
+static void set_text_corrections(NSTextView *, BOOL);
 #include "editor.inc"
 static BOOL pinch_zoom(NshHostView *,float,NSPoint,BOOL);
 static NshHostView *test_root(NshMacSurface *,uint32_t);

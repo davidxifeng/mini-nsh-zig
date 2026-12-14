@@ -378,6 +378,9 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
 run_case tests/compat/RichLimit.tsx --expect-text "limits passed"
+run_case tests/compat/RichCorrections.tsx --viewport 340x260 \
+  --editor 'doc {"autoCorrect":true}' --press-id code --editor 'doc {"autoCorrect":false}' \
+  --press-id prose --editor 'doc {"autoCorrect":true}'
 run_case tests/compat/RichRules.tsx --viewport 340x260 --editor 'doc {"insert":"!!"}' --editor 'doc {"expect":"‼"}' \
   --focus-id doc --key mod+k --expect-text 'Captured Mod-k'
 run_case tests/compat/RichBlocks.tsx --expect-text "blocks passed"

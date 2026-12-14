@@ -1076,6 +1076,14 @@ export function RichEditor(props) {
   cleanup(() => { session.isEditable = previousEditable; session.composing = false; });
   const revision = signal(0), menu = signal(null);
   const contentStyle = () => props.styles?.content ?? {};
+  const inCode = "autoCorrect" in props || "autoCapitalize" in props ? signal(false) : null;
+  const typing = {
+    get autoCorrect() { return !!props.autoCorrect && !inCode?.(); },
+    get autoCapitalize() { return inCode?.() ? "none" : props.autoCapitalize ?? "none"; },
+    get inputAccessoryViewID() { return props.inputAccessoryViewID; },
+    // macOS does not attach an iOS software keyboard accessory.
+    inputAccessoryView:null
+  };
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
   bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...flattenStyle(props.style)}));
   const factories = new Map(), mounted = new Map();
@@ -1122,6 +1130,7 @@ export function RichEditor(props) {
     applying = true;
     try {
       const {index,selection:s} = session;
+      inCode?.set(richRow(index.rows,s.from)?.node.type === "codeBlock");
       if (tr.docChanged) host.setValue(index.text);
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
@@ -1143,6 +1152,7 @@ export function RichEditor(props) {
     } finally { applying = false; }
   }
   const adapter = {
+    get autoCorrect() { return typing.autoCorrect; },
     attach(api) { host = api; },
     geometry(fragments,x,y,width,page) {
       session.placement = {width,page};
@@ -1213,6 +1223,7 @@ export function RichEditor(props) {
       else props.ref?.(node);
     }
   });
+  hostControl(editor,typing,{});
   richShortcuts(editor,session);
   insert(parent,editor);
   if (viewSizes) each(parent,views,item => item.key.id,current => {

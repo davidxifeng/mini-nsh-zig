@@ -2135,6 +2135,9 @@ declare module "nsh/base" {
     editor?: RichEditorSession;
     editable?: boolean;
     autoFocus?: boolean;
+    inputAccessoryViewID?:string;
+    autoCorrect?:boolean;
+    autoCapitalize?:"none"|"sentences"|"words"|"characters";
     styles?: RichEditorStyles;
     classes?: {taskCheckbox?:string;taskCheckmark?:string};
     scrollMargin?: {top?:number;bottom?:number};
