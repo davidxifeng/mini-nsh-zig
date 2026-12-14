@@ -49,6 +49,9 @@ pub const Directories = struct {
     // A source location for import.meta, never a filesystem grant.
     module_root: ?Bytes = null,
     home_files: bool = false,
+    // A standalone app can accept user-selected files. Embedders and
+    // explicitly scoped CLI runs keep their host boundaries.
+    restrict_user_files: bool = true,
     cwd: Path = "/",
     io: ?std.Io = null,
 
@@ -70,6 +73,14 @@ pub const Directories = struct {
 
     pub fn boundaries(self: Directories) [4]?Path {
         return .{ self.data, if (self.home_files) self.home else null, self.cache, self.plugin };
+    }
+
+    pub fn permitsUserFile(self: Directories, real: Bytes) bool {
+        if (!self.restrict_user_files) return true;
+        for (self.boundaries()) |root| {
+            if (root) |path| if (inside(path, real)) return true;
+        }
+        return false;
     }
 
     /// Both the host boundary and the manifest must cover the normalized

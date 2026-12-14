@@ -387,6 +387,23 @@ run_case tests/compat/RefFocus.tsx --press first --expect-text 'events A' --pres
 run_case tests/compat/RichRef.tsx --press go --expect-text 'ref passed' --editor 'doc {"expect":"aBc"}'
 run_case tests/compat/RichMarks.tsx --expect-text "rich marks passed"
 run_case tests/compat/RichDelete.tsx --expect-text "rich deletion passed"
+paste_dir="$(pwd -P)/$tmp/paste"
+mkdir -p "$paste_dir/folder"
+printf child >"$paste_dir/folder/child"
+printf outside >"$paste_dir/../outside.txt"
+ln -s ../outside.txt "$paste_dir/escape"
+ln -s "selected file" "$paste_dir/alias"
+printf sample >"$paste_dir/selected file"
+printf hidden >"$paste_dir/other"
+run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 \
+  --editor "doc {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/other\"}]}}" \
+  --press-id enable --expect-text waiting \
+  --editor "doc {\"paste\":{\"text\":\"$paste_dir\",\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}}" \
+  --await-native 5000 --expect-text 'delivered only'
+run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 --data-dir "$paste_dir" --press-id enable \
+  --editor "doc {\"paste\":{\"text\":\"$paste_dir\",\"items\":[{\"file\":\"file://$paste_dir/alias\"},{\"file\":\"file://$paste_dir/folder\"},{\"file\":\"file://$paste_dir/escape\"},{\"file\":\"file://$paste_dir/missing\"}]}}" \
+  --await-native 5000 --expect-text 'scoped paths'
+test "$(cat "$paste_dir/selected file")" = sample
 run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
   --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/sample.png","type":"public.png","data":"AQI="}]}}' \
   --expect-text '1|draft?|<b>img</b>|file:///tmp/sample.png|1|image.png|image/png|1|image.jpg|image/jpeg|5|draft' \

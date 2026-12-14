@@ -87,20 +87,17 @@ static const JSCFunctionListEntry picker_funcs[] = {
 
 // The packet owns JSON metadata followed by immutable NSData images.
 // Keep the Picker reader's slice semantics and avoid a base64 round trip.
-static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet) {
+static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet, bool rich) {
     JSValue files = JS_GetPropertyStr(ctx,event,"files");
     if (JS_IsException(files)) { JS_FreeValue(ctx,event); return files; }
-    JSValue make = js_codec(ctx, JS_UNDEFINED, 5);
+    JSValue make = rich ? JS_UNDEFINED : js_codec(ctx, JS_UNDEFINED, 5);
     if (JS_IsException(make)) goto fail;
-    for (CFIndex i = 1; i < CFArrayGetCount(packet); i++) {
+    for (CFIndex i = 2; i < CFArrayGetCount(packet); i++) {
         CFDataRef data = CFArrayGetValueAtIndex(packet,i);
-        JSValue meta = JS_GetPropertyUint32(ctx,files,i-1);
+        JSValue meta = JS_GetPropertyUint32(ctx,files,i-2);
         if (JS_IsException(meta)) goto fail;
         // Rich editors receive mutable bytes. Copy the native snapshot once
         // into QuickJS, keeping both the file data and the JSON path bounded.
-        JSValue mime = JS_GetPropertyStr(ctx,meta,"mime");
-        bool rich = JS_IsString(mime);
-        JS_FreeValue(ctx,mime);
         if (rich) {
             JSValue bytes = JS_NewUint8ArrayCopy(ctx,CFDataGetBytePtr(data),CFDataGetLength(data));
             int rc = JS_IsException(bytes) ? -1 : JS_SetPropertyStr(ctx,meta,"data",bytes);
@@ -114,7 +111,7 @@ static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet) {
         JSValue file = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[4])
             ? JS_EXCEPTION : JS_Call(ctx,make,JS_UNDEFINED,5,args);
         for (int j=0; j<5; ++j) JS_FreeValue(ctx,args[j]);
-        if (JS_IsException(file) || JS_SetPropertyUint32(ctx,files,i-1,file) < 0) goto fail;
+        if (JS_IsException(file) || JS_SetPropertyUint32(ctx,files,i-2,file) < 0) goto fail;
     }
     JS_FreeValue(ctx,make);
     JS_FreeValue(ctx,files);

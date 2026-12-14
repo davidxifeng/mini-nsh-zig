@@ -2794,6 +2794,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         rt->cbs.listen(rt->userdata, id, 16, JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "onContentSizeChange")) {
         rt->cbs.listen(rt->userdata, id, 17, bind_indexed(ctx, &rt->input_events[NshContentSize - NshFileEnter], id, val));
+    } else if (!strcmp(name, "__onPasteFiles")) {
+        bind_indexed(ctx, &rt->input_events[NshPasteFiles - NshFileEnter], id, val);
     } else if (!strcmp(name, "onPaste")) {
         rt->cbs.listen(rt->userdata, id, 14, bind_indexed(ctx, &rt->input_events[NshPaste - NshFileEnter], id, val));
     } else if (!strcmp(name, "pasteBehavior")) {
@@ -5284,7 +5286,27 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
         selection_endpoint(rt,arg,"_anchor");
         selection_endpoint(rt,arg,"_focus");
     }
-    if (packet && CFArrayGetCount(packet) > 1 && !JS_IsException(arg)) arg = paste_files(ctx,arg,packet);
+    if (packet && CFArrayGetCount(packet) > 2 && !JS_IsException(arg))
+        arg = paste_files(ctx,arg,packet,kind == NshPasteFiles);
+    if (kind == NshPasteFiles && packet && !JS_IsException(arg) && JS_IsFunction(ctx,fn)) {
+        JSValue wrapped = JS_NewObject(ctx);
+        if (JS_IsException(wrapped)) JS_FreeValue(ctx,arg);
+        else if (JS_DefinePropertyValueStr(ctx,wrapped,"paste",arg,JS_PROP_C_W_E) < 0) {
+            JS_FreeValue(ctx,wrapped);
+            wrapped = JS_EXCEPTION;
+        }
+        arg = wrapped;
+        // Resolve the current listener and finish conversion before granting
+        // access. The JS event cannot add to the native path snapshot.
+        if (!JS_IsException(arg)) {
+            extern void nsh_grant_paste(void *,const uint8_t *,size_t);
+            CFArrayRef paths = CFArrayGetValueAtIndex(packet,1);
+            for (CFIndex i=0; i<CFArrayGetCount(paths); ++i) {
+                CFDataRef path = CFArrayGetValueAtIndex(paths,i);
+                nsh_grant_paste(rt->userdata,CFDataGetBytePtr(path),CFDataGetLength(path));
+            }
+        }
+    }
     JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :
         invoke_callback(ctx, fn, len ? 1 : 0, &arg);
     JS_FreeValue(ctx, fn);
@@ -5296,7 +5318,8 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
 
 void qjs_rt_paste(NshQjsRuntime *rt, uint32_t id, void *packet) {
     CFDataRef meta = CFArrayGetValueAtIndex(packet,0);
-    dispatch_input_event(rt,id,NshPaste,(const char *)CFDataGetBytePtr(meta),CFDataGetLength(meta),packet);
+    uint8_t kind = CFArrayGetValueAtIndex(packet,1) == kCFNull ? NshPaste : NshPasteFiles;
+    dispatch_input_event(rt,id,kind,(const char *)CFDataGetBytePtr(meta),CFDataGetLength(meta),packet);
 }
 
 void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, const char* text, size_t len) {

@@ -86,6 +86,9 @@ pub fn finishDesktop(task: *anyopaque, reply: ?@import("../core/desktop.zig").Re
 
 pub const Service = struct {
     pending: std.AutoHashMapUnmanaged(u64, *Job) = .empty,
+    // VM-thread only. Never feed these exact file names to the recursive
+    // directory rules, or consult the table from the worker.
+    pasted: std.ArrayList(UserFile) = .empty,
     mu: c.pthread_mutex_t = c.PTHREAD_MUTEX_INITIALIZER,
     cv: c.pthread_cond_t = c.PTHREAD_COND_INITIALIZER,
     thread: ?std.Thread = null,
@@ -93,6 +96,55 @@ pub const Service = struct {
     head: ?*Job = null,
     tail: ?*Job = null,
     bytes: std.atomic.Value(usize) = .init(0),
+
+    const UserFile = struct {
+        given: Bytes,
+        real: Bytes,
+
+        fn deinit(self: UserFile, alloc: Allocator) void {
+            alloc.free(self.given);
+            alloc.free(self.real);
+        }
+    };
+
+    pub fn grantPaste(self: *Service, alloc: Allocator, dirs: access.Directories, path: Bytes) void {
+        if (path.len < 2 or path.len > 4096 or path[0] != '/' or std.mem.indexOfScalar(u8, path, 0) != null) return;
+        const given = std.fs.path.resolveAllocPosix(alloc, &.{path}) catch return;
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        var name: [std.fs.max_path_bytes]u8 = undefined;
+        if (given.len >= name.len) return alloc.free(given);
+        @memcpy(name[0..given.len], given);
+        name[given.len] = 0;
+        const resolved = std.mem.span(c.realpath(name[0..given.len :0].ptr, &buf) orelse return alloc.free(given));
+        if (resolved.len <= 1 or !dirs.permitsUserFile(resolved)) return alloc.free(given);
+        const real = alloc.dupe(u8, resolved) catch return alloc.free(given);
+        const entry: UserFile = .{ .given = given, .real = real };
+        // Match NSH UserFiles. Refresh duplicate grants and evict oldest first.
+        for (self.pasted.items, 0..) |file, i| {
+            if (std.mem.eql(u8, file.given, given)) {
+                self.pasted.orderedRemove(i).deinit(alloc);
+                break;
+            }
+        }
+        if (self.pasted.items.len == 4096) self.pasted.orderedRemove(0).deinit(alloc);
+        self.pasted.append(alloc, entry) catch entry.deinit(alloc);
+    }
+
+    fn pastedPath(self: *Service, a: Allocator, op: Operation, path: Bytes) !?Bytes {
+        if (self.pasted.items.len == 0 or path.len > 4096 or !std.fs.path.isAbsolute(path)) return null;
+        switch (op) {
+            .read, .exists, .stat, .lstat, .readdir => {},
+            else => return null,
+        }
+        const requested = try std.fs.path.resolveAllocPosix(a, &.{path});
+        var i = self.pasted.items.len;
+        while (i > 0) {
+            i -= 1;
+            const file = self.pasted.items[i];
+            if (std.mem.eql(u8, requested, file.given) or std.mem.eql(u8, requested, file.real)) return file.real;
+        }
+        return null;
+    }
 
     pub fn shutdown(self: *Service, alloc: Allocator) void {
         if (self.thread) |thread| {
@@ -108,6 +160,8 @@ pub const Service = struct {
             job.*.destroy();
         }
         self.pending.deinit(alloc);
+        for (self.pasted.items) |file| file.deinit(alloc);
+        self.pasted.deinit(alloc);
     }
 
     pub fn poll(self: *Service, rt: anytype, id: u64) bool {
@@ -139,8 +193,6 @@ pub const Service = struct {
         const op: Operation = @fromBackingInt(@intCast(req.op));
         const path = req.path[0..req.path_len];
         if (op.desktop() != null and !std.fs.path.isAbsolute(path)) return error.InvalidPath;
-        const assets = rt.core.assets orelse return error.AccessDenied;
-        const rules = (assets.file_rules orelse return error.AccessDenied).value;
         const job = try rt.alloc.create(Job);
         errdefer rt.alloc.destroy(job);
         job.* = .{
@@ -157,14 +209,21 @@ pub const Service = struct {
         };
         errdefer job.arena.deinit();
         const a = job.arena.allocator();
-        job.grant = try rt.dirs.grant(a, rules, path, op.writes());
         errdefer if (job.scope) |scope| scope.assets.release();
-        if (op.desktop() != null) {
-            job.scope = .{ .dirs = rt.dirs, .assets = assets.retain() };
-            if (op == .move_to_trash and job.grant.at_boundary) return error.AccessDenied;
-            job.payload = try a.dupe(u8, path);
+        if (try self.pastedPath(a, op, path)) |real| {
+            // Copy before queuing. A later paste can replace this grant.
+            job.grant = .{ .root = "/", .relative = try a.dupeSentinel(u8, real[1..], 0), .create_base = false, .at_boundary = true };
+        } else {
+            const assets = rt.core.assets orelse return error.AccessDenied;
+            const rules = (assets.file_rules orelse return error.AccessDenied).value;
+            job.grant = try rt.dirs.grant(a, rules, path, op.writes());
+            if (op.desktop() != null) {
+                job.scope = .{ .dirs = rt.dirs, .assets = assets.retain() };
+                if (op == .move_to_trash and job.grant.at_boundary) return error.AccessDenied;
+                job.payload = try a.dupe(u8, path);
+            }
+            if (op == .rename) job.target = try rt.dirs.grant(a, rules, req.data[0..req.len], true);
         }
-        if (op == .rename) job.target = try rt.dirs.grant(a, rules, req.data[0..req.len], true);
         if (op == .write) {
             if (req.len > max_write) return error.TooLarge;
             try job.reserve(req.len);

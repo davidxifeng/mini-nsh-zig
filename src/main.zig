@@ -542,6 +542,7 @@ pub fn main(init: std.process.Init) !void {
         const arena = init.arena.allocator();
         const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, arena) catch jsp;
         const project_id = std.hash.Wyhash.hash(0, if (bundle) |app| app.identifier else source_path);
+        dirs.restrict_user_files = dirs.data != null or dirs.home_files or dirs.plugin != null;
         if (!plan.enabled()) {
             dirs.cwd = try arena.dupeSentinel(u8, try std.process.currentPathAlloc(init.io, arena), 0);
             if (init.environ_map.get("HOME")) |home| {

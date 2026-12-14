@@ -7,7 +7,10 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
     BOOL rich = host.editor.richGeometry;
     if (!s || (!rich && !(host.inputFlags & NshObservePaste))) return;
     NSMutableArray *uris = [NSMutableArray array], *files = [NSMutableArray array], *large = [NSMutableArray array];
-    NSMutableArray *packet = [NSMutableArray arrayWithObject:NSNull.null];
+    // [JSON, rich file paths or null, image data...]. Only native file
+    // items carry authority. Neither text nor the JS uris array is trusted.
+    NSMutableArray *packet = [NSMutableArray arrayWithObjects:NSNull.null,NSNull.null,nil];
+    NSMutableArray *paths = nil;
     NSArray *types = @[@"public.png",@"public.jpeg",@"com.compuserve.gif",@"org.webmproject.webp",@"com.microsoft.bmp",@"public.tiff"];
     NSArray *extensions = @[@"png",@"jpg",@"gif",@"webp",@"bmp",@"tiff"];
     NSArray *mimes = @[@"image/png",@"image/jpeg",@"image/gif",@"image/webp",@"image/bmp",@"image/tiff"];
@@ -19,6 +22,13 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
         if (file.isFileURL && file.path.isAbsolutePath) {
             if (rich && !host.editor.pasteFiles) return;
             [uris addObject:file.absoluteString];
+            if (rich && (!file.host.length || [file.host.lowercaseString isEqualToString:@"localhost"])) {
+                NSData *path = [file.path dataUsingEncoding:NSUTF8StringEncoding];
+                if (path) {
+                    if (!paths) paths = [NSMutableArray array];
+                    [paths addObject:path];
+                }
+            }
             continue;
         }
         NSUInteger i = 0;
@@ -47,6 +57,7 @@ static void post_paste(NshHostView *host, NSString *text, NSString *html, NSArra
     NSData *metadata = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
     if (!metadata) return;
     packet[0] = metadata;
+    if (rich && (uris.count || files.count || large.count)) packet[1] = paths ?: @[];
     nsh_macos_paste(s->userdata,host.nodeId,(__bridge_retained void *)packet);
 }
 

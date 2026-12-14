@@ -44,6 +44,11 @@ export fn nsh_adapter_invoke(adapter: *NativeAdapter, name: [*:0]const u8, args:
     return null;
 }
 
+export fn nsh_grant_paste(userdata: ?*anyopaque, path: [*]const u8, len: usize) void {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    rt.file_service.grantPaste(rt.alloc, rt.dirs, path[0..len]);
+}
+
 // Pass host boundaries and declarations separately. NSH checks both for each
 // file, including after resolving symlinks. Never expose anchors via systemInfo.
 const NativeReadRoot = *const fn (*anyopaque, bool, [*]const u8, usize) callconv(.c) bool;
