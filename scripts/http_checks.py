@@ -42,7 +42,10 @@ class Gateway(BaseHTTPRequestHandler):
                 assert self.rfile.read(2) == b"\r\n"
                 if not count:
                     break
-                self.server.seen.set()
+                # Signal only the first chunk. A later chunk from /upload
+                # must never release the following /stop probe.
+                if len(data) == count:
+                    self.server.seen.set()
             if self.path == "/stop":
                 # URLSession can flush the final zero chunk while cancelling.
                 # Either way the peer must disconnect without a response.
@@ -150,9 +153,16 @@ def exercise(server, root):
         # already-aborted signal never install an in-flight listener.
         assert "[trace] fetch_started=15 finished=15 aborted=3 listeners=0 transport_pending=0" in result.stderr, result.stderr
         assert all(event.wait(2) for event in server.aborted.values()) and server.upload_stopped.wait(2)
-        assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
-                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort", "/api/resource",
-                                   "/upload", "/api/seen", "/stop", "/api/seen", "/api/image"], server.requests
+        prefix = ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
+                  "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort", "/api/resource"]
+        assert server.requests[:len(prefix)] == prefix, server.requests
+        # The second pull starts a GET while URLSession sends the first
+        # chunk. The two server threads may accept that pair in either order.
+        uploads = server.requests[len(prefix):]
+        for path in ("/upload", "/stop"):
+            assert sorted(uploads[:2]) == sorted([path, "/api/seen"]), server.requests
+            uploads = uploads[2:]
+        assert uploads == ["/api/image"], server.requests
 
 
 def reload_stream(server, root):
