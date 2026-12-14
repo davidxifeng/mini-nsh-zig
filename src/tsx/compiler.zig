@@ -1155,9 +1155,11 @@ const Parser = struct {
                 if (b.class_header and std.mem.eql(u8, ident, "extends")) b.derived = true;
                 if (prev != '.' and (!self.jsx_allowed or prev == '}') and (std.mem.eql(u8, ident, "as") or std.mem.eql(u8, ident, "satisfies"))) {
                     const save = self.pos;
-                    self.skipWs();
-                    if (self.peek() != null and (isIdentChar(self.peek().?) or std.mem.indexOfScalar(u8, "{[(\"'`-", self.peek().?) != null)) {
+                    try self.skipWsAndComments(null);
+                    if (self.peek() != null and (isIdentChar(self.peek().?) or std.mem.indexOfScalar(u8, "{[(\"'`-<|&", self.peek().?) != null)) {
                         self.skipTypeExpr(.assertion);
+                        // An assertion ends a value, even after an object literal.
+                        self.jsx_allowed = false;
                         token = .end;
                         b.can_assert = true;
                         b.previous = prev;
@@ -1334,28 +1336,23 @@ const Parser = struct {
                 continue;
             }
             if (self.peekAt(1)) |next| {
-                // Consume shifts before a second '<' can start a JSX tag.
-                // Type argument lists have already consumed their own '>'.
-                if ((c == '<' or c == '>') and next == c) {
-                    const width: usize = if (c == '>' and self.peekAt(2) == '>') 3 else 2;
-                    const assign = self.peekAt(width) == '=';
-                    const len = width + @as(usize, @intFromBool(assign));
-                    try out.appendSlice(self.alloc, self.src[self.pos..][0..len]);
+                // Longest match. Type arguments consumed their own closing
+                // angles above. Keep an entire shift, comparison or compound
+                // assignment together, even at the end of an arrow body.
+                const doubled = next == c and switch (c) {
+                    '<', '>', '&', '|', '?', '*' => true,
+                    else => false,
+                };
+                if (doubled or (next == '=' and std.mem.indexOfScalar(u8, "=!<>+-*/%&|^", c) != null)) {
+                    const comparison = !doubled and (c == '=' or c == '!' or c == '<' or c == '>');
+                    var len: usize = 2;
+                    if (doubled and c == '>' and self.peekAt(2) == '>') len += 1;
+                    if ((doubled or c == '=' or c == '!') and self.peekAt(len) == '=') len += 1;
+                    const op = self.src[self.pos..][0..len];
+                    try out.appendSlice(self.alloc, op);
                     self.pos += len;
                     self.jsx_allowed = true;
-                    if (folding) token = if (assign) .assign else .binary;
-                    continue;
-                }
-                // Equality, short circuit and coalescing must be one infix,
-                // particularly at the end of a concise arrow body.
-                if (((c == '&' or c == '|' or c == '?' or c == '*') and next == c) or
-                    (next == '=' and std.mem.indexOfScalar(u8, "=!<>+-*/%&|^", c) != null))
-                {
-                    const len: usize = if (self.peekAt(2) == '=' and (c == '=' or c == '!' or next == c)) 3 else 2;
-                    try out.appendSlice(self.alloc, self.src[self.pos..][0..len]);
-                    self.pos += len;
-                    self.jsx_allowed = true;
-                    if (folding) token = .binary;
+                    if (folding) token = if (!comparison and op[len - 1] == '=') .assign else .binary;
                     continue;
                 }
             }
@@ -2491,4 +2488,22 @@ fn appendJsString(out: *std.ArrayList(u8), alloc: std.mem.Allocator, s: []const 
         }
     }
     try out.append(alloc, '"');
+}
+
+test "JSX operator tokens distinguish assignments from comparisons" {
+    const a = std.testing.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    for ([_]struct { Parser.Token, []const u8 }{
+        .{ .assign, "+= -= *= /= %= **= &= |= ^= &&= ||= ??= <<= >>= >>>=" },
+        .{ .binary, "== != === !== <= >= << >> >>>" },
+    }) |group| {
+        var ops = std.mem.tokenizeScalar(u8, group[1], ' ');
+        while (ops.next()) |op| {
+            var p = Parser{ .alloc = a, .src = op, .jsx_allowed = false };
+            var b = Parser.Block{ .base = 0 };
+            try std.testing.expectEqual(group[0], try p.scan(&out, '}', null, &b, true));
+            try std.testing.expectEqual(op.len, p.pos);
+        }
+    }
 }

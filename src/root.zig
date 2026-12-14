@@ -3588,6 +3588,28 @@ test "verified extensions activate once in order and isolate a failed trial" {
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
 
+test "tsx: keep assertions transparent to comparisons and nested assignments in handlers" {
+    const a = testing.allocator;
+    const code = try tsx.compile(a,
+        \\const f = fn as <T>(x: T) => T, g = fn satisfies (x: T) => T;
+        \\const a = value as
+        \\  | Foo
+        \\  | Bar;
+        \\const b = value satisfies /* shape */ & A & B;
+        \\const cmp = {valueOf: () => 1} as any <MAX;
+        \\const el = <View onPress={() => total += next = read()}
+        \\  onChange={() => ok &&= a ||= b ??= read()}
+        \\  custom={(() => count() >= 2) satisfies () => boolean}/>;
+    );
+    defer a.free(code);
+    for ([_][]const u8{ " as <", " satisfies ", "Foo", "Bar", "<T>" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) == null);
+    try testing.expect(std.mem.indexOf(u8, code, "<MAX;") != null);
+    try testing.expectEqual(1, std.mem.count(u8, code, "__rt.bindProp("));
+    try testing.expect(std.mem.indexOf(u8, code, "total += next = read()") != null);
+    try testing.expect(std.mem.indexOf(u8, code, "ok &&= a ||= b ??= read()") != null);
+}
+
 test "tsx: shifts stay inside concise arrows and do not consume type arguments" {
     const a = testing.allocator;
     const code = try tsx.compile(a,
