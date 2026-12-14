@@ -2274,6 +2274,7 @@ declare module "nsh/base" {
     selectionHandleStart?: import("nsh").StyleProp<import("nsh").TextStyle>;
     selectionHandleEnd?: import("nsh").StyleProp<import("nsh").TextStyle>;
     selectedCell?:Style;
+    tableGrip?:Style;
     content?: import("nsh").TextStyle;
     selection?: Style;
     caret?: Style;
@@ -2283,6 +2284,10 @@ declare module "nsh/base" {
     taskCheckmark?: import("nsh").TextStyle;
     nodes?: Record<string,import("nsh").TextStyle & {borderLeftColor?:Style["color"];borderLeftWidth?:number}>;
     marks?: Record<string,import("nsh").TextStyle>;
+  }
+  export interface RichEditorTableMenu {
+    table:number; row?:number|null; column?:number|null;
+    bounds:import("nsh").Measurement["bounds"];
   }
   export interface RichEditorFile { name:string; mime:string; data:Uint8Array }
   export interface RichEditorUnreadFile { name:string; mime:string; size:number }
@@ -2306,6 +2311,7 @@ declare module "nsh/base" {
       taskCheckbox?:string;taskCheckmark?:string;selectedCell?:string;tableGrip?:string;
       tableResizeHandle?:string;tableDropIndicator?:string;nodes?:Record<string,string>};
     onTableScroll?:()=>void;
+    onTableMenu?:(event:RichEditorTableMenu)=>void;
     scrollMargin?: {top?:number;bottom?:number};
     contentLayer?: JSX.Element | null;
     bubbleMenu?: JSX.Element | null;

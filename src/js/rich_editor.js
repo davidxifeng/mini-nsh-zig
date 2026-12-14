@@ -1478,7 +1478,7 @@ export function RichEditor(props) {
     if (tableSizes.get(node) === height) return;
     tableSizes.set(node,height);
     invalidate();
-  },selection),true);
+  },selection,editable),true);
   if (viewSizes) each(parent,views,item => item.key.id,current => {
     const {key,type} = current(), box = createView();
     const {extension,render} = factories.get(type);

@@ -411,6 +411,15 @@ run_case tests/compat/RichCorrections.tsx --viewport 340x260 \
   --press-id prose --editor 'doc {"autoCorrect":true}'
 run_case tests/compat/RichRules.tsx --viewport 340x260 --editor 'doc {"insert":"!!"}' --editor 'doc {"expect":"‼"}' \
   --focus-id doc --key mod+k --expect-text 'Captured Mod-k'
+run_case tests/compat/RichTableMenu.tsx --viewport 480x520 --editor 'doc {"selection":[0,0]}' \
+  --press a1 --expect-frame "rich-editor-column-grip 34 11 24 12" \
+  --touch "start 62 33" --touch "move 64 34" --touch end --expect-text "1/7/-/0/50/27/24/12" \
+  --press a1 --touch "start 17 47" --touch end --expect-text "2/7/0/-/10/35/12/24" \
+  --press a1 --touch "start 62 33" --touch "move 62 39" --touch "move 62 33" --touch end \
+  --press a1 --touch "start 62 33" --touch cancel --press-id read --expect-text "2 a1 cell" \
+  --press a1 --touch "start 62 33" --touch "move 152 33" --touch end --press-id read --expect-text "2 b1 cell" \
+  --press b1 --touch "start 17 47" --touch "move 17 73" --touch end --press-id read --expect-text "2 b2 cell" \
+  --press-id lock --expect-no-id rich-editor-column-grip --expect-no-id rich-editor-row-grip
 run_case tests/compat/RichTables.tsx --expect-text "grid passed"
 run_case tests/compat/RichBlocks.tsx --expect-text "blocks passed"
 run_case tests/compat/RichGeometry.tsx --viewport 380x300 --press-id check --expect-text "boxes passed" \

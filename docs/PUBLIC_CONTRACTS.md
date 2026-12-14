@@ -16,7 +16,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
 | `console` | 1/1 | 0 | 1/1 | — |
 | `nsh` | 84/84 | 22 | 84/84 | 186/304 |
-| `nsh/base` | 221/221 | 11 | 221/221 | 279/371 |
+| `nsh/base` | 221/221 | 11 | 221/221 | 283/371 |
 | `nsh/base/plot` | 17/17 | 0 | 17/17 | 33/37 |
 | `nsh/desktop` | 12/12 | 4 | 12/12 | 27/44 |
 | `nsh/mobile` | 7/7 | 0 | 7/7 | 11/12 |
@@ -43,9 +43,9 @@ Count by public owner and member name, including inherited fields, aliases and p
 | methods | 1076/1187 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
 | ↳ excluding `nsh/test` | 1076/1076 | — |
 | ↳ `nsh/test` | 0/111 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
-| props | 4906/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
-| events | 1841/1845 | `nsh.List.onSelectionChange`, `nsh/base.ContextMenu.onPreviewPress`, `nsh/base.RichEditor.onPasteFiles` |
-| payloads | 11578/11592 | `nsh.List.onSelectionChange.anchor`, `nsh.List.onSelectionChange.bounds`, `nsh.List.onSelectionChange.dragging` |
+| props | 4908/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
+| events | 1844/1845 | `nsh/base.ContextMenu.onPreviewPress` |
+| payloads | 11590/11592 | `nsh.Overlay.onPressOutside.pagePosition`, `nsh/base.DataTable.onDoublePress.target` |
 | styles | 411/572 | `nsh.ImageStyle.accentColor`, `nsh.ImageStyle.alignContent`, `nsh.ImageStyle.alignItems` |
 | assets | 20/20 | — |
 

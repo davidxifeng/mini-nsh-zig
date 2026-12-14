@@ -231,6 +231,12 @@ function richTableEdit(session,{op,args={}}) {
   const mapped = richGrid(next,session.atomTypes);
   const slot = mapped.grid[Math.min(targetR,slots.length-1)][Math.min(targetC,cols.length-1)];
   if (!slot) return null;
+  if ((op === "moveTableRow" || op === "moveTableColumn") && args.select !== false) {
+    const col = op === "moveTableColumn";
+    const first = col ? mapped.grid[0][args.to] : mapped.grid[args.to][0];
+    const last = col ? mapped.grid.at(-1)[args.to] : mapped.grid[args.to].at(-1);
+    if (first && last) return replace(table,next,richCellSelection(start+first.pos,start+last.pos));
+  }
   return replace(table,next,richSelection(start+slot.pos+2));
 }
 
@@ -275,14 +281,138 @@ function richProjection(index) {
   index.display = {rows,atoms,tables,text:rows.map(r=>r.text).join("\n")};
 }
 
-function richTableView(current,session,props,resize,selection) {
+// Track geometry for the rendered table. A move reads existing cell frames
+// and never remeasures the document or rebuilds the table map.
+function richTableGrips(owner,scroll,current,session,props,map,selection,editable) {
+  const frames = new WeakMap(), hover = signal(null), held = signal(null);
+  const width = signal(0), dx = signal(0), moved = signal(0);
+  const containing = pos => {
+    const offset = pos-current().from;
+    if (offset < 0 || pos >= current().to) return null;
+    return map().cells.find(c=>offset>=c.pos && offset<c.end);
+  };
+  const active = computed(()=>editable() ? held() ?? hover() ?? containing(selection().head) : null);
+  const region = computed(()=>{
+    const s=selection();
+    if (s.type !== "cell") return null;
+    const a=containing(s.anchor),b=containing(s.head);
+    return a && b && {left:Math.min(a.c,b.c),right:Math.max(a.c+a.w,b.c+b.w),
+      top:Math.min(a.r,b.r),bottom:Math.max(a.r+a.h,b.r+b.h)};
+  });
+  prop(scroll,"onLayout",e=>width.set(e.bounds.size.width));
+  prop(scroll,"onScroll",e=>{dx.set(e.offset.x); props.onTableScroll?.();});
+  prop(scroll,"onMouseLeave",e=>{
+    // A grip straddles the viewport edge. Moving onto its outer half
+    // must not hide it before the press arrives.
+    const cell=hover.peek();
+    if (!cell) return;
+    const x=e.position.x, y=e.position.y+current().y;
+    for (const col of [true,false]) {
+      const b=box(cell,col);
+      if (b && x>=b.left && x<b.left+b.width && y>=b.top && y<b.top+b.height) return;
+    }
+    hover.set(null);
+  });
+
+  function box(cell,col) {
+    moved();
+    const b=frames.get(cell);
+    if (!b) return null;
+    const top=current().y;
+    if (!col) return {left:-6,top:top+b.origin.y+b.size.height/(2*cell.h)-12,width:12,height:24};
+    const center=b.origin.x+b.size.width/(2*cell.w)-dx();
+    const left=Math.max(0,center-12), right=Math.min(width(),center+12);
+    return left<right ? {left,top:top-6,width:right-left,height:12} : null;
+  }
+  function grip(col) {
+    const area = computed(()=>active() && box(active(),col));
+    cond(owner,()=>!!area(),()=>{
+      const hit = createView(), bar = createView();
+      prop(hit,"testID",col ? "rich-editor-column-grip" : "rich-editor-row-grip");
+      bindProp(hit,"style",()=>({position:"absolute",...area(),cursor:"grab",pointerEvents:"box-only",
+        alignItems:"center",justifyContent:"center"}));
+      bindProp(bar,"class",()=>props.classes?.tableGrip);
+      bindProp(bar,"style",()=>({width:col ? Math.min(area()?.width ?? 16,16) : 4,
+        height:col ? 4 : 16,borderRadius:2,backgroundColor:"#6b728099",...flattenStyle(props.styles?.tableGrip),pointerEvents:"none"}));
+      insert(hit,bar);
+      let drag;
+      prop(hit,"onTouchStart",e=>{
+        e.stopPropagation();
+        const cell=active(), b=area();
+        if (!cell || !b) return;
+        const {grid,width}=map(), table=current().from, index=col ? cell.c : cell.r;
+        const first=col ? grid[0][index] : grid[index][0];
+        const last=col ? grid.at(-1)[index] : grid[index][width-1];
+        if (!first || !last) return;
+        held.set(cell);
+        drag={x:e.pageX,y:e.pageY,cell,index,table,node:current().node,
+          rootX:e.pageX-e.locationX-b.left,rootY:e.pageY-e.locationY-b.top};
+        session.run(setCellSelection({anchorCell:table+first.pos,headCell:table+last.pos}));
+      });
+      function move(e) {
+        if (!drag) return;
+        const x=e.pageX-drag.x,y=e.pageY-drag.y;
+        if (Math.hypot(x,y)>=4) drag.moved=true;
+        if (Math.abs(col ? x : y)>=4) drag.reorder=true;
+      }
+      function cancel() { drag=null; held.set(null); }
+      prop(hit,"onTouchMove",move);
+      prop(hit,"onMouseLeave",()=>hover.set(null));
+      prop(hit,"onTouchCancel",cancel);
+      cleanup(cancel);
+      prop(hit,"onTouchEnd",e=>{
+        if (!drag) return;
+        move(e);
+        const d=drag,b=area();
+        cancel();
+        if (!b || !editable() || d.node!==current().node || d.table!==current().from ||
+            !session.index.containers.has(d.node)) return;
+        if (!d.moved) {
+          props.onTableMenu?.({table:d.table,[col ? "column" : "row"]:d.index,
+            bounds:{origin:{x:d.rootX+b.left,y:d.rootY+b.top},size:{width:b.width,height:b.height}}});
+        } else if (d.reorder) {
+          const {grid,width}=map();
+          const p=col ? e.pageX-d.rootX+dx() : e.pageY-d.rootY-current().y;
+          let to=0;
+          for (let i=0;i<(col ? width : grid.length);++i) {
+            const c=col ? grid[d.cell.r][i] : grid[i][d.cell.c], frame=frames.get(c);
+            if (!frame) continue;
+            const start=col ? frame.origin.x+(i-c.c)*frame.size.width/c.w : frame.origin.y+(i-c.r)*frame.size.height/c.h;
+            if (p>=start) to=i;
+          }
+          if (to!==d.index) session.run((col ? moveTableColumn : moveTableRow)({from:d.index,to,table:d.table}));
+        }
+      });
+      return hit;
+    });
+  }
+  return {
+    attach(view,cell) {
+      const layout = e=>{
+        const c=cell();
+        frames.set(c,e.bounds);
+        if (active()===c) moved.set(moved.peek()+1);
+      };
+      bindProp(view,"onLayout",()=>editable() ? layout : undefined);
+      prop(view,"onMouseEnter",()=>hover.set(cell()));
+    },
+    selected(cell) {
+      const r=region();
+      return r && cell.r<r.bottom && cell.r+cell.h>r.top && cell.c<r.right && cell.c+cell.w>r.left;
+    },
+    mount() { grip(true); grip(false); }
+  };
+}
+
+function richTableView(current,session,props,resize,selection,editable) {
+  const owner = element("region");
   const scroll = element("scroll"), grid = createView();
   const opts = session.tableOptions, min = opts.cellMinWidth ?? 25;
   const map = () => richGrid(current().node,session.atomTypes);
   const height = signal(0);
   prop(scroll,"horizontal",true);
   prop(scroll,"testID","rich-editor-table-scroll");
-  prop(scroll,"onScroll",()=>props.onTableScroll?.());
+  const grips = richTableGrips(owner,scroll,current,session,props,map,selection,editable);
   bindProp(scroll,"style",()=>({position:"absolute",left:0,right:0,top:current().y,
     height:height() || Math.max(1,map().grid.length*26+1)}));
   prop(grid,"onLayout",({bounds})=>{
@@ -313,10 +443,8 @@ function richTableView(current,session,props,resize,selection) {
     const box = createView(), body = createView(), paragraph = createView(), text = createText("");
     const pos = () => current().from+cell().pos;
     const read = () => richPlain(cell().node.content,session.atomTypes);
-    const active = () => {
-      const s = selection();
-      return s.type === "cell" && s.from <= pos() && s.to >= pos();
-    };
+    const active = () => grips.selected(cell());
+    grips.attach(box,cell);
     prop(box,"role","cell");
     prop(box,"onPress",()=>session.run(setCellSelection({anchorCell:pos()})));
     bindProp(box,"style",()=>{
@@ -336,5 +464,7 @@ function richTableView(current,session,props,resize,selection) {
     insert(box,body);
     return box;
   },true);
-  return scroll;
+  insert(owner,scroll);
+  grips.mount();
+  return owner;
 }
