@@ -314,6 +314,41 @@ function richTransactionJSON(editor,cmd,entry) {
   return out;
 }
 
+// History compares the first changed range of this transaction with the
+// previous transaction's final ranges. Keep offsets only, never the command
+// or the inserted slice. A replaceAround has two ranges around its gap.
+function richHistoryChange(session,cmd,from,to,head) {
+  const time = Date.now(), composition = cmd.meta?.composition;
+  const steps = cmd.steps;
+  if (steps?.length) {
+    const first = steps[0], last = steps.at(-1), s = last.slice;
+    let end = last.from-(s?.openStart ?? 0)-(s?.openEnd ?? 0);
+    for (const n of s?.content ?? []) end += richNodeSize(n,session.atomTypes);
+    const before = first.stepType === "replaceAround" ?
+      [first.from,first.gapFrom,first.gapTo,first.to] : [first.from,first.to];
+    const after = [last.from,end];
+    if (last.stepType === "replaceAround") {
+      const gap = last.gapTo-last.gapFrom;
+      after[1] = last.from+last.insert;
+      after.push(after[1]+gap,end+gap);
+    }
+    return {time,composition,before,after};
+  }
+  if (cmd.type === "insertText" && head >= from)
+    return {time,composition,before:[from,to],after:[from,head]};
+  if (cmd.type === "deleteRange") return {time,composition,before:[from,to],after:[from,from]};
+}
+function richSameGroup(prev,next,delay) {
+  if (!prev || !next) return false;
+  if (Number.isInteger(next.composition) && next.composition === prev.composition) return true;
+  if (prev.time+delay < next.time) return false;
+  const a = prev.after, b = next.before;
+  for (let i=0; i<a.length; i+=2)
+    for (let j=0; j<b.length; j+=2)
+      if (a[i] <= b[j+1] && b[j] <= a[i+1]) return true;
+  return false;
+}
+
 export class RichEditorSession {
   constructor(options={},ownedByView=false) {
     this.schema = options.schema && (options.schema instanceof RichSchema ? retainDefinition(options.schema) : defineSchema(options.schema));
@@ -370,6 +405,7 @@ export class RichEditorSession {
     const historyPlugin = this.plugins.find(p => p.key === "history" || p.key === "starterKit");
     this.depth = historyPlugin || options.plugins == null && options.extensions == null ?
       historyPlugin?.options?.depth ?? 100 : 0;
+    this.historyDelay = historyPlugin?.options?.newGroupDelay ?? 500;
     this.past = [];
     this.future = [];
     this.listeners = new Map();
@@ -1030,6 +1066,8 @@ export class RichEditorSession {
     if (!cmd.strict && !changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
     const entry = {tr,prepared,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
+    if (changed && this.depth && !pop && tr.meta?.addToHistory !== false)
+      entry.change = richHistoryChange(this,cmd,from,to,selection.head);
     if (this.dispatcher && !cmd.bypass) {
       entry.before = this._doc;
       entry.json = JSON.stringify(richTransactionJSON(this,cmd,entry));
@@ -1047,22 +1085,27 @@ export class RichEditorSession {
     catch (err) { console.warn("RichEditor: dispatchTransaction threw",err); }
     return true;
   }
-  commit({tr,prepared,moved,stored,pop,push,scroll,limit,searchState,suggestion}) {
+  commit({tr,prepared,moved,stored,pop,push,scroll,limit,searchState,suggestion,change}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (this.group) {
       if (tr.meta) this.group.meta = {...this.group.meta,...tr.meta};
       if (scroll) this.group.scroll = true;
     }
+    if (tr.meta && Object.hasOwn(tr.meta,"closeHistory$")) this.lastChange = null;
     if (changed) {
       if (pop) {
+        this.lastChange = null;
         pop.pop();
         push.push({doc:this._doc,selection:this.selection});
       } else if (this.depth && tr.meta?.addToHistory !== false) {
-        this.past.push({doc:this._doc,selection:this.selection});
-        if (this.past.length > this.depth) this.past.shift();
+        if (!this.past.length || !this.appending && !richSameGroup(this.lastChange,change,this.historyDelay)) {
+          this.past.push({doc:this._doc,selection:this.selection});
+          if (this.past.length > this.depth) this.past.shift();
+        }
+        this.lastChange = change;
         this.future.length = 0;
-      }
+      } else this.lastChange = null;
       this._doc = doc;
       this.index = prepared ?? richIndex(doc,this);
     }

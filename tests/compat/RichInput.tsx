@@ -23,7 +23,9 @@ session.on("transaction",tr => {
   if (session.textBetween(head-1,head) !== "$") return;
   const p = session.findParentNode("paragraph");
   if (!p || p.depth !== 1 || p.start !== 1 || session.composing) throw Error("paragraph");
+  // Keep the listener's atom substitution independently undoable.
   session.dispatch({
+    meta:{"closeHistory$":true},
     steps:[{stepType:"replace",from:head-1,to:head,slice:{content:[{type:"tag",attrs:{label:"Money"}}]}}],
     selection:{type:"text",anchor:head},
   });
