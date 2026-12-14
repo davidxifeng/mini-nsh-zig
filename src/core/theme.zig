@@ -134,10 +134,21 @@ pub const Utilities = struct {
     }
 };
 
+// Keep CSS dimensions with the resolved value in the per-appearance cache.
+// token() and generated declarations continue to expose a single number type.
+const Resolved = struct {
+    value: Token,
+    unitless: bool = false,
+
+    fn builtin(name: []const u8, dark: bool) ?Resolved {
+        return .{ .value = fallback(name, dark) orelse return null };
+    }
+};
+
 pub const Theme = struct {
     utilities: *const Utilities = &.{},
     arena: ?std.heap.ArenaAllocator = null,
-    palettes: [2]std.StringHashMapUnmanaged(Token) = .{ .empty, .empty },
+    palettes: [2]std.StringHashMapUnmanaged(Resolved) = .{ .empty, .empty },
     dark: bool = false,
     reduce_motion: bool = false,
 
@@ -147,7 +158,21 @@ pub const Theme = struct {
     }
 
     pub fn get(self: *const Theme, name: []const u8) ?Token {
-        return self.palettes[@intFromBool(self.dark)].get(name) orelse fallback(name, self.dark);
+        return (self.lookup(name, self.dark) orelse return null).value;
+    }
+
+    fn lookup(self: *const Theme, name: []const u8, dark: bool) ?Resolved {
+        return self.palettes[@intFromBool(dark)].get(name) orelse Resolved.builtin(name, dark);
+    }
+
+    pub fn lineHeight(self: *const Theme, step: []const u8, size: f32) ?f32 {
+        if (self.palettes[@intFromBool(self.dark)].count() == 0) return null;
+        var buf: [256]u8 = undefined;
+        const name = std.fmt.bufPrint(&buf, "{s}--line-height", .{step}) catch return null;
+        const entry = self.lookup(name, self.dark) orelse return null;
+        if (entry.value != .number or entry.value.number < 0) return null;
+        const height = if (entry.unitless) entry.value.number * size else entry.value.number;
+        return if (std.math.isFinite(height)) height else null;
     }
 
     /// Match token()'s JS representation, including a missing scheme.
@@ -171,9 +196,9 @@ pub const Theme = struct {
         var out: std.ArrayList(u8) = .empty;
         try out.appendSlice(arena, "import \"nsh\";\n\ndeclare module \"nsh\" {\n  interface Tokens {\n");
         for (sorted) |name| {
-            const light = self.palettes[0].get(name) orelse fallback(name, false);
-            const dark = self.palettes[1].get(name) orelse fallback(name, true);
-            const kind: []const u8 = switch (light orelse dark.?) {
+            const light = self.lookup(name, false);
+            const dark = self.lookup(name, true);
+            const kind: []const u8 = switch ((light orelse dark.?).value) {
                 .color, .font => "string",
                 .number => "number",
             };
@@ -218,8 +243,8 @@ pub const Theme = struct {
                         bad.* = try alloc.dupe(u8, name);
                         return error.InvalidToken;
                     };
-                    const other = next.palettes[0].get(name) orelse fallback(name, false);
-                    if (other) |value| if (std.meta.activeTag(value) != std.meta.activeTag(token)) {
+                    const other = next.lookup(name, false);
+                    if (other) |value| if (std.meta.activeTag(value.value) != std.meta.activeTag(token.value)) {
                         bad.* = try alloc.dupe(u8, name);
                         return error.InconsistentToken;
                     };
@@ -235,13 +260,13 @@ pub const Theme = struct {
 // references. Resolve each token at most once, never expand strings.
 const Source = struct {
     raw: *const std.StringHashMapUnmanaged([]const u8),
-    cache: *std.StringHashMapUnmanaged(Token),
+    cache: *std.StringHashMapUnmanaged(Resolved),
     dark: bool,
     depth: usize = 0,
 
-    fn resolve(self: *Source, name: []const u8) ?Token {
+    fn resolve(self: *Source, name: []const u8) ?Resolved {
         if (self.cache.get(name)) |found| return found;
-        const entry = self.raw.getEntry(name) orelse return fallback(name, self.dark);
+        const entry = self.raw.getEntry(name) orelse return Resolved.builtin(name, self.dark);
         if (self.depth >= 64) return null;
         self.depth += 1;
         defer self.depth -= 1;
@@ -250,33 +275,35 @@ const Source = struct {
         return token;
     }
 
-    fn evaluate(self: *Source, name: []const u8, value: []const u8) ?Token {
+    fn evaluate(self: *Source, name: []const u8, value: []const u8) ?Resolved {
         if (value.len == 0) return null;
         if (std.mem.startsWith(u8, value, "var(--") and std.mem.endsWith(u8, value, ")"))
             return self.resolve(value[6 .. value.len - 1]);
         if (std.mem.startsWith(u8, name, "font-") and !std.mem.startsWith(u8, name, "font-weight-")) {
             const first = value[0 .. std.mem.indexOfScalar(u8, value, ',') orelse value.len];
-            return .{ .font = std.mem.trim(u8, first, " \t\"'") };
+            return .{ .value = .{ .font = std.mem.trim(u8, first, " \t\"'") } };
         }
-        if (@import("css_color.zig").parse(value)) |color| return .{ .color = color };
-        return .{ .number = expression(value, .{ .source = self }, false) orelse return null };
+        if (@import("css_color.zig").parse(value)) |color| return .{ .value = .{ .color = color } };
+        const q = expression(value, .{ .source = self }) orelse return null;
+        return .{ .value = .{ .number = q.n }, .unitless = !q.length };
     }
 };
 
 const Lookup = union(enum) {
     source: *Source,
     palette: *const Theme,
-    fn read(self: Lookup, name: []const u8) ?f32 {
+    fn read(self: Lookup, name: []const u8) ?Quantity {
         const token = (switch (self) {
             .source => |s| s.resolve(name),
-            .palette => |p| p.get(name),
+            .palette => |p| p.lookup(name, p.dark),
         }) orelse return null;
-        return if (token == .number) token.number else null;
+        return if (token.value == .number) .{ .n = token.value.number, .length = !token.unitless } else null;
     }
 };
 
 pub fn classLength(palette: *const Theme, value: []const u8) ?f32 {
-    return expression(value, .{ .palette = palette }, true);
+    const q = expression(value, .{ .palette = palette }) orelse return null;
+    return if (q.length) q.n else null;
 }
 
 const Quantity = struct { n: f32, length: bool };
@@ -297,7 +324,7 @@ const Expression = struct {
         if (self.take("var(--")) {
             const key, const suffix = std.mem.cut(u8, self.rest, ")") orelse return null;
             self.rest = suffix;
-            return .{ .n = self.lookup.read(key) orelse return null, .length = true };
+            return self.lookup.read(key);
         }
         var end: usize = 0;
         if (self.rest.len > 0 and (self.rest[0] == '-' or self.rest[0] == '+')) end += 1;
@@ -319,18 +346,20 @@ const Expression = struct {
             const rhs = self.atom() orelse return null;
             switch (op) {
                 '+', '-' => {
-                    if (scaled or left != right or !q.length or !rhs.length) return null;
+                    if (scaled or left != right or (self.lookup == .palette and (!q.length or !rhs.length))) return null;
+                    q.length = q.length or rhs.length;
                     q.n += if (op == '+') rhs.n else -rhs.n;
                     _ = self.space();
                     return q;
                 },
                 '*' => {
-                    if (q.length == rhs.length) return null;
+                    if (self.lookup == .palette and q.length == rhs.length) return null;
                     q.n *= rhs.n;
-                    q.length = true;
+                    q.length = q.length or rhs.length;
                 },
                 '/' => {
-                    if (!q.length or rhs.length or rhs.n == 0) return null;
+                    if (rhs.n == 0 or (self.lookup == .palette and (!q.length or rhs.length))) return null;
+                    q.length = q.length != rhs.length;
                     q.n /= rhs.n;
                 },
                 else => return null,
@@ -341,7 +370,7 @@ const Expression = struct {
     }
 };
 
-fn expression(value: []const u8, lookup: Lookup, length: bool) ?f32 {
+fn expression(value: []const u8, lookup: Lookup) ?Quantity {
     var parser = Expression{ .rest = value, .lookup = lookup };
     const clamp = parser.take("clamp(");
     const calc = !clamp and parser.take("calc(");
@@ -355,8 +384,8 @@ fn expression(value: []const u8, lookup: Lookup, length: bool) ?f32 {
         q.n = @max(q.n, @min(preferred.n, hi.n));
     }
     if ((clamp or calc) and !parser.take(")")) return null;
-    if (parser.rest.len != 0 or (length and !q.length) or !std.math.isFinite(q.n)) return null;
-    return q.n;
+    if (parser.rest.len != 0 or !std.math.isFinite(q.n)) return null;
+    return q;
 }
 
 test "derived numbers are resolved per appearance and class arithmetic is dimension checked" {

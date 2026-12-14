@@ -174,6 +174,7 @@ pub const ParsedClasses = struct {
     has_border_width: bool = false,
     has_corner_radius: bool = false,
     default_line_height: f32 = 0,
+    leading_ratio: ?f32 = null,
     has_text_color: bool = false,
     has_font_size: bool = false,
     has_font_bold: bool = false,
@@ -324,7 +325,9 @@ fn resolve(class_str: []const u8, theme: *const Theme, flags: u64, width: f32, i
     }
     out.style.transition.finishUtilities();
     if (out.text_shadow.size != .none) out.style.text_shadow = out.text_shadow.text(out.style.text_color.rgba());
-    if (out.style.paragraph.line_height == 0) out.style.paragraph.line_height = out.default_line_height;
+    if (out.leading_ratio) |ratio| {
+        out.style.paragraph.line_height = ratio * out.style.font_size;
+    } else if (out.style.paragraph.line_height == 0) out.style.paragraph.line_height = out.default_line_height;
     out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };
     out.style.has_border_width = out.has_border_width;
     return out;
@@ -884,9 +887,17 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "font-mono")) {
         out.style.paragraph.mono = 1;
     } else if (std.mem.cutPrefix(u8, tok, "leading-")) |v| {
-        if (parseSpace(resolver, v)) |n| if (std.math.isFinite(n) and n > 0) {
-            out.style.paragraph.line_height = n;
-        };
+        const ratios = std.StaticStringMap(f32).initComptime(.{
+            .{ "none", 1 }, .{ "tight", 1.25 }, .{ "snug", 1.375 }, .{ "normal", 1.5 }, .{ "relaxed", 1.625 }, .{ "loose", 2 },
+        });
+        if (ratios.get(v)) |ratio| {
+            out.leading_ratio = ratio;
+        } else if (parseSpace(resolver, v)) |n| {
+            if (std.math.isFinite(n) and n > 0) {
+                out.leading_ratio = null;
+                out.style.paragraph.line_height = n;
+            }
+        }
     } else if (std.mem.cutPrefix(u8, tok, "indent-")) |v| {
         const em = v.len > 4 and v[0] == '[' and std.mem.endsWith(u8, v, "em]");
         const n = if (em) std.fmt.parseFloat(f32, v[1 .. v.len - 3]) catch return else parseSpace(resolver, v) orelse return;
@@ -909,7 +920,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.font_size = step.size;
         out.has_font_size = true;
         out.default_line_height = step.height;
-        if (step.leading) |line| out.style.paragraph.line_height = line;
+        if (step.leading) |line| {
+            out.leading_ratio = null;
+            out.style.paragraph.line_height = line;
+        }
     } else if (std.mem.eql(u8, tok, "font-bold") or std.mem.eql(u8, tok, "font-semibold")) {
         out.style.font_bold = true;
         out.style.paragraph.semibold = std.mem.eql(u8, tok, "font-semibold");
@@ -1000,10 +1014,12 @@ const Resolver = struct {
             .{ "5xl", .{ 48, 48 } },   .{ "6xl", .{ 60, 60 } }, .{ "7xl", .{ 72, 72 } },  .{ "8xl", .{ 96, 96 } },
             .{ "9xl", .{ 128, 128 } },
         });
-        if (self.theme.utilities.fontSize.get(base)) |pair| return .{ .size = pair[0], .height = pair[1], .leading = line };
-        if (sizes.get(base)) |pair| {
-            const size = self.number(tok[0 .. 5 + sep]) orelse pair[0];
-            return .{ .size = size, .height = size * pair[1] / pair[0], .leading = line };
+        if (self.theme.utilities.fontSize.get(base) orelse sizes.get(base)) |pair| {
+            const key = tok[0 .. 5 + sep];
+            const size = self.number(key) orelse pair[0];
+            const fallback = if (pair[0] > 0) size * pair[1] / pair[0] else 0;
+            const height = if (line != null) 0 else self.theme.lineHeight(key, size) orelse fallback;
+            return .{ .size = size, .height = height, .leading = line };
         }
         return .{ .size = self.length(base) orelse return null, .leading = line };
     }
@@ -1198,4 +1214,18 @@ test "a responsive image wins independently of its background color" {
     const cleared = try parseForNode(alloc, "bg-[linear-gradient(red,blue)] hover:bg-none", &.{}, Variant.bit(.hover), 0);
     defer alloc.free(cleared.style.gradients);
     try std.testing.expect(cleared.style.gradients.len == 0);
+}
+
+test "named line heights retain their CSS dimension per appearance" {
+    var theme = Theme{};
+    defer theme.deinit();
+    var bad: []const u8 = "";
+    try theme.install(std.testing.allocator,
+        \\{"cssVars":{"theme":{"ratio":"calc(21px / 14px)","text-sm--line-height":"var(--ratio)"},"dark":{"ratio":"1.5rem"}}}
+    , &bad);
+    try std.testing.expectEqual(21, parseWithTheme("text-sm", &theme).style.paragraph.line_height);
+    theme.dark = true;
+    try std.testing.expectEqual(24, parseWithTheme("text-sm", &theme).style.paragraph.line_height);
+    try std.testing.expectEqual(17.5, parseWithTheme("text-sm leading-tight", &theme).style.paragraph.line_height);
+    try std.testing.expectEqual(28, parseWithTheme("text-sm/7", &theme).style.paragraph.line_height);
 }
