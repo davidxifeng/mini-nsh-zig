@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+// Private input messages. The id is the mounted cell, with no payload.
+enum { NshKeepCell = 253, NshReleaseCell = 254 };
 // Copied by value into the engine queue. Kind matches ops.Press.Kind.
 enum { NshActivate, NshDown, NshUp, NshHold };
 typedef struct {

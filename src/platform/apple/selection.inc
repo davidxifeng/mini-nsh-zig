@@ -28,6 +28,7 @@ static NSString *selection_string(NshHostView *v) {
 @interface NshSelectionPart : NSObject
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic) NSRect box;
+@property(nonatomic) uint32_t cell;
 @property(nonatomic) NSRange range;
 @end
 @implementation NshSelectionPart
@@ -41,6 +42,13 @@ static void selection_collect(NSView *v, NshHostView *area, NSMutableArray *part
             if (selection_area(host) == area) {
                 NshSelectionPart *part = [NshSelectionPart new];
                 part.host = host;
+                NshHostView *child = host;
+                for (NSView *p = host.superview; p; p = p.superview) {
+                    if (![p isKindOfClass:NshHostView.class]) continue;
+                    NshHostView *parent = (NshHostView *)p;
+                    if (parent.tagKind == 6) { part.cell = child.nodeId; break; }
+                    child = parent;
+                }
                 part.box = [host convertRect:host.contentRect toView:area];
                 [parts addObject:part];
             }
@@ -163,6 +171,7 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
 @property(nonatomic,copy) NSString *document;
 @property(nonatomic,strong) NSMutableArray<CAShapeLayer *> *marks;
 @property(nonatomic) NSUInteger anchor, focus;
+@property(nonatomic) uint32_t keptStart, keptEnd;
 @property(nonatomic) BOOL tracking, dirty;
 @property(nonatomic,copy) NSDictionary *reported;
 - (void)report;
@@ -189,7 +198,23 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
     for (CALayer *mark in self.marks) [mark removeFromSuperlayer];
     [self.marks removeAllObjects];
 }
+// Send only endpoint changes, including for selectable areas without JS listeners.
+- (void)keepStart:(uint32_t)start end:(uint32_t)end {
+    if (start == self.keptStart && end == self.keptEnd) return;
+    NshMacSurface *s = self.area.surfacePtr;
+    if (s && s->on_input) {
+        uint32_t before[] = {self.keptStart,self.keptEnd}, after[] = {start,end};
+        for (int i=0; i<2; ++i) {
+            if (before[i] == after[i]) continue;
+            if (before[i]) s->on_input(s->userdata,before[i],NULL,0,NshReleaseCell);
+            if (after[i]) s->on_input(s->userdata,after[i],NULL,0,NshKeepCell);
+        }
+    }
+    self.keptStart = start;
+    self.keptEnd = end;
+}
 - (void)clear {
+    [self keepStart:0 end:0];
     [self unpaint];
     self.tracking = self.dirty = NO;
     self.pressTarget = nil;
@@ -277,16 +302,27 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
     [self unpaint];
     self.anchor = MIN(a,self.document.length);
     self.focus = MIN(b,self.document.length);
-    if (self.anchor == self.focus) { [self report]; return; }
+    if (self.anchor == self.focus) {
+        uint32_t cell = 0;
+        if (self.tracking) for (NshSelectionPart *part in self.parts) {
+            if (part.range.location <= self.anchor && self.anchor <= NSMaxRange(part.range)) { cell = part.cell; break; }
+        }
+        [self keepStart:cell end:0];
+        [self report];
+        return;
+    }
     // Selection boundaries must never split a surrogate pair or a grapheme.
     NSRange whole = [self.document rangeOfComposedCharacterSequencesForRange:self.range];
     BOOL reverse = self.anchor > self.focus;
     self.anchor = reverse ? NSMaxRange(whole) : whole.location;
     self.focus = reverse ? whole.location : NSMaxRange(whole);
+    NshSelectionPart *first = nil, *last = nil;
     for (NshSelectionPart *part in self.parts) {
         NSRange r = NSIntersectionRange(part.range,self.range);
         NshHostView *v = part.host;
         if (!r.length || !v) continue;
+        if (!first) first = part;
+        last = part;
         r.location -= part.range.location;
         if (v.richView.selectable) {
             v.richView.selectedRange = r;
@@ -309,7 +345,19 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
         if (!self.marks) self.marks = [NSMutableArray array];
         [self.marks addObject:mark];
     }
+    [self keepStart:first.cell end:last.cell == first.cell ? 0 : last.cell];
     [self report];
+}
+// Selection offsets are local to a mounted text, never a cell's pool position.
+- (NSUInteger)relocate:(NSUInteger)pos trailing:(BOOL)trailing in:(NSArray<NshSelectionPart *> *)parts {
+    for (NshSelectionPart *old in self.parts) {
+        if (!NSLocationInRange(trailing && pos ? pos-1 : pos,old.range)) continue;
+        for (NshSelectionPart *part in parts) {
+            if (part.host == old.host) return part.range.location + MIN(pos-old.range.location,part.range.length);
+        }
+        break;
+    }
+    return NSNotFound;
 }
 - (void)refresh {
     if (!self.dirty || !self.document) return;
@@ -318,11 +366,30 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
     if (!area.window || area.isHiddenOrHasHiddenAncestor) { [self clear]; return; }
     NSMutableArray *parts = [NSMutableArray array];
     selection_collect(area,area,parts);
+    // Recycled rows mount in pool order. Only sort a vertically disordered list.
+    NshSelectionPart *prev = nil;
+    for (NshSelectionPart *part in parts) {
+        if (prev && part.cell && prev.cell && part.cell != prev.cell && NSMaxY(part.box) <= NSMinY(prev.box)) {
+            [parts sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NshSelectionPart *a,NshSelectionPart *b) {
+                CGFloat d = NSMinY(a.box)-NSMinY(b.box);
+                return d < 0 ? NSOrderedAscending : d > 0 ? NSOrderedDescending : NSOrderedSame;
+            }];
+            break;
+        }
+        prev = part;
+    }
     NSString *next = selection_document(parts);
-    // Streaming appends keep the range. A recycled row must not inherit it.
-    if (self.document.length && ![next hasPrefix:self.document]) { [self clear]; return; }
-    for (NSUInteger i = 0; i < self.parts.count; i++) {
-        if (i >= parts.count || self.parts[i].host != ((NshSelectionPart *)parts[i]).host) { [self clear]; return; }
+    if (self.keptStart || self.keptEnd) {
+        NSUInteger a = [self relocate:self.anchor trailing:self.anchor > self.focus in:parts];
+        NSUInteger b = [self relocate:self.focus trailing:self.focus > self.anchor in:parts];
+        if (a == NSNotFound || b == NSNotFound) { [self clear]; return; }
+        self.anchor = a;
+        self.focus = b;
+    } else {
+        if (self.document.length && ![next hasPrefix:self.document]) { [self clear]; return; }
+        for (NSUInteger i = 0; i < self.parts.count; i++) {
+            if (i >= parts.count || self.parts[i].host != ((NshSelectionPart *)parts[i]).host) { [self clear]; return; }
+        }
     }
     self.document = next;
     self.parts = parts;
@@ -421,6 +488,7 @@ static BOOL route_selection(NshMacSurface *s,NshHostView *root,NSEvent *event) {
     if (!sel.tracking || (event.type != NSEventTypeLeftMouseDragged && event.type != NSEventTypeLeftMouseUp)) return NO;
     if (event.type == NSEventTypeLeftMouseUp) {
         sel.tracking = NO;
+        if (sel.anchor == sel.focus) [sel keepStart:0 end:0];
         [sel report];
         NshHostView *press = sel.pressTarget;
         sel.pressTarget = nil;
@@ -457,13 +525,22 @@ static BOOL test_area_selection(NshHostView *host,uint32_t offset,NSString *expe
 }
 static BOOL test_area_action(NshHostView *host,NSDictionary *cmd) {
     for (NSString *key in cmd)
-        if (![@[@"selectionEnabled",@"selectionText",@"selectAll",@"dragText"] containsObject:key]) return NO;
+        if (![@[@"selectionEnabled",@"selectionText",@"selectAll",@"dragText",@"extendTo",@"clearSelection"] containsObject:key]) return NO;
     NSWindow *w = host.window;
     if (!w || w.isVisible || w.isKeyWindow || !host.surfacePtr || !host.surfacePtr->offscreen) return NO;
     NSResponder *before = w.firstResponder;
     NshHostView *area = host.selectableArea ? host : selection_area(host);
     NshSelection *sel = host.surfacePtr->selection;
     if (cmd[@"selectionEnabled"] && ![cmd[@"selectionEnabled"] isEqual:@(area != nil)]) return NO;
+    if (cmd[@"clearSelection"] && sel.area == area) [sel clear];
+    if (cmd[@"extendTo"]) {
+        if (!area || sel.area != area || !sel.document) return NO;
+        NSUInteger offset = [cmd[@"extendTo"] unsignedIntegerValue];
+        NshSelectionPart *target = nil;
+        for (NshSelectionPart *part in sel.parts) if (part.host == host) { target = part; break; }
+        if (!target || offset > target.range.length) return NO;
+        [sel showFrom:sel.anchor to:target.range.location+offset];
+    }
     if (cmd[@"selectAll"] || cmd[@"dragText"]) {
         sel = selection_begin(area);
         if (!sel) return NO;

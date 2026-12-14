@@ -1473,6 +1473,8 @@ declare module "nsh" {
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & ScrollLifecycle & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
+    selectable?: boolean;
+    onSelectionChange?: (event: TextSelectionEvent) => void;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     contentStyle?: StyleProp<ListContentStyle>;
     contentClass?: string;

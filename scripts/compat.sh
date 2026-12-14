@@ -113,6 +113,11 @@ run_case tests/compat/RevealRef.tsx --viewport 320x400 --reduce-motion off \
   --press-id side --expect-layer "strip offsetX 100" --press-id align --expect-layer "strip offsetX 135" \
   --press-id zoomed --expect-layer "zoom offsetY 100" \
   --reduce-motion on --press-id end --press-id animate --expect-layer "outer offsetY 160" --expect-layer "inner offsetY 160"
+run_case tests/compat/ListSelection.tsx --viewport 300x240 --select-text 'k1 1 🌸' --expect-text 'k1/1/k1/3' \
+  --editor 'k0 {"extendTo":0}' --expect-text 'k1/1/k0/0' --editor 'list {"selectionText":"A🌸\nA"}' \
+  --scroll-id 'list 1500' --editor 'k51 {"extendTo":5}' --expect-text 'k1/1/k51/5' \
+  --scroll-id 'list 2400' --expect-id k1 --expect-id k51 --expect-no-id k0 --expect-no-id k50 \
+  --editor 'list {"clearSelection":true}' --expect-text clear --expect-no-id k1 --expect-no-id k51
 run_case tests/compat/SelectionEvents.tsx --viewport 240x240 \
   --expect-text idle --select-text $'card 1 🌸\nbe' --expect-text "1 🌸/be 1 row10@1 row11@2 true false" \
   --select-text $'card 1 🌸\nbe' --expect-text "1 🌸/be 1 row10@1 row11@2 true false" \
@@ -2521,6 +2526,13 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-native-props 'missing null' --native-event 'wifi change {"checked":true}' --expect-text on \
     --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true,"title":"Wi-Fi"}}' \
     --press Untitle --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true}}'
+  run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/selection-items/App.tsx" --viewport 420x650 \
+    --select-text 'transcript 23 tests' --expect-text 'Ends: b@4 b@9 "tests"' \
+    --select-text 'transcript 51 Second para.' --expect-text 'Ends: c@13 c@25 "Second para."' --expect-text 'Start: 51'
+  run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/selection-items/Long.tsx" --viewport 420x620 \
+    --select-text 'text-r1 4 1 of' --scroll-id 'list 1500' --expect-id text-r48 --expect-id text-r1 \
+    --editor 'text-r48 {"extendTo":4}' --expect-text 'Ends: r1@4 r48@4' \
+    --editor 'text-r48 {"clearSelection":true}' --expect-no-id text-r1
   run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/wheel/App.tsx" --viewport 400x300 \
     --wheel-id 'pad notch 0 40' --expect-text 'turned 40' --expect-text 'zoom 100' \
     --wheel-id 'pad notch 0 -120 ctrl' --expect-text 'zoom 110' --expect-text 'turned 40'

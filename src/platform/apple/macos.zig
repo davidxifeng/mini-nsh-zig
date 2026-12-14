@@ -1612,6 +1612,10 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
             if (self.offscreen) self.test_surface_events = true;
+            if (kind == 253 or kind == 254) { // NshKeepCell, NshReleaseCell
+                eng.postSurfaceEvent(self.generation, .{ .keep_selection = .{ .cell = node_id, .keep = kind == 253 } });
+                return;
+            }
             const action: ?ops.InputAction = switch (kind) {
                 0 => null,
                 1 => .submit,

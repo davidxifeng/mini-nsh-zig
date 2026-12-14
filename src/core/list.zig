@@ -38,6 +38,7 @@ pub const ListCell = struct {
     dirty: bool = true,
     just_repositioned: bool = false,
     hidden: bool = true,
+    selection_holds: u8 = 0,
     last_hidden_emitted: ?bool = null,
     sticky: ?Sticky = null,
 
@@ -99,6 +100,8 @@ pub const ListState = struct {
     sticky_offset: f32 = 0,
     sticky_binding: u32 = 0,
     pinned: ?u32 = null,
+    selected_cells: u32 = 0,
+    release_cells: bool = false,
     column_anchor: ?u32 = null,
     measured_rows: std.ArrayList(f32) = .empty,
     variable: bool = false,
@@ -682,9 +685,25 @@ pub const ListState = struct {
         return .{ .owner = if (self.outer) |outer| outer.owner else owner, .binding = self.sticky_binding, .horizontal = @intFromBool(self.horizontal), .base = base, .start = start, .end = end };
     }
 
+    // An endpoint can belong to a nested list. Count the two ends
+    // independently so moving one never recycles the other's parent.
+    pub fn keepSelection(self: *ListState, slot: u32, keep: bool) void {
+        const cell = &self.cells.items[slot];
+        if (keep) {
+            if (cell.selection_holds == 0) self.selected_cells += 1;
+            cell.selection_holds +|= 1;
+        } else if (cell.selection_holds > 0) {
+            cell.selection_holds -= 1;
+            if (cell.selection_holds == 0) {
+                self.selected_cells -= 1;
+                self.release_cells = true;
+            }
+        }
+    }
+
     pub fn windowChanged(self: *const ListState) bool {
         const win = self.computeWindow();
-        return !std.meta.eql(self.window, win) or self.outsideHeader(win) != self.pinned;
+        return self.release_cells or !std.meta.eql(self.window, win) or self.outsideHeader(win) != self.pinned;
     }
 
     // Reconcile the pool in O(pool + window), independent of the dataset.
@@ -697,16 +716,19 @@ pub const ListState = struct {
     ) !bool {
         const win = self.computeWindow();
         const extra = self.outsideHeader(win);
-        if (std.meta.eql(self.window, win) and extra == self.pinned) return false;
+        if (!self.release_cells and std.meta.eql(self.window, win) and extra == self.pinned) return false;
         const count = win.end - win.start + @as(u32, @intFromBool(extra != null));
         try self.occupied.resize(alloc, count);
-        try self.cells.ensureTotalCapacity(alloc, count);
-        try out_binds.ensureUnusedCapacity(alloc, count);
+        try self.cells.ensureTotalCapacity(alloc, count + self.selected_cells);
+        try out_binds.ensureUnusedCapacity(alloc, count + self.selected_cells);
+        self.release_cells = false;
         @memset(self.occupied.items, false);
         for (self.cells.items) |*cell| {
             const idx = cell.last_bound_index orelse continue;
             if (idx == extra or (idx >= win.start and idx < win.end)) {
                 self.occupied.items[if (idx == extra) count - 1 else idx - win.start] = true;
+                if (cell.bound_index == null) cell.bind(list_id, idx, out_binds);
+            } else if (cell.selection_holds != 0 and idx < self.item_count) {
                 if (cell.bound_index == null) cell.bind(list_id, idx, out_binds);
             } else {
                 cell.bound_index = null;

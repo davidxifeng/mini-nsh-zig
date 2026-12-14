@@ -51,6 +51,7 @@ pub const UiEvent = union(enum) {
     hover: struct { id: ops.NodeId, entered: bool },
     focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
+    keep_selection: struct { cell: u32, keep: bool },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll_signal: ops.ScrollSignal,
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32, offset_x: f32 = 0, scale: f32 = 1, content_height: ?f32 = null },
@@ -930,6 +931,7 @@ pub const Engine = struct {
             .input_paste => |paste| {
                 if (self.core.input_paste) |hook| hook.run(hook.ptr, paste.id, paste.packet.data);
             },
+            .keep_selection => |e| self.core.keepSelection(e.cell, e.keep),
             .input_change => |ic| {
                 if (ic.action) |action| {
                     if (self.core.input_action) |hook| hook.run(hook.ptr, ic.id, action, ic.text);

@@ -1203,6 +1203,23 @@ pub const Core = struct {
         self.interaction_dirty = true;
     }
 
+    pub fn keepSelection(self: *Core, cell_id: u32, keep: bool) void {
+        var id = cell_id;
+        while (self.getNode(id)) |node| {
+            const parent = node.parent orelse break;
+            if (node.list_slot) |slot| {
+                const owner = self.getNode(parent) orelse break;
+                if (owner.list_state) |ls| {
+                    if (slot < ls.cells.items.len and ls.cells.items[slot].node_id == id) {
+                        ls.keepSelection(slot, keep);
+                        if (ls.release_cells) self.list_cells_dirty = true;
+                    }
+                }
+            }
+            id = parent;
+        }
+    }
+
     pub fn getNode(self: *const Core, id: ops.NodeId) ?*const Node {
         if (id >= self.slots.items.len) return null;
         return if (self.slots.items[id]) |*n| n else null;

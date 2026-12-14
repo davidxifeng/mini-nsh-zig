@@ -1263,7 +1263,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (!v) {
         NshHostView *host = s->views[@(node_id)];
         if (host.textField) return test_input(host,cmd);
-        if (cmd[@"selectionText"] || cmd[@"selectionEnabled"] || cmd[@"selectAll"] || cmd[@"dragText"])
+        if (cmd[@"selectionText"] || cmd[@"selectionEnabled"] || cmd[@"selectAll"] || cmd[@"dragText"] || cmd[@"extendTo"] || cmd[@"clearSelection"])
             return test_area_action(host,cmd);
         NSTextView *text = first_text_view(host);
         if (![text isKindOfClass:NshRichView.class]) return false;
