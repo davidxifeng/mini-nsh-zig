@@ -30,9 +30,11 @@ pub fn build(b: *std.Build) void {
     check_types.setName("Check TypeScript declarations (run zig build types to update)");
     b.step("check-types", "Check generated TypeScript declarations").dependOn(&check_types.step);
 
+    const tsan = b.option(bool, "tsan", "Instrument the native app and Apple shims with ThreadSanitizer") orelse false;
     const host = b.graph.host.result;
     // Keep local packages runnable on earlier Macs of the same architecture.
-    const target = b.standardTargetOptions(.{ .default_target = if (host.os.tag == .macos) .{
+    // Zig's Darwin sanitizer runtime needs native system headers.
+    const target = b.standardTargetOptions(.{ .default_target = if (host.os.tag == .macos and !tsan) .{
         .cpu_arch = host.cpu.arch,
         .cpu_model = .baseline,
         .os_tag = .macos,
@@ -249,6 +251,12 @@ pub fn build(b: *std.Build) void {
             mod.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
             mod.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
             mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+        }
+    }
+
+    if (tsan) {
+        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, compiler_mod, core_mod, exe_mod, test_mod }) |mod| {
+            mod.sanitize_thread = true;
         }
     }
 
