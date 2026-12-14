@@ -38,6 +38,22 @@ stored.run(insertText("x"));
 check(runs(stored)==="a|xbold|b" && stored.selection.head===3,"stored mark");
 stored.dispose();
 
+// An edit in the middle changes both document and native offsets of
+// later paragraphs. Preview must leave them alone.
+const blocks=createRichEditor({content:["ab","cd","ef"].map(s=>({type:"paragraph",content:[text(s)]})),
+  plugins:[history({})]});
+blocks.run(setTextSelection(6));
+const old=blocks.getText();
+check(blocks.can(insertText("😀")) && blocks.getText()===old && blocks.resolve(10).start===9,"preview offsets");
+blocks.run(insertText("😀"));
+check(blocks.getText()==="ab\nc😀d\nef" && blocks.resolve(12).start===11 &&
+  blocks.textBetween(11,13)==="ef","shift right");
+blocks.run(setTextSelection(5,9));
+blocks.run(insertText("x"));
+check(blocks.getText()==="ab\nx\nef" && blocks.resolve(9).start===8 &&
+  blocks.textBetween(8,10)==="ef","shift left");
+blocks.dispose();
+
 const e=editor(marked), status=signal("Type");
 let ref!:RichEditorRef;
 function type() {

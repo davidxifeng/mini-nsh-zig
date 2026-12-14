@@ -132,9 +132,44 @@ function richIndex(doc,session) {
     if (entry) entry.end = pos-1;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  const result = {rows,containers,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  const flat = !session.tableOptions && !atoms.size && rows.length === doc.content.length &&
+    rows.every(r => r.parent === doc);
+  const result = {rows,containers,atoms,byKey,byPos,size:pos,flat,
+    hasLists:!flat && rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),
+    get text() { return this.joined ??= rows.map(r => r.text).join("\n"); }
+  };
   if (session.tableOptions) richProjection(result);
   return result;
+}
+// For edits within one top-level textblock, keep the private row and
+// container index. Update it only after filters accept the transaction.
+// Pending transactions and command drafts must not mutate a shared index.
+function richUpdateRow(index,doc,row) {
+  const {containers,rows} = index, node = doc.content[row.index];
+  const extent = containers.get(row.node);
+  containers.delete(row.node);
+  containers.set(node,extent);
+  let text = "";
+  for (const n of node.content ?? []) text += n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "\ufffc";
+  const delta = text.length-row.text.length;
+  row.node = node;
+  row.text = text;
+  row.to += delta;
+  extent.end += delta;
+  index.size += delta;
+  index.joined = undefined;
+  for (const r of rows) {
+    const entry = containers.get(r.node);
+    entry.parent = r.parent = doc;
+    if (delta && r.index > row.index) {
+      r.from += delta;
+      r.to += delta;
+      r.offset += delta;
+      entry.pos += delta;
+      entry.end += delta;
+    }
+  }
+  return index;
 }
 function richRowIndex(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -800,7 +835,7 @@ export class RichEditorSession {
     const {type,name,attrs} = cmd, {rows,size} = this.index;
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
-    let pop, push, prepared;
+    let pop, push, prepared, editedRow;
     if (this.custom && Object.hasOwn(this.custom,type)) {
       const custom = this.custom[type];
       if (this.resolving?.has(type)) throw TypeError("Recursive command "+type);
@@ -1066,6 +1101,8 @@ export class RichEditorSession {
           }
         }
         selection = richSelection(cursor);
+        if (a === b && blocks.length === 1 && this.index.flat && !this.group && !this.dispatcher &&
+            richTextBlock(blocks[0])) editedRow = a;
       } else if (type === "toggleNode" || type === "setBlockType") {
         const off = type === "toggleNode" && this.isActive(name,attrs);
         const target = off ? cmd.fallback : name;
@@ -1097,7 +1134,11 @@ export class RichEditorSession {
         }
       } else throw TypeError("Unknown command "+type);
       if (!changes.size && !stored) return false;
-      doc = richRewrite(doc,changes);
+      if (editedRow) {
+        const content = doc.content.slice();
+        content[editedRow.index] = changes.get(editedRow.node)[0];
+        doc = {...doc,content};
+      } else doc = richRewrite(doc,changes);
     }
     if (!commit) return true;
     if (cmd.updateSelection === false) selection = this.selection;
@@ -1114,7 +1155,7 @@ export class RichEditorSession {
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
     if (!cmd.strict && !changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
+    const entry = {tr,prepared,editedRow,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
     if (changed && this.depth && !pop && tr.meta?.addToHistory !== false)
       entry.change = richHistoryChange(this,cmd,from,to,selection.head);
     if (this.dispatcher && !cmd.bypass) {
@@ -1134,7 +1175,7 @@ export class RichEditorSession {
     catch (err) { console.warn("RichEditor: dispatchTransaction threw",err); }
     return true;
   }
-  commit({tr,prepared,moved,stored,pop,push,scroll,limit,searchState,suggestion,change}) {
+  commit({tr,prepared,editedRow,moved,stored,pop,push,scroll,limit,searchState,suggestion,change}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (this.group) {
@@ -1170,6 +1211,8 @@ export class RichEditorSession {
           richQueuePatch(this.future.at(-1),step,delta);
         }
       }
+      if (!prepared && editedRow && editedRow.parent === this._doc)
+        prepared = richUpdateRow(this.index,doc,editedRow);
       this._doc = doc;
       this.index = prepared ?? richIndex(doc,this);
     }
