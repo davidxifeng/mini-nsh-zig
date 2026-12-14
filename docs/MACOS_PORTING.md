@@ -367,6 +367,66 @@ python3 scripts/bench_editor.py --rich --baseline "$previous" --runs 9
 
 Template times used 20 measured runs, list costs ten and editor costs nine per version. The template still used two operations. Steady scrolling created no nodes and emitted no mount items. The replacement tests show a lower peak RSS at each sample. The mixed timing changes do not establish a general speedup.
 
+### M4.1 macOS file delivery and scrolled table gestures
+
+Compared `3ea365c` (the runtime at `3b4d198`) with `d4c2e09` on arm64 macOS 27.0.1, Zig 0.17.1. Reference source and fixtures came from `d9266d3fc`. The separate desktop driver was `nsh 0.9.0 (24aaed6)`.
+
+**File delivery.** The old bridge preferred a missing file over its inline image. It also treated direct URL drops as ordinary JSON events and had no content reader. The comparison follows `nsh-platform-macos/src/{system,file_drop}.rs`, the picker in `nsh-core` and the host in `nsh-js`.
+
+- `14e5ceb` resolves local file references, skips Finder icons and probes readability only when a usable image competes with a file. The first nonempty representation wins. [RichPasteFiles](../tests/compat/RichPasteFiles.tsx) includes a missing URL with GIF bytes advertised as JPEG. Pasted image metadata follows the bytes.
+- `a100547` checks the target and operation again at drop. Copy takes precedence over generic. Move and link operations are rejected. An HTTP(S) link can accompany a file. [FileTransferAccess](../tests/compat/FileTransferAccess.tsx) and [RichPasteAccess](../tests/compat/RichPasteAccess.tsx) check that the VM grants read access only for exact native file paths at delivery. Hover, cancellation, neighboring paths, writes and mutations of the JS array confer no access.
+- `abba430` keeps hover free of image decoding. AppKit snapshots the selected data on drop. A serial queue per surface reads regular files and converts TIFF/BMP pictures to PNG. The main thread rechecks the surface, original view, listener and enabled state before posting the event. [FileContents](../tests/compat/FileContents.tsx) exercises retained `File` bytes, mixed drops, a sparse file one byte over 512 MiB and a target replaced while delivery is pending. With a prior enter, URL delivery runs before leave. Content delivery runs after leave. Without web links, files and pictures arrive as contents in source order. With links, local URLs stay in `uris` and images follow in `files`.
+
+Run [upstream-enabled CI](#reproduce-m4) with `NSH_ROOT=../native-shell`. The [offscreen cases](../scripts/compat.sh) use unattached pasteboard items and temporary files. The unchanged upstream `examples/gallery/tests/fixtures/rich-editor-file-drop.tsx` also checks parent fallback, composer text and the caret at offset 5. The deferred drop test joins only its surface's reader queue. An additional offscreen run queued 256 deferred picture drops with a target unmount and remount after each. After one wait the event log was still empty. A new drop delivered once with readable bytes (775 steps per loader). For the reference, run the following from this repository.
+
+```sh
+CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 mise exec -- cargo test \
+  --manifest-path ../native-shell/Cargo.toml --locked --offline -j 3 -p nsh-platform-macos --lib -- \
+  pasted_falls_back_to_inline_image_when_file_url_is_unreadable \
+  an_item_drops_its_readable_file_else_its_picture unacceptable_urls_and_plain_text_offer_no_drop \
+  a_drag_pasteboard_drops_files_and_pictures_in_order inline_pictures_win_over_their_web_links \
+  a_picture_with_no_data_of_its_first_type_drops_its_next \
+  a_drop_copies_else_makes_the_generic_operation --test-threads=1
+```
+
+All seven reference tests passed. AppKit logged `sandbox_extension_consume` permission warnings in two cases. This run does not establish signed sandbox behavior.
+
+**Scrolled tables.** `4f12ef5` follows `nsh-base/src/rich_editor/view/table.rs`. A pointer move includes the document scroll delta in the four-point threshold. A release commits the last previewed destination. It no longer looks up a different row after intervening scroll. Movement uses binary search over cached cell frames. Only a target change updates the two-point indicator, which follows scrolling and disappears on release or cancel.
+
+The comparison also exposed a 13-point jump on the first cell press. The native host automatically scrolled to the head of a text selection, which represents the entire table as one attachment. `d4c2e09` keeps the viewport fixed during cell selection synchronization. Explicit reveal requests still follow the session's scroll command. The cases run without resetting the scroll offset after a press.
+
+Open [RichTableScroll](../tests/compat/RichTableScroll.tsx) in a fresh `nsh/test` macOS host at 480 × 520 per case. Press `a1` near its top left, first scrolling the editor if specified. Find the grip by its current frame after each scroll. The installed CLI and both Zig loaders agreed on these outcomes.
+
+| Action | Result |
+| --- | --- |
+| Scroll the table right by 50, press the column grip | Menu at (16, 27), 18 × 12 |
+| Scroll the editor down 8 before pressing `a1`, press the row grip | Menu at (10, 27), 12 × 24 |
+| Hold the row grip in place, scroll the editor down 8, release | Menu at (10, 27), 12 × 24 |
+| Drag the row down 26, scroll down 26 more, release | First column reads `a2,a1,a3` |
+| Scroll right by 50, drag the visible column grip right by 86 | First column reads `b1,b2,b3` |
+
+Before the fix, dragging a row and then scrolling before release produced `a2,a3,a1`. A separate Zig replay scrolls down 26 before moving the pointer one point. This used to open a menu. It now moves the row to index 1 as predicted by the reference's document coordinates. Both Zig loaders also check preview bounds and cancellation.
+
+**Regression and cost.** The default build, 205/205 unit tests, TypeScript contract checks and upstream-enabled CI passed. The four reports identify `d4c2e09` and the same ReleaseFast executable (SHA-256 prefix `50ae7b3f5e30`). Each loader passed all 27 macOS and 225 applicable shared scripts, with four platform exclusions. Each checked 4,651 assertions in 5,755 isolated steps and again in 6,007 steps across nine galleries. Runs used headless or nonactivating offscreen hosts.
+
+For the [same-machine benchmarks](#m41-reactive-lifetimes-and-list-selection), set `$previous` to the ReleaseFast executable for `3ea365c` (SHA-256 prefix `ec9aa7294dc0`). Run the template, list, reactive and two editor commands above.
+
+| Median unless noted | `3ea365c` | `d4c2e09` |
+| --- | ---: | ---: |
+| ReleaseFast executable (bytes) | 15,189,536 | 15,222,928 |
+| 1,000-row initial mount (ms) | 23.400 | 23.185 |
+| Pool scroll median / p95 (µs) | 12 / 13 | 12 / 13 |
+| Steady scroll p95 (µs) | 1 | 1 |
+| Signal dispatch to 1,024 readers (µs) | 46 | 46.5 |
+| EditorLarge first offscreen mount (ms) | 22.612 | 22.579 |
+| Full edit TSX / NSHB peak (MiB) | 60.000 / 59.016 | 60.047 / 59.094 |
+| 512 rich edits, dispatch (ms) | 20.581 | 20.755 |
+| 16,384 branch / keyed row replacements, peak (MiB) | 21.703 / 22.109 | 21.516 / 21.953 |
+
+The CLI grew by 33,392 bytes. The template archive stayed at 36,030 bytes and two operations. Steady scrolling produced no new nodes or mount items. Effect slots stayed at 5 and 10 respectively and signal capacity stayed at 74 throughout both replacement tests. The small changes in both timing directions do not establish a general speedup.
+
+The automated comparison covers framework behavior. Signed sandbox access, physical Finder or trackpad input and focus during external drags remain unverified. Promised files via `NSFilePromiseReceiver` and embedded image extraction from WebArchive or RTF remain open. Mixed regular files currently get their content type from the filename. The upstream picker uses recognized image signatures first, so mislabeled images can still differ. The optional product adapters were outside this run.
+
 ## M4 results
 
 **M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.
