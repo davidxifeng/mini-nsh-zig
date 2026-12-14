@@ -49,11 +49,11 @@ Preserve the [M3 gate](MACOS_PORTING.md#reproduce-m3) with both loaders. Every o
 
 ### M4.1 delivery order
 
-The [latest comparison](MACOS_PORTING.md#m41-application-sdk-methods) matched all 506 probed namespace names and 1,076 declared application method names. M4.1 remains open. The 111 missing `nsh/test` methods belong to the test driver.
+The [comparison](MACOS_PORTING.md#m41-host-events-and-method-calls) matched 506 namespace names and 1,076 application method names. The 11 remaining method shape differences have specific explanations. The 111 missing `nsh/test` methods belong to the test driver. Keep M4.1 open for behavior and macOS validation.
 
-1. **SDK behavior.** Compare accepted and rejected calls, return types and stale handles for shared methods. Start with editor transactions and asynchronous resource lifetimes. Keep Web Crypto algorithm and key support explicit.
-2. **Events.** Trace forwarding through the 12 base and 17 plot components that share ten missing event names. Compare the target, coordinates and modifiers on actual macOS events. Exercise `onWheel` separately. Filter platform-only declarations before estimating work.
-3. **Resource costs.** [The memory probes](MACOS_PORTING.md#m41-process-memory) show a larger peak when importing `nsh/base` on the TSX path. Measure reuse of the compiled framework module against the current path. Check module initialization, source locations, cold launch, archive compatibility, editor latency and list work before adopting it.
+1. **Remaining macOS events.** Start with `List.onSelectionChange`. Compare anchor, focus and copied text across recycled cells and stable keys. Then handle `RichEditor.onPasteFiles` with isolated clipboard data, including oversized files, followed by `RichEditor.onTableMenu` and drag cancellation. Keep the iOS preview event out of the macOS count.
+2. **SDK behavior.** Extend [call probes](../tests/compat/SDKCalls.ts) and paired runtime cases for asynchronous resources, stale handles, cancellation and rejection order. Keep Web Crypto algorithm and key coverage explicit. Continue checking rich editor steps and typed input beyond the [transaction cases](../tests/compat/RichTransactions.tsx).
+3. **Host properties and costs.** Classify shared style, accessibility and platform properties before treating missing names as independent features. Verify wheel and focus behavior on physical hardware separately. Keep the [base module measurements](MACOS_PORTING.md#m41-precompiled-base-module) as the baseline for TSX startup, NSHB size, peak RSS and steady list work. Profile before changing module boundaries.
 
 ## Architecture commitments
 

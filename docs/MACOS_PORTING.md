@@ -102,7 +102,75 @@ The M3 comparison below uses nine alternating runs after warmup. Both tiny proje
 | First mount, TSX / NSHB | 57.531 / 56.328 | 60.234 / 55.953 |
 | Full edit, TSX / NSHB | 58.672 / 56.891 | 63.312 / 59.125 |
 
-The extra TSX peak for a single base import grew from 3.735 to 7.156 MiB. The corresponding NSHB increment grew from 1.625 to 2.250 MiB. [The module graph](../src/js/project.zig) compiles a concatenated base module even for an otherwise empty import. Compare preparing that module once with compiling it on every launch before changing its module boundaries. Preserve user source locations, side effects and bytecode compatibility.
+The extra TSX peak for a single base import grew from 3.735 to 7.156 MiB. The corresponding NSHB increment grew from 1.625 to 2.250 MiB. The [following comparison](#m41-precompiled-base-module) isolates the cost of compiling the framework on each TSX launch.
+
+### M4.1 host events and method calls
+
+On 2026-12-14 the [SDK report](PUBLIC_CONTRACTS.md) at runtime `398eaed` compares generated declarations from `nsh 0.9.0 (24aaed6)` and Zig, with the original case sources from `d9266d3fc`. The installed SDK passed the positive and negative [method probes](../tests/compat/SDKCalls.ts) before the fixes. Zig initially rejected optional arguments and accepted three incomplete calls. The updated declarations pass the probes and the project checks with and without DOM types.
+
+| Surface | Before | After |
+| --- | ---: | ---: |
+| Named component properties | 4,116 / 5,367 | 4,906 / 5,367 |
+| Component and event pairs | 1,538 / 1,845 | 1,841 / 1,845 |
+| Named event payload fields | 10,063 / 11,592 | 11,578 / 11,592 |
+| Method argument counts and broad return categories | 1,057 / 1,076 | 1,065 / 1,076 |
+
+The [call report](PUBLIC_CONTRACTS.md#declared-method-calls) groups methods by their owner and name. The 11 differences comprise nine concrete return types where the reference says `unknown` and two `FormData` overloads. Both runtimes throw `TypeError` for a filename supplied with a string value to `append` or `set`. The Zig declarations catch this earlier. Matching a category leaves actual parameter types, return values and resource lifetimes to test. The 111 missing `nsh/test` driver methods are tracked separately.
+
+- **Wheel routing** (`0b426d9`). The upstream `crates/nsh-testing/tests/testing/wheel/App.tsx` originally stopped at `NotScrollable`. Following `nsh-core/src/input.rs` and the macOS adapter, the first moving sample chooses the recipient through momentum. Discrete steps share a 200 ms latch. [WheelRouting](../tests/compat/WheelRouting.tsx) checks takeover, scroll observation, direction, modifiers and local positions. The automation injects events offscreen. Physical trackpad delivery, system gesture arbitration and real window focus remain unverified.
+- **Component hosts** (`46584e1`, `d6468b5`). The [shared forwarder](../src/js/component_host.js) follows `nsh-core/src/element/component.rs` and `nsh-js/src/components.rs`. Bind the existing node and keep the handlers owned by the control. [ComponentHost](../tests/compat/ComponentHost.tsx) and [PlotHost](../tests/compat/PlotHost.tsx) reproduce the installed SDK's resize and hover results, including the plot's internal hover updates. Only representative interactions were exercised. Native accessibility relationships such as `accessibilityControls` and `accessibilityActiveDescendant` still need implementation and validation.
+- **Remaining declarations.** The installed SDK marks `ContextMenu.onPreviewPress` as iOS only. macOS work remains for `List.onSelectionChange`, `RichEditor.onPasteFiles` and `RichEditor.onTableMenu`. These require selection across virtualized items, isolated file paste with size limits, and table handle click versus drag behavior.
+- **Transactions** (`398eaed`). The original `base-rich-editor-session` case commits inside its handler. [RichTransactions](../tests/compat/RichTransactions.tsx) also defers, replays, drops and redispatches edits. Before the fix the handler saw the live document and resetting it lost pending edits. Following `nsh-base/src/rich_editor/js/mod.rs` and `state/editor_state.rs`, keep up to 32 pending transactions per editor, deliver detached JSON and check the original document before commit. Only intercepted transactions need this serialization. The fixture passed in the installed `nsh test` and both Zig loaders. The supported JSON step is a closed `replace`. Structural edits may use an equivalent block replacement. Other step kinds, exact transformation histories and timing of native typing callbacks still need comparison.
+
+### M4.1 precompiled base module
+
+The build now prepares `nsh/base` using the vendored QuickJS compiler on the build host. It preserves line tables and omits function source as in the strip policy in `nsh-js/src/bytecode.rs`. Each runtime resolves imports and initializes its own module. NSHB still carries the module's bytes. [Archive checks](../scripts/archive_checks.py) cover shared identity across native and static imports, missing exports and stack positions. [NativeBase](../tests/compat/NativeBase.tsx) loads it without a static import.
+
+The controlled comparison uses `d6468b5` and `e522e15`, before and after precompilation with identical framework JS. Save the earlier ReleaseFast executable as `$previous`. Run the following after building the later revision on macOS 27.0.1 arm64 with Zig 0.17.1.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+python3 scripts/bench_editor.py --baseline "$previous" --memory --runs 11
+python3 scripts/tsx/lists.py "$previous"
+python3 scripts/archive_checks.py
+mise exec -- node scripts/public_contracts.cjs --json .cache/public-contracts.json --markdown docs/PUBLIC_CONTRACTS.md
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
+```
+
+Each timing and memory entry below is a median over 11 alternating fresh process runs after warmup. Wall time includes `/usr/bin/time -l`, startup and shutdown with warm OS caches. Compile times come from the CLI trace. Peak RSS values overlap.
+
+| Measurement | Before | Precompiled |
+| --- | ---: | ---: |
+| CLI bytes | 15,123,360 | 15,106,848 |
+| Large editor NSHB bytes | 540,796 | 540,796 |
+| Text plus base, TSX compile (ms) | 17.882 | 2.256 |
+| Text plus base, TSX / NSHB wall (ms) | 34.449 / 16.748 | 18.296 / 16.412 |
+| Text plus base, TSX / NSHB peak (MiB) | 25.750 / 20.469 | 21.328 / 20.516 |
+| Large editor TSX compile (ms) | 17.942 | 2.382 |
+| Large editor compile peak (MiB) | 18.703 | 13.438 |
+| Large editor first offscreen mount (ms) | 20.573 | 20.597 |
+| Full edit TSX / NSHB peak (MiB) | 63.203 / 59.062 | 60.047 / 59.031 |
+| Pooled list median / p95 (µs) | 12 / 12 | 12 / 13 |
+
+Both CLIs read each other's byte-identical editor archives and passed the fold and visible-line checks. The pooled list still created four nodes and laid out two cells per sampled move. Steady scrolling created and laid out none. The main gain is in TSX compilation. First native mount and detached archive costs changed little. The new build step adds a host tool to a cold build. Build time and physical cold-disk launches were not measured.
+
+### M4.1 regression at 398eaed
+
+The complete CI run passed on the same Mac, including 201 Zig tests, strict declaration checks, headless and offscreen controls, archive tests and the simulator build. All four replay reports identify the same runtime binary and pinned checkout. Each loader passed the [M4 matrix](#m4-results) again, covering 252 applicable cases, 5,755 isolated steps and 6,007 steps in the nine domain apps, with 4,651 assertions per loader in each mode. The four M4 platform exclusions remain. The intentional negative controls rejected the altered scripts. Application repositories were left unchanged. UI automation used headless and offscreen modes.
+
+The release at `398eaed` includes the later SDK and transaction changes. Repeat `python3 scripts/bench_editor.py --baseline "$previous" --memory --runs 9` once with the M4 release and once with the preceding M4.1 release. Each pair uses the matching nine-run medians. The final binary is 16,576 bytes larger than the preceding M4.1 build and 1,736,592 bytes smaller than M4.
+
+| Measurement | M4 | Current vs M4 | Previous M4.1 | Current vs previous |
+| --- | ---: | ---: | ---: | ---: |
+| CLI bytes | 16,859,952 | 15,123,360 | 15,106,784 | 15,123,360 |
+| Large editor NSHB bytes | 1,415,876 | 542,690 | 539,531 | 542,690 |
+| Text plus base, TSX wall (ms) | 36.959 | 18.362 | 35.378 | 18.298 |
+| Text plus base, TSX peak (MiB) | 27.406 | 21.281 | 25.844 | 21.266 |
+| Editor TSX compile (ms) | 18.155 | 2.380 | 18.953 | 2.376 |
+| First editor mount (ms) | 20.614 | 20.676 | 20.824 | 20.881 |
+| Full edit TSX / NSHB peak (MiB) | 65.641 / 61.234 | 60.312 / 59.109 | 63.250 / 59.219 | 60.250 / 59.141 |
 
 ## M4 results
 
