@@ -402,6 +402,14 @@ ln -s ../outside.txt "$paste_dir/escape"
 ln -s "selected file" "$paste_dir/alias"
 printf sample >"$paste_dir/selected file"
 printf hidden >"$paste_dir/other"
+# Probe only when the same item advertises an inline image. Keep readable
+# files, folders and icon-only entries as URLs, in pasteboard order.
+run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
+  --editor "doc {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/selected%20file\",\"type\":\"public.png\",\"data\":\"AQI=\"},{\"file\":\"file://$paste_dir/missing\",\"type\":\"public.jpeg\",\"data\":\"R0lGOA==\"},{\"file\":\"file://$paste_dir/icon\",\"type\":\"public.tiff\",\"data\":\"AQI=\"},{\"file\":\"file://$paste_dir/folder\",\"type\":\"public.png\",\"data\":\"AQI=\"},{\"file\":\"file://other.invalid/not-local\"}]}}" \
+  --expect-text "1|||file://$paste_dir/selected%20file,file://$paste_dir/icon,file://$paste_dir/folder|1|image.gif|image/gif|0||||draft" \
+  --press-id bytes --expect-text 'true:71,73,70,56' \
+  --editor 'doc {"paste":{"items":[{"images":{"public.png":"","public.jpeg":"/9j/AQ=="}}]}}' \
+  --expect-text '2||||1|image.jpg|image/jpeg|0||||draft'
 run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 \
   --editor "doc {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/other\"}]}}" \
   --press-id enable --expect-text waiting \
@@ -412,7 +420,7 @@ run_case tests/compat/RichPasteAccess.tsx --viewport 400x240 --data-dir "$paste_
   --await-native 5000 --expect-text 'scoped paths'
 test "$(cat "$paste_dir/selected file")" = sample
 run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
-  --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/sample.png","type":"public.png","data":"AQI="}]}}' \
+  --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"/9j/AQU="},{"file":"file:///tmp/sample.png","finder":true,"type":"public.png","data":"AQI="}]}}' \
   --expect-text '1|draft?|<b>img</b>|file:///tmp/sample.png|1|image.png|image/png|1|image.jpg|image/jpeg|5|draft' \
   --press-id bytes --expect-text 'true:0,0,128,255' --press-id zero \
   --editor 'doc {"paste":{"items":[{"type":"public.png","data":"AQI="}]}}' \
@@ -1606,7 +1614,7 @@ run_case tests/compat/InputArea.tsx --editor 'notes {"multiline":true,"autoCorre
   --editor 'notes {"return":"shift"}' --editor 'notes {"return":"option"}' --expect-text "wrapped lines 4 sends 1" \
   --editor 'notes {"mark":"han"}' --editor 'notes {"insert":"漢"}' \
   --editor 'notes {"expect":"A sentence that wraps in this box.\n\n\n漢"}'
-run_case tests/compat/InputPaste.tsx --editor 'paste {"paste":{"text":"桜","html":"<b>桜</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/A%20B.png","type":"public.png","data":"AQI="}]}}' \
+run_case tests/compat/InputPaste.tsx --editor 'paste {"paste":{"text":"桜","html":"<b>桜</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"/9j/AQU="},{"file":"file:///tmp/A%20B.png","finder":true,"type":"public.png","data":"AQI="}]}}' \
   --expect-text 'Log PC' --expect-input 'paste 草稿桜' --expect-text '桜|<b>桜</b>|file:///tmp/A%20B.png|1|image.png|image/png|4|1|image.jpg|image/jpeg|5' \
   --press-id read --expect-text '0,0,128,255/0,128' --press-id report \
   --editor 'paste {"paste":{"text":"hold","items":[{"type":"public.png","data":"AQI="}]}}' \

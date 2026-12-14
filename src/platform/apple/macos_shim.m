@@ -373,6 +373,7 @@ static BOOL pinch_zoom(NshHostView *,float,NSPoint,BOOL);
 static NshHostView *test_root(NshMacSurface *,uint32_t);
 #include "gestures.inc"
 #include "touch.inc"
+#include "pasteboard.inc"
 #include "file_drop.inc"
 
 // NSH measures from the upper left of the primary display in points.
