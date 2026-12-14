@@ -367,7 +367,7 @@ function richHistoryChange(session,cmd,from,to,head) {
       after[1] = last.from+last.insert;
       after.push(after[1]+gap,end+gap);
     }
-    return {time,composition,before,after,multiple:steps.length > 1};
+    return {time,composition,before,after,multiple:steps.length > 1,ops:cmd.historyOps};
   }
   if (cmd.type === "insertText" && head >= from)
     return {time,composition,before:[from,to],after:[from,head]};
@@ -382,54 +382,6 @@ function richSameGroup(prev,next,delay) {
     for (let j=0; j<b.length; j+=2)
       if (a[i] <= b[j+1] && b[j] <= a[i+1]) return true;
   return false;
-}
-
-// A snapshot describes the change from its document to the current one.
-// Adjacent typing widens one span, independent of the number of keystrokes.
-function richHistorySpan(prev,change) {
-  if (!change || change.multiple || change.before.length !== 2) return null;
-  const [from,to] = change.before, end = change.after[1];
-  if (!prev) return {from,to,end};
-  if (prev.end < from || prev.from > to) return null;
-  prev.from = Math.min(prev.from,from);
-  prev.to += Math.max(0,to-prev.end);
-  prev.end = end+Math.max(0,prev.end-to);
-  return prev;
-}
-
-// NSH maps skipped edits through history. Defer touching older documents
-// until undo/redo reaches them. Only the exposed frame on each branch needs
-// the patch, mapped into its saved coordinates. Never mutate a saved tree.
-function richQueuePatch(frame,step,delta) {
-  const span = frame?.span;
-  if (!span) return;
-  let {from,to} = step;
-  if (to <= span.from) {
-    span.from += delta;
-    span.to += delta;
-    span.end += delta;
-  } else if (from >= span.end) {
-    from += span.to-span.end;
-    to += span.to-span.end;
-  } else {
-    span.end += delta;
-    return;
-  }
-  (frame.patches ??= []).push({step:{...step,from,to},delta});
-}
-function richRestore(session,frame) {
-  if (!frame.patches) return frame;
-  const draft = Object.create(session);
-  draft._doc = frame.doc;
-  draft.selection = frame.selection;
-  draft.index = richIndex(frame.doc,draft);
-  for (const {step} of frame.patches) {
-    const {doc,selection,prepared} = richReplaceStep(draft,step);
-    draft._doc = doc;
-    draft.selection = selection;
-    draft.index = prepared;
-  }
-  return {doc:draft._doc,selection:draft.selection,prepared:draft.index};
 }
 
 export class RichEditorSession {
@@ -835,7 +787,7 @@ export class RichEditorSession {
     const {type,name,attrs} = cmd, {rows,size} = this.index;
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
-    let pop, push, prepared, editedRow;
+    let pop, push, prepared, editedRow, restore;
     if (this.custom && Object.hasOwn(this.custom,type)) {
       const custom = this.custom[type];
       if (this.resolving?.has(type)) throw TypeError("Recursive command "+type);
@@ -918,12 +870,20 @@ export class RichEditorSession {
         suggestions:this.suggestions && new Map([...this.suggestions].map(([k,e])=>[k,{...e,capture:signal(0)}])),
         plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false,group:{}
       });
+      const historyOps = this.depth && cmd.steps?.length > 1 && cmd.meta?.addToHistory !== false &&
+        cmd.steps.every(s=>s.stepType==="replace") ? [] : null;
       for (const part of cmd.commands) {
+        const before = draft._doc, size = draft.index.size;
         if (!draft.run(part)) {
           if (cmd.strict) throw Error("Cannot apply rich transaction");
           return false;
         }
+        if (historyOps && part.step) {
+          const {from,to} = part.step;
+          historyOps.push({doc:before,from,to,end:to+draft.index.size-size});
+        }
       }
+      if (historyOps) cmd = {...cmd,historyOps};
       if (commit) this.lastKey = draft.lastKey;
       if (draft.group.meta || draft.group.scroll) cmd = {...cmd,
         meta:{...cmd.meta,...draft.group.meta},scroll:cmd.scroll || draft.group.scroll};
@@ -1030,7 +990,8 @@ export class RichEditorSession {
       push = type === "undo" ? this.future : this.past;
       if (!pop.length) return false;
       if (!commit) return true;
-      ({doc,selection,prepared} = richRestore(this,pop.at(-1)));
+      restore = richRestore(this,pop.at(-1));
+      ({doc,selection,prepared} = restore);
     } else if (type === "toggleTask") {
       const item = cmd.item;
       if (item?.type !== "taskItem") return false;
@@ -1153,9 +1114,9 @@ export class RichEditorSession {
       if (count > this.characterLimit && count > this.characters()) return false;
     }
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!cmd.strict && !changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
+    if (!cmd.strict && !pop && !changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,editedRow,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
+    const entry = {tr,prepared,editedRow,moved,stored,pop,push,restore,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
     if (changed && this.depth && !pop && tr.meta?.addToHistory !== false)
       entry.change = richHistoryChange(this,cmd,from,to,selection.head);
     if (this.dispatcher && !cmd.bypass) {
@@ -1175,7 +1136,7 @@ export class RichEditorSession {
     catch (err) { console.warn("RichEditor: dispatchTransaction threw",err); }
     return true;
   }
-  commit({tr,prepared,editedRow,moved,stored,pop,push,scroll,limit,searchState,suggestion,change}) {
+  commit({tr,prepared,editedRow,moved,stored,pop,push,restore,scroll,limit,searchState,suggestion,change}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (this.group) {
@@ -1183,34 +1144,23 @@ export class RichEditorSession {
       if (scroll) this.group.scroll = true;
     }
     if (tr.meta && Object.hasOwn(tr.meta,"closeHistory$")) this.lastChange = null;
-    if (changed) {
-      if (pop) {
-        this.lastChange = null;
-        const {span,patches} = pop.pop();
-        if (patches) for (const {step,delta} of patches) richQueuePatch(pop.at(-1),step,delta);
-        push.push({doc:this._doc,selection:this.selection,
-          span:span && {from:span.from,to:span.end,end:span.to}});
-      } else if (this.depth && tr.meta?.addToHistory !== false) {
-        if (!this.past.length || !this.appending && !richSameGroup(this.lastChange,change,this.historyDelay)) {
-          this.past.push({doc:this._doc,selection:this.selection,span:richHistorySpan(null,change)});
-          if (this.past.length > this.depth) this.past.shift();
-        } else {
-          const frame = this.past.at(-1);
-          if (frame.span) frame.span = richHistorySpan(frame.span,change);
-        }
-        this.lastChange = change;
-        this.future.length = 0;
-      } else {
-        this.lastChange = null;
-        if ((this.past.length || this.future.length) && tr.steps?.length === 1 &&
-            tr.steps[0].stepType === "replace") {
-          prepared ??= richIndex(doc,this);
-          const delta = prepared.size-this.index.size;
-          const step = JSON.parse(JSON.stringify(tr.steps[0]));
-          richQueuePatch(this.past.at(-1),step,delta);
-          richQueuePatch(this.future.at(-1),step,delta);
-        }
+    if (pop) {
+      this.lastChange = null;
+      pop.pop();
+      richQueueMaps(pop.at(-1),restore.maps);
+      if (restore.reverse) push.push(restore.reverse);
+    } else if (changed && this.depth && tr.meta?.addToHistory !== false) {
+      if (!this.past.length || !this.appending && !richSameGroup(this.lastChange,change,this.historyDelay)) {
+        this.past.push({doc:this._doc,selection:this.selection,ops:[]});
+        if (this.past.length > this.depth) this.past.shift();
       }
+      richHistoryRecord(this.past.at(-1),this._doc,change);
+      this.lastChange = change;
+      this.future.length = 0;
+    } else if (changed && (this.past.length || this.future.length)) {
+      richHistorySkip(this,tr.steps);
+    }
+    if (changed) {
       if (!prepared && editedRow && editedRow.parent === this._doc)
         prepared = richUpdateRow(this.index,doc,editedRow);
       this._doc = doc;

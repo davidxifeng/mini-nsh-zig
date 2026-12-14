@@ -459,6 +459,7 @@ run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
   --editor 'doc {"paste":{"text":"A"}}' --editor 'doc {"paste":{"text":"ignored","html":"<b>B</b>"}}' \
   --press-id read --expect-text '2/ABdraft'
 run_case tests/compat/RichTyping.tsx --press Type --press Read --expect-text "typing passed" --editor 'doc {"expect":"xXy"}'
+run_case tests/compat/RichMappedHistory.tsx --expect-text "mapped 11"
 run_case tests/compat/RichHistory.tsx --expect-text "rich history passed"
 run_case tests/compat/RichRanges.tsx --press Replace --press Inspect --expect-text "ranges passed" --editor 'doc {"expect":"a😀f"}'
 run_case tests/compat/RichAround.tsx --expect-text "rich around passed"
