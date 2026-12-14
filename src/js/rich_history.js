@@ -1,9 +1,17 @@
 // Keep the ordinary undo path a persistent snapshot swap. Only a skipped
 // transaction needs remapping. Each local range refers to its pre-step
 // document, so the inverse slice can be taken lazily when popping the event.
+function richHistoryGap(step) {
+  if (step.stepType==="replaceAround")
+    return {from:step.gapFrom,to:step.gapTo,insert:step.insert,structure:step.structure};
+}
 function richHistoryRecord(frame,doc,change) {
   if (change?.ops) {
     for (const op of change.ops) frame.ops.push(op);
+    return;
+  }
+  if (change?.gap) {
+    frame.ops.push({doc,from:change.before[0],to:change.before[3],end:change.after[3],gap:change.gap});
     return;
   }
   if (!change || change.before.length !== 2 || change.multiple) {
@@ -12,7 +20,7 @@ function richHistoryRecord(frame,doc,change) {
   }
   const [from,to] = change.before, end = change.after[1];
   const prev = frame.ops.at(-1);
-  if (prev?.doc && prev.end >= from && prev.from <= to) {
+  if (prev?.doc && !prev.gap && prev.end >= from && prev.from <= to) {
     prev.from = Math.min(prev.from,from);
     prev.to += Math.max(0,to-prev.end);
     prev.end = end+Math.max(0,prev.end-to);
@@ -24,18 +32,35 @@ function richHistoryRecord(frame,doc,change) {
 function richHistoryMap(maps,start,pos,assoc) {
   let across = false, deleted = false;
   for (let i=start; i<maps.length; ++i) {
-    const {from,to,end,mirror} = maps[i];
+    let {from,to,end,mirror,gap} = maps[i];
     if (from===undefined || pos < from) continue;
     if (pos > to) { pos += end-to; continue; }
+    // The gap is retained verbatim. Map only its flanking ranges and
+    // recover offsets on the corresponding side of a mirrored step.
+    let shift=0, second=false;
+    if (gap) {
+      if (pos<=gap.from) {
+        to=gap.from;
+        end=from+gap.insert;
+      } else {
+        shift=from+gap.insert-gap.from;
+        if (pos<gap.to) { pos+=shift; continue; }
+        from=gap.to;
+        end-=shift;
+        second=true;
+      }
+    }
     if (mirror && pos !== (assoc < 0 ? from : to)) {
       i += mirror;
-      pos = maps[i].from+pos-from;
+      const undo=maps[i];
+      pos = undo.from+pos-from;
+      if (second) pos+=undo.gap.insert+undo.gap.to-undo.gap.from;
       continue;
     }
     if (pos > from && pos < to) across = true;
     if (pos !== (assoc < 0 ? from : to)) deleted = true;
     const right = from===to ? assoc>0 : pos===from ? false : pos===to || assoc>0;
-    pos = right ? end : from;
+    pos = (right ? end : from)+shift;
   }
   return {pos,across,deleted};
 }
@@ -47,12 +72,8 @@ function richHistorySkip(session,steps) {
     const {from,to,slice} = step;
     let size = -(slice?.openStart ?? 0)-(slice?.openEnd ?? 0);
     for (const node of slice?.content ?? []) size += richNodeSize(node,session.atomTypes);
-    if (step.stepType === "replace") maps.push({from,to,end:from+size});
-    if (step.stepType === "replaceAround") {
-      const shift = from+step.insert-step.gapFrom;
-      maps.push({from,to:step.gapFrom,end:from+step.insert},
-        {from:step.gapTo+shift,to:to+shift,end:step.gapTo+shift+size-step.insert});
-    }
+    const gap=richHistoryGap(step);
+    maps.push({from,to,end:from+size+(gap ? gap.to-gap.from : 0),gap});
   }
   if (session.lastChange) {
     const {after} = session.lastChange, ranges = [];
@@ -75,8 +96,8 @@ function richQueueMaps(frame,maps) {
 
 // Slice between the resolved endpoints, preserving open wrappers only
 // below their deepest shared parent. Never copy an untouched subtree.
-function richHistorySlice(session,{doc,from,to}) {
-  if (from===to) return;
+function richHistorySlice(session,{doc,from,to,gap}) {
+  if (from===to || gap && gap.from===from && gap.to===to) return;
   const source = Object.create(session);
   source._doc = doc;
   source.index = richIndex(doc,source);
@@ -92,16 +113,27 @@ function richHistorySlice(session,{doc,from,to}) {
     for (const child of parent.content ?? []) {
       if (at>=to) break;
       const end=at+richNodeSize(child,session.atomTypes);
-      if (end>from) {
-        if (from<=at && end<=to) out.push(child);
-        else if (child.type==="text") out.push({...child,text:child.text.slice(Math.max(0,from-at),to-at)});
-        else out.push({...child,content:cut(child,at+1)});
+      if (end>from && !(gap && at>=gap.from && end<=gap.to)) {
+        const overlap = gap && at<gap.to && end>gap.from;
+        if (!overlap && from<=at && end<=to) out.push(child);
+        else if (child.type==="text") {
+          const start=Math.max(0,from-at), stop=Math.min(child.text.length,to-at);
+          const text=overlap ? child.text.slice(start,Math.max(start,gap.from-at))+
+            child.text.slice(Math.max(0,gap.to-at),stop) : child.text.slice(start,stop);
+          if (text) richAppend(out,{...child,text});
+        } else out.push({...child,content:cut(child,at+1)});
       }
       at=end;
     }
     return out;
   }
   return {content:cut(left[depth].parent,base),openStart:a.depth-depth,openEnd:b.depth-depth};
+}
+
+function richInverseGap(op) {
+  const {gap,from}=op;
+  if (gap) return {from:from+gap.insert,to:from+gap.insert+gap.to-gap.from,
+    insert:gap.from-from,structure:gap.structure};
 }
 
 function richRestore(session,frame) {
@@ -111,7 +143,7 @@ function richRestore(session,frame) {
     reverse.opaque = frame.opaque;
     if (!frame.opaque) for (let i=ops.length-1; i>=0; --i) {
       const {from,to,end,format,inverse} = ops[i], doc = ops[i+1]?.doc ?? session._doc;
-      reverse.ops.push(format ? {doc,format:inverse,inverse:format} : {doc,from,to:end,end:to});
+      reverse.ops.push(format ? {doc,format:inverse,inverse:format} : {doc,from,to:end,end:to,gap:richInverseGap(ops[i])});
     }
     return {doc:frame.doc,selection,reverse};
   }
@@ -119,7 +151,7 @@ function richRestore(session,frame) {
   // As in nsh's Branch::pop_event, walk backwards, mapping each inverse
   // through subsequent steps and already applied inverses. A fully covered
   // change consumes its history event without creating a spurious redo.
-  const maps = ops.map(({from,to,end,mirror})=>({from,to,end,mirror}));
+  const maps = ops.map(({from,to,end,mirror,gap})=>({from,to,end,mirror,gap}));
   const draft = Object.create(session);
   for (let i=ops.length-1; i>=0; --i) {
     const op = ops[i];
@@ -145,17 +177,27 @@ function richRestore(session,frame) {
     const left = richHistoryMap(maps,i+1,op.from,1);
     const right = richHistoryMap(maps,i+1,op.end,-1);
     if (left.across && right.across) continue;
-    const from=left.pos, to=Math.max(from,right.pos), end=from+op.to-op.from;
+    const from=left.pos, to=Math.max(from,right.pos);
     const step={stepType:"replace",from,to,slice:richHistorySlice(session,op)};
+    let end=from+op.to-op.from;
+    const inverse=richInverseGap(op);
+    if (inverse) {
+      const gapFrom=inverse.from===op.from ? from : richHistoryMap(maps,i+1,inverse.from,-1).pos;
+      const gapTo=inverse.to===op.end ? to : richHistoryMap(maps,i+1,inverse.to,1).pos;
+      if (gapFrom<from || gapTo>to || gapTo<gapFrom) continue;
+      end+=gapTo-gapFrom-(inverse.to-inverse.from);
+      Object.assign(step,{stepType:"replaceAround",gapFrom,gapTo,insert:inverse.insert,structure:inverse.structure});
+    }
     let result;
     try { result=richReplaceStep(draft,step); }
     catch (error) {
       if (error instanceof RichFitError) continue;
       throw error;
     }
-    reverse.ops.push({doc:draft._doc,from,to,end});
+    const gap=richHistoryGap(step);
+    reverse.ops.push({doc:draft._doc,from,to,end,gap});
     maps[i].mirror = maps.length-i;
-    maps.push({from,to,end});
+    maps.push({from,to,end,gap});
     draft._doc=result.doc;
     draft.index=result.prepared;
     draft.selection=result.selection;

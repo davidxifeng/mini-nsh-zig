@@ -370,7 +370,8 @@ function richHistoryChange(session,cmd,from,to,head) {
       after[1] = last.from+last.insert;
       after.push(after[1]+gap,end+gap);
     }
-    return {time,composition,before,after,multiple:steps.length > 1,ops:cmd.historyOps};
+    return {time,composition,before,after,multiple:steps.length > 1,ops:cmd.historyOps,
+      gap:steps.length===1 ? richHistoryGap(first) : undefined};
   }
   if (cmd.type === "insertText" && head >= from)
     return {time,composition,before:[from,to],after:[from,head]};
@@ -876,8 +877,7 @@ export class RichEditorSession {
         plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false,group:{}
       });
       const historyOps = this.depth && cmd.meta?.addToHistory !== false && cmd.steps?.length &&
-        (cmd.steps.length>1 || cmd.steps[0].stepType!=="replace") &&
-        !cmd.steps.some(s=>s.stepType==="replaceAround") ? [] : null;
+        (cmd.steps.length>1 || !["replace","replaceAround"].includes(cmd.steps[0].stepType)) ? [] : null;
       for (const part of cmd.commands) {
         const before = draft._doc, size = draft.index.size;
         if (!draft.run(part)) {
@@ -888,7 +888,7 @@ export class RichEditorSession {
           historyOps.push({doc:before,format:part.step,inverse:draft.group.inverse});
         } else if (historyOps && part.step) {
           const {from,to} = part.step;
-          historyOps.push({doc:before,from,to,end:to+draft.index.size-size});
+          historyOps.push({doc:before,from,to,end:to+draft.index.size-size,gap:richHistoryGap(part.step)});
         }
       }
       if (historyOps) cmd = {...cmd,historyOps};

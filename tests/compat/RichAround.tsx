@@ -33,4 +33,22 @@ for (const step of [{...wrap,gapTo:8},{...wrap,gapFrom:2,gapTo:4},{...wrap,inser
   try {e.dispatch({steps:[step]});} catch {rejected=true;}
   check(rejected && e.getText()==="abc\ndef" && e.selection.head===2,"guard gap");
 }
+const skip=(from:number,text:string)=>({steps:[{stepType:"replace",from,to:from,
+  slice:{content:[{type:"text",text}]}}],meta:{addToHistory:false}});
+check(mixed.run(redo()),"open gap redo");
+mixed.dispatch(skip(3,"X"));
+check(mixed.run(undo()) && mixed.getText()==="abc\ndeXf\nxyz\nghi" && mixed.selection.head===10,"open gap mapped");
+check(mixed.run(redo()) && mixed.getText()==="aZXf\nxyz\nghi" && mixed.selection.head===4,"open gap replay");
+const around=createRichEditor({content:[p("abc"),p("def")],plugins:[history({})]});
+around.run(setTextSelection(7,2));
+around.dispatch({steps:[wrap]});
+around.dispatch(skip(3,"X"));
+check(around.run(undo()) && around.doc.content?.length===2 && around.getText()==="aXbc\ndef" &&
+  around.selection.anchor===8 && around.selection.head===3,"preserve insertion inside wrapped gap");
+around.dispatch(skip(8,"Y"));
+check(around.run(redo()) && around.doc.content?.[0].type==="blockquote" &&
+  around.getText()==="aXbc\ndYef" && around.selection.anchor===10 && around.selection.head===4,"redo wrapped gap");
+mid.dispatch(skip(4,"X"));
+check(mid.run(undo()) && mid.getText()==="abcXdefgh" && mid.selection.head===5,"inline gap restored");
+check(mid.run(redo()) && mid.getText()==="a(cXde)h","inline gap redone");
 mount(()=><Text>rich around passed</Text>);
