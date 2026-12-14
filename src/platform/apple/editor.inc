@@ -951,7 +951,8 @@ static void editor_fill_paths(NSArray *paths) {
             // NSTextView normalizes a reversed range. Reveal the original
             // primary head after this batch's size and fold changes settle.
             NSArray *primary = [cmd[@"selection"] lastObject];
-            if (self.window && primary.count == 2) [self apply:@{@"reveal":primary[1]}];
+            if (self.window && primary.count == 2 && ![cmd[@"preserveScroll"] boolValue])
+                [self apply:@{@"reveal":primary[1]}];
         }
     }
 }

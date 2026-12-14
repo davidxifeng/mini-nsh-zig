@@ -474,23 +474,23 @@ run_case tests/compat/RichTableMenu.tsx --viewport 480x520 --editor 'doc {"selec
   --press b1 --touch "start 17 47" --touch "move 17 73" --touch end --press-id read --expect-text "2 b2 cell" \
   --press-id lock --expect-no-id rich-editor-column-grip --expect-no-id rich-editor-row-grip
 run_case tests/compat/RichTableScroll.tsx --viewport 480x520 --editor 'doc {"selection":[0,0]}' \
-  --press a1 --editor 'doc {"scrollY":0}' --wheel-id "rich-editor-table-scroll drag 50 0" \
+  --press a1 --expect-frame "rich-editor-column-grip 44 11 24 12" --wheel-id "rich-editor-table-scroll drag 50 0" \
   --expect-frame "rich-editor-column-grip 0 11 18 12" --touch "start 25 33" --touch end \
-  --expect-text "1/7/-/0/16/27/18/12" --press a1 --editor 'doc {"scrollY":0}' \
+  --expect-text "1/7/-/0/16/27/18/12" --press a1 \
   --touch "start 17 47" --editor 'doc {"scrollY":8}' --touch end --expect-text "2/7/0/-/10/27/12/24"
 run_case tests/compat/RichTableScroll.tsx --viewport 480x520 --editor 'doc {"selection":[0,0]}' \
-  --press a1 --editor 'doc {"scrollY":0}' --touch "start 17 47" --editor 'doc {"scrollY":26}' \
+  --press a1 --touch "start 17 47" --editor 'doc {"scrollY":26}' \
   --touch "move 17 48" --expect-frame "rich-editor-table-drop 0 43 221 2" \
   --touch end --expect-no-id rich-editor-table-drop --press-id read --expect-text "0 a2,a1,a3 cell"
 run_case tests/compat/RichTableScroll.tsx --viewport 480x520 --editor 'doc {"selection":[0,0]}' \
-  --press a1 --editor 'doc {"scrollY":0}' --touch "start 17 47" --touch "move 17 73" \
+  --press a1 --touch "start 17 47" --touch "move 17 73" \
   --expect-frame "rich-editor-table-drop 0 69 221 2" --editor 'doc {"scrollY":26}' \
   --expect-frame "rich-editor-table-drop 0 43 221 2" --touch end --press-id read --expect-text "0 a2,a1,a3 cell"
 run_case tests/compat/RichTableScroll.tsx --viewport 480x520 --editor 'doc {"selection":[0,0]}' \
-  --press a1 --editor 'doc {"scrollY":0}' --wheel-id "rich-editor-table-scroll drag 50 0" \
+  --press a1 --wheel-id "rich-editor-table-scroll drag 50 0" \
   --touch "start 25 33" --touch "move 111 33" --expect-frame "rich-editor-table-drop 170 17 2 79" \
   --touch cancel --expect-no-id rich-editor-table-drop --press-id read --expect-text "0 a1,a2,a3 cell" \
-  --press a1 --editor 'doc {"scrollY":0}' --touch "start 25 33" --touch "move 111 33" \
+  --press a1 --touch "start 25 33" --touch "move 111 33" \
   --touch end --press-id read --expect-text "0 b1,b2,b3 cell"
 run_case tests/compat/RichTables.tsx --expect-text "grid passed"
 run_case tests/compat/RichBlocks.tsx --expect-text "blocks passed"

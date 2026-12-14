@@ -199,14 +199,14 @@ export function Editor(props) {
     reportSearch();
     props.onSelectionChange?.({selections:positions()});
   }
-  function select(next, native = false) {
+  function select(next, mode) {
     if (disposed || !next.length) return;
     const ranges = next.map(([a,b]) => [buffer.clamp(a),buffer.clamp(b)]);
     const changed = selection.length !== ranges.length ||
       ranges.some(([a,b],i) => selection[i][0] !== a || selection[i][1] !== b);
     selection = ranges;
     if (folds.active) folds.reveal(ranges.flat());
-    if (!native) send({selection});
+    if (mode !== "native") send(mode === "preserveScroll" ? {selection,preserveScroll:true} : {selection});
     if (changed) {
       completion?.update();
       publishSelection();
@@ -418,7 +418,7 @@ export function Editor(props) {
     else if (event.readonlyInput) adapter?.readonlyInput();
     else if (event.composing != null) adapter?.composing(event.composing);
     else if (event.edit) edit([event.edit],event.selection,true,true,event.pasting);
-    else if (event.selection) select(event.selection,true);
+    else if (event.selection) select(event.selection,"native");
   }
 
   for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onMouseEnter","onMouseMove","onMouseLeave","onMouseUp"])

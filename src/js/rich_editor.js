@@ -1486,7 +1486,9 @@ export function RichEditor(props) {
       if (tr.docChanged) host.setValue(displayed().text);
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
-      if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
+      // TextKit sees one attachment for the entire table. Revealing it
+      // on a cell press can scroll the pressed grip out from under the pointer.
+      if (a !== p[0] || h !== p[1]) host.select([[a,h]],s.type === "cell" ? "preserveScroll" : "reveal");
       if (tr.docChanged) {
         hasLists.set(index.hasLists);
         invalidate();
