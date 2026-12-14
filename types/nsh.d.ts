@@ -2861,7 +2861,7 @@ declare module "nsh/base" {
   export interface DataTableCellPosition { row:number; column:number }
   export interface DataTableCellRange { start:DataTableCellPosition; end:DataTableCellPosition }
   export interface DataTableRange { start:number; end:number }
-  export interface DataTableTarget { row?:number; column?:number }
+  export interface DataTableTarget { row?:number|null; column?:number|null }
   export interface DataTableSelection extends DataTableTarget { range?:DataTableCellRange }
   export interface DataTableContextMenu extends DataTableTarget { x:number; y:number }
   export interface DataTableColumnMove { key:string; from:number; to:number; order:string[] }

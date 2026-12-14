@@ -1,5 +1,6 @@
 // Type-only calls checked independently against both generated SDKs.
-import { Scrollbar, type DataTableRef, type DiffViewRef, type EditorRef,
+import type { List, Overlay } from "nsh";
+import { type DataTable, type RichEditor, Scrollbar, type DataTableRef, type DiffViewRef, type EditorRef,
   type RichEditorRef, type RichEditorSession } from "nsh/base";
 
 export function calls(table: DataTableRef, diff: DiffViewRef, code: EditorRef,
@@ -24,4 +25,32 @@ export function calls(table: DataTableRef, diff: DiffViewRef, code: EditorRef,
   // @ts-expect-error a wrong stream element type is still invalid
   queue.enqueue(1);
   return active;
+}
+
+type EventArg<T> = T extends (event: infer E) => void ? E : never;
+type Rich = Parameters<typeof RichEditor>[0];
+
+export function events(
+  selection: EventArg<Parameters<typeof List>[0]["onSelectionChange"]>,
+  paste: EventArg<Rich["onPasteFiles"]>,
+  menu: EventArg<Rich["onTableMenu"]>,
+  outside: EventArg<Parameters<typeof Overlay>[0]["onPressOutside"]>,
+  double: EventArg<Parameters<typeof DataTable>[0]["onDoublePress"]>,
+) {
+  const start: string | undefined = selection.anchor?.key;
+  const end: number | undefined = selection.focus?.offset;
+  const bytes: Uint8Array = paste.paste.files[0].data;
+  const size: number = paste.paste.tooLarge[0].size;
+  const width: number = menu.bounds.size.width;
+  const column: number | null | undefined = menu.column;
+  const x: number = outside.pagePosition.x;
+  const row: number | null | undefined = double.target.row;
+  const noCell: typeof double.target = {row:null,column:null};
+  // @ts-expect-error DataTable reports a nested target
+  double.row;
+  // @ts-expect-error the outside position is relative to the page
+  outside.position;
+  // @ts-expect-error oversized files have no bytes
+  paste.paste.tooLarge[0].data;
+  return [start, end, selection.text, selection.dragging, bytes, size, menu.table, width, column, x, row, noCell];
 }

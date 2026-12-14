@@ -312,7 +312,7 @@ if (args.markdown) {
   for (const id of calls.differences)
     sections.push("| "+[code(id), names(reference.methodShapes[id]), names(zig.methodShapes[id])].join(" | ")+" |");
   sections.push("", "Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for "+
-    "editor methods, table and diff selections, scrollbar themes and stream enqueue calls.");
+    "editor methods, table and diff selections, scrollbar themes, stream enqueue calls and the List, Overlay, RichEditor and DataTable event payloads.");
   const total = obj => Object.values(obj.diagnostics).reduce((n,ds)=>n+ds.length,0);
   sections.push("", "## Case diagnostics", "",
     "TypeScript "+ts.version+" checks "+Object.keys(files).length+" original case files with strict checking, "+

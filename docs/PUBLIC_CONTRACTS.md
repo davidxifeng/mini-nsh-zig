@@ -67,7 +67,7 @@ For 1076 shared application methods, 1065 have the same set of declared argument
 | `nsh/base.RichEditorSession#resolve` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#selectionRect` | `0 unknown` | `0 other` |
 
-Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for editor methods, table and diff selections, scrollbar themes and stream enqueue calls.
+Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for editor methods, table and diff selections, scrollbar themes, stream enqueue calls and the List, Overlay, RichEditor and DataTable event payloads.
 
 ## Case diagnostics
 

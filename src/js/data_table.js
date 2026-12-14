@@ -291,7 +291,7 @@ export function DataTable(props) {
       }
     } else if (enabled && props.rowSelectable!==false) choose({row:r},true);
     props.onRowPress?.({row:r,...event});
-    if (event.clicks===2) props.onDoublePress?.({target:{row:r,column:c}});
+    if (event.clicks===2) props.onDoublePress?.({target:c==null ? {row:r} : {row:r,column:c}});
   }
   function heading(c,e) {
     setFocus(true);
