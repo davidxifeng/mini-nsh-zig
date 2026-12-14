@@ -7,6 +7,7 @@ const Ticket = struct {
     group: *Group,
     task: mount.MainTask,
     next: ?*Ticket = null,
+    batch_done: bool = false,
     link: ?*?*Ticket = null,
 
     fn unlink(t: *Ticket) void {
@@ -20,6 +21,13 @@ const Ticket = struct {
         const g = t.group;
         g.lock();
         if (t.link != null) {
+            if (g.closing) {
+                // close owns all still-linked payloads, even while its mutex
+                // is dropped for another cancel. Leave this ticket for it.
+                t.batch_done = true;
+                g.releaseLocked();
+                return;
+            }
             t.unlink();
             g.running += 1;
             g.unlock();
@@ -85,6 +93,7 @@ pub fn close(g: *Group) void {
     while (g.head) |t| {
         const task = t.task;
         t.unlink();
+        if (t.batch_done) g.alloc.destroy(t);
         g.unlock();
         task.cancel();
         g.lock();
@@ -97,11 +106,17 @@ test "closing a plugin cancels unpublished and submitted work exactly once befor
         calls: usize = 0,
         cancelled: usize = 0,
         closed: bool = false,
+        during_cancel: ?mount.MainTask = null,
         fn finish(ptr: *anyopaque, run: bool) callconv(.c) void {
             const s: *@This() = @ptrCast(@alignCast(ptr));
             std.debug.assert(!s.closed);
             s.calls += 1;
             if (!run) s.cancelled += 1;
+            // Model a main drain claiming another ticket while close drops the mutex.
+            if (s.during_cancel) |other| {
+                s.during_cancel = null;
+                other.finish(other.ptr, true);
+            }
         }
     };
     const a = std.testing.allocator;
@@ -109,12 +124,13 @@ test "closing a plugin cancels unpublished and submitted work exactly once befor
     var q: std.ArrayList(mount.MainTask) = .empty;
     defer q.deinit(a);
     var s = State{};
-    for (0..3) |_| try enqueue(&slot, a, &q, .{ .ptr = &s, .finish = State.finish });
+    for (0..4) |_| try enqueue(&slot, a, &q, .{ .ptr = &s, .finish = State.finish });
     q.items[1].finish(q.items[1].ptr, true);
+    s.during_cancel = q.items[2];
     slot.?.close();
     s.closed = true;
     q.items[0].cancel();
-    q.items[2].finish(q.items[2].ptr, true);
-    try std.testing.expectEqual(3, s.calls);
-    try std.testing.expectEqual(2, s.cancelled);
+    q.items[3].finish(q.items[3].ptr, true);
+    try std.testing.expectEqual(4, s.calls);
+    try std.testing.expectEqual(3, s.cancelled);
 }
