@@ -42,7 +42,7 @@ pub fn build(b: *std.Build) void {
     const strip_opt = b.option(
         bool,
         "strip",
-        "Strip DWARF debug info from executables (default: true for ReleaseFast/ReleaseSmall)",
+        "Strip DWARF and macOS executable local symbols (default: true for ReleaseFast/ReleaseSmall)",
     ) orelse release_default_strip;
     const test_strip_opt = b.option(
         bool,
@@ -211,7 +211,16 @@ pub fn build(b: *std.Build) void {
     if (!skip_cargo) {
         exe.step.dependOn(&cargo_taffy.step);
     }
-    b.installArtifact(exe);
+    if (strip_opt and target.result.os.tag == .macos and @import("builtin").os.tag == .macos) {
+        // Zig suppresses DWARF but retains Mach-O local symbols. Strip a copy
+        // for distribution, leaving the linker output and public exports intact.
+        const strip = b.addSystemCommand(&.{ "xcrun", "strip", "-x", "-o" });
+        const stripped = strip.addOutputFileArg("mini-nsh-zig");
+        strip.addFileArg(exe.getEmittedBin());
+        b.getInstallStep().dependOn(&b.addInstallBinFile(stripped, "mini-nsh-zig").step);
+    } else {
+        b.installArtifact(exe);
+    }
 
     const run_exe = b.addRunArtifact(exe);
     run_exe.step.dependOn(b.getInstallStep());
