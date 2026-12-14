@@ -1,5 +1,5 @@
 // Loaded on first use. Network events arrive in batches on the engine thread.
-((forms, sockets, events) => function(transport, assetFetch, parse, uuid, trace) {
+((forms, sockets, events, createStreams) => function(transport, assetFetch, parse, uuid, trace) {
   "use strict";
   const internal = Symbol();
   const encoder = new TextEncoder();
@@ -210,7 +210,7 @@
         if (!entry.streams.size) { transport(id, payload.length); return; }
         // A clone has independent mutable bytes. Only one branch returns
         // credit, so a slow clone cannot stall a reader using the original.
-        const credit = {id};
+        const credit = {id, length:payload.length};
         let n = entry.streams.size;
         for (const handle of entry.streams) {
           const stream = handle.ref.deref();
@@ -225,214 +225,11 @@
     }
   }
 
-  class ByteStream {
-    #entry;
-    #handle;
-    #blob;
-    #position = 0;
-    #queue = [];
-    #offset = 0;
-    #reads = [];
-    #reader;
-    #done = false;
-    #error;
-    #pulling = false;
-    #pullAgain = false;
-    used = false;
-    constructor(entry, blob) {
-      this.#blob = blob;
-      this.#entry = entry;
-      if (entry) {
-        const handle = this.#handle = {ref:new WeakRef(this)};
-        entry.streams.add(handle);
-        forgotten.register(this,{id:entry.id,handle},handle);
-      }
-    }
-    get locked() { return !!this.#reader; }
-    takeBlob() {
-      if (this.used || this.locked) throw TypeError("body already consumed");
-      if (this.#blob) {
-        this.used = this.#done = true;
-        const blob = this.#blob;
-        this.#blob = undefined;
-        return blob;
-      }
-    }
-    push(part) {
-      if (this.#done) throw TypeError("stream closed");
-      if (this.#reads.length) {
-        this.#reads.shift().resolve(this.#take(part));
-        if (this.#reads.length) this.#requestPull();
-      }
-      else this.#queue.push(part);
-      if (this.#handle && !this.#reads.length) this.#handle.waiting = null;
-    }
-    #take(part) {
-      if (part.credit?.id) {
-        transport(part.credit.id,part.bytes.length);
-        part.credit.id = 0;
-      }
-      return {value:part.bytes, done:false};
-    }
-    finish(error) {
-      if (this.#done) return;
-      this.pull = this.oncancel = this.started = undefined;
-      if (this.#handle) {
-        this.#handle.waiting = null;
-        forgotten.unregister(this.#handle);
-      }
-      this.#entry = null;
-      this.#done = true;
-      this.#error = error;
-      if (error !== undefined) { this.#queue = []; this.#offset = 0; }
-      for (const read of this.#reads) error === undefined ? read.resolve({done:true}) : read.reject(error);
-      this.#reads = [];
-    }
-    fork() {
-      if (this.used || this.locked) throw TypeError("body already consumed");
-      const copy = new ByteStream(this.#entry,this.#blob);
-      for (let i = this.#offset; i < this.#queue.length; i++) {
-        const part = this.#queue[i];
-        copy.push({bytes:part.bytes.slice(),credit:part.credit});
-      }
-      if (this.#done) copy.finish(this.#error);
-      return copy;
-    }
-    #requestPull() {
-      if (!this.pull || this.#done || !this.#reads.length) return;
-      if (this.#pulling) { this.#pullAgain = true; return; }
-      this.#pulling = true;
-      // Wait for start and serialize pulls even if enqueue resolves a read
-      // before an async producer has finished handling it.
-      this.started.then(() => {
-        if (!this.#done && this.#reads.length) return this.pull();
-      }).then(() => {
-        this.#pulling = false;
-        if (this.#pullAgain) {
-          this.#pullAgain = false;
-          this.#requestPull();
-        }
-      }, error => { if (!this.#done) this.finish(error); });
-    }
-    async #read(reader) {
-      if (reader !== this.#reader) throw TypeError("reader released");
-      this.used = true;
-      if (this.#error !== undefined) throw this.#error;
-      if (this.#blob) {
-        const start = this.#position;
-        if (start === this.#blob.size) return {done:true};
-        this.#position = Math.min(start + 65536,this.#blob.size);
-        return {value:await this.#blob.slice(start,this.#position).bytes(),done:false};
-      }
-      if (this.#offset < this.#queue.length) {
-        const part = this.#queue[this.#offset];
-        this.#queue[this.#offset++] = null;
-        if (this.#offset === this.#queue.length) { this.#queue = []; this.#offset = 0; }
-        return this.#take(part);
-      }
-      if (this.#done) return {done:true};
-      if (this.#handle) this.#handle.waiting = this;
-      return new Promise((resolve,reject) => {
-        this.#reads.push({resolve,reject});
-        this.#requestPull();
-      });
-    }
-    getReader() {
-      if (this.locked) throw TypeError("stream locked");
-      const reader = {
-        read: () => this.#read(reader),
-        cancel: reason => this.#cancel(reader,reason),
-        releaseLock: () => {
-          if (reader !== this.#reader) return;
-          this.#reader = undefined;
-          if (this.#handle) this.#handle.waiting = null;
-          for (const read of this.#reads) read.reject(TypeError("reader released"));
-          this.#reads = [];
-        },
-      };
-      return this.#reader = reader;
-    }
-    async #cancel(reader,reason) {
-      if (reader !== this.#reader) throw TypeError("stream locked or reader released");
-      this.used = true;
-      if (this.#error !== undefined) throw this.#error;
-      const cancel = !this.#done && this.oncancel;
-      this.#queue = [];
-      this.#blob = undefined;
-      const entry = this.#entry;
-      if (entry) detach({id:entry.id, handle:this.#handle});
-      this.finish();
-      if (cancel) return cancel(reason);
-    }
-    cancel(reason) { return this.#cancel(undefined,reason); }
-    async *[Symbol.asyncIterator]() {
-      const reader = this.getReader();
-      try {
-        for (;;) {
-          const part = await reader.read();
-          if (part.done) return;
-          yield part.value;
-        }
-      } finally {
-        if (!this.#done) await reader.cancel();
-        reader.releaseLock();
-      }
-    }
-  }
+  const streams = createStreams(transport,forgotten,detach);
+  const {ByteStream,ReadableStream,forkBody} = streams;
 
-  class ReadableStream extends ByteStream {
-    constructor(source = {}) {
-      super();
-      this.oncancel = source.cancel?.bind(source);
-      const controller = {
-        enqueue: value => this.push({bytes:value}),
-        close: () => this.finish(),
-        error: e => this.finish(e),
-      };
-      if (source.pull) this.pull = () => source.pull(controller);
-      const started = Promise.resolve(source.start?.(controller)).catch(controller.error);
-      if (this.pull) this.started = started;
-    }
-  }
-  // A JS producer has only one pull algorithm. Both cloned bodies share
-  // the in-flight read but own their bytes and cancellation independently.
-  function forkBody(owner) {
-    const source = owner.body;
-    if (!(source instanceof ReadableStream)) return source?.fork() ?? null;
-    if (source.used || source.locked) throw TypeError("body already consumed");
-    const reader = source.getReader();
-    const outputs = [], reasons = [];
-    let pending;
-    function branch(i) {
-      return new ReadableStream({
-        start(controller) { outputs[i] = controller; },
-        pull() {
-          return pending ??= reader.read().then(({done,value}) => {
-            pending = null;
-            if (done) {
-              reader.releaseLock();
-              for (const output of outputs) output?.close();
-            } else {
-              outputs[0]?.enqueue(outputs[1] && value instanceof Uint8Array ? value.slice() : value);
-              outputs[1]?.enqueue(value);
-            }
-          }, error => {
-            reader.releaseLock();
-            for (const output of outputs) output?.error(error);
-          });
-        },
-        cancel(reason) {
-          reasons[i] = reason;
-          outputs[i] = null;
-          if (!outputs[1-i]) return reader.cancel(reasons).finally(() => reader.releaseLock());
-        }
-      });
-    }
-    owner.body = branch(0);
-    return branch(1);
-  }
   function bodyFor(input, headers) {
-    if (input == null || input instanceof ByteStream) return input ?? null;
+    if (input == null || input instanceof ReadableStream) return input ?? null;
     if (input instanceof FormData) {
       const {blob,type} = multipart(input);
       headers.set("content-type",type);
@@ -462,7 +259,7 @@
   async function readBytes(owner,progress) {
     if (owner.bodyUsed) throw TypeError("body already consumed");
     if (!owner.body) return new Uint8Array();
-    const blob = owner.body.takeBlob();
+    const blob = owner.body.takeBlob?.();
     if (blob) return blob.bytes();
     let size = 0;
     const parts = [];
@@ -486,7 +283,7 @@
     async json() { return JSON.parse(await this.text()); }
     async formData() { return parseForm(this.headers.get("content-type") ?? "",await this.bytes()); }
     async blob() {
-      return this.body?.takeBlob() ?? new Blob([await this.bytes()],{type:this.headers.get("content-type") ?? ""});
+      return this.body?.takeBlob?.() ?? new Blob([await this.bytes()],{type:this.headers.get("content-type") ?? ""});
     }
   }
 
@@ -505,9 +302,9 @@
       this.redirect = init.redirect ?? prev?.redirect ?? "follow";
       if (!["follow","error","manual"].includes(this.redirect)) throw TypeError("invalid redirect mode");
       if (init.duplex !== undefined && init.duplex !== "half") throw TypeError("Invalid duplex mode");
-      if (init.body instanceof ByteStream && init.duplex !== "half")
+      if (init.body instanceof ReadableStream && init.duplex !== "half")
         throw TypeError('A ReadableStream body needs duplex: "half"');
-      this[internal] = init.body != null ? init.body instanceof ByteStream : !!prev?.[internal];
+      this[internal] = init.body != null ? init.body instanceof ReadableStream : !!prev?.[internal];
       this.body = init.body != null ? bodyFor(init.body,this.headers) : prev ? forkBody(prev) : null;
       if (this.body && ["GET","HEAD"].includes(this.method)) throw TypeError("unexpected request body");
     }
@@ -592,7 +389,7 @@
       }, true);
     });
   }
-  return {fetchStats, readBytes, URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
+  return {...streams, fetchStats, readBytes, URL, URLSearchParams, FormData, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
     get WebSocket() { return socketApi().WebSocket; },
     get socketModule() { return socketApi(); }
   };

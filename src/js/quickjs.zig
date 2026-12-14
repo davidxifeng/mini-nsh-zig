@@ -683,7 +683,7 @@ export fn nsh_process_source(len: *usize) [*:0]const u8 {
 }
 
 export fn nsh_http_source(len: *usize) [*:0]const u8 {
-    const source = "(" ++ @embedFile("standard/http.js") ++ ")(" ++ @embedFile("standard/forms.js") ++ "," ++ @embedFile("standard/socket.js") ++ "," ++ @embedFile("standard/events.js") ++ ")";
+    const source = "(" ++ @embedFile("standard/http.js") ++ ")(" ++ @embedFile("standard/forms.js") ++ "," ++ @embedFile("standard/socket.js") ++ "," ++ @embedFile("standard/events.js") ++ "," ++ @embedFile("standard/streams.js") ++ ")";
     len.* = source.len;
     return source.ptr;
 }

@@ -2525,6 +2525,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
   # Replay the full Mac inventory. A known link error must reproduce in
   # isolation. Any other blocker, failed step or changed input breaks CI.
+  python3 scripts/test_standard_streams.py --root "$NSH_ROOT" --bin "$app"
   python3 scripts/macos_replay.py --root "$NSH_ROOT" --bin "$app" --json .cache/macos-replay.json
   python3 scripts/macos_replay.py --gallery --root "$NSH_ROOT" --bin "$app" --json .cache/macos-gallery.json
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json --gallery .cache/macos-gallery.json

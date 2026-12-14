@@ -206,7 +206,8 @@ static void trace_http(NshQjsRuntime *rt) {
 }
 
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule", "Event", "CustomEvent", "EventTarget"};
+    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule", "Event", "CustomEvent", "EventTarget",
+        "ReadableStreamDefaultReader", "ReadableStreamDefaultController", "ReadableStreamBYOBReader", "ReadableStreamBYOBRequest", "ReadableByteStreamController", "CountQueuingStrategy", "ByteLengthQueuingStrategy"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->http_api)) {
         size_t len;
@@ -244,6 +245,13 @@ static const JSCFunctionListEntry http_globals[] = {
     JS_CGETSET_MAGIC_DEF("Event", js_http_global, NULL, 13),
     JS_CGETSET_MAGIC_DEF("CustomEvent", js_http_global, NULL, 14),
     JS_CGETSET_MAGIC_DEF("EventTarget", js_http_global, NULL, 15),
+    JS_CGETSET_MAGIC_DEF("ReadableStreamDefaultReader", js_http_global, NULL, 16),
+    JS_CGETSET_MAGIC_DEF("ReadableStreamDefaultController", js_http_global, NULL, 17),
+    JS_CGETSET_MAGIC_DEF("ReadableStreamBYOBReader", js_http_global, NULL, 18),
+    JS_CGETSET_MAGIC_DEF("ReadableStreamBYOBRequest", js_http_global, NULL, 19),
+    JS_CGETSET_MAGIC_DEF("ReadableByteStreamController", js_http_global, NULL, 20),
+    JS_CGETSET_MAGIC_DEF("CountQueuingStrategy", js_http_global, NULL, 21),
+    JS_CGETSET_MAGIC_DEF("ByteLengthQueuingStrategy", js_http_global, NULL, 22),
 };
 
 static JSValue js_socket_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

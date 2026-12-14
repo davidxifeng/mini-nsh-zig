@@ -51,11 +51,12 @@ async function test() {
     return;
   }
   let pulls = 0;
+  // Suppress producer prefetch so any pull here is an explicit transport read.
   const bytes = new ReadableStream<Uint8Array>({pull(out) {
     pulls++;
     out.enqueue(new Uint8Array([7]));
     out.close();
-  }});
+  }}, {highWaterMark:0});
   const bad = await fetch(base+"/upload", {method:"POST", body:bytes}).catch(e => e);
   check(bad instanceof TypeError && pulls === 0, "duplex required");
   const deniedStream = await fetch(base+"/secret", {method:"POST", duplex:"half", body:bytes}).catch(e => e);

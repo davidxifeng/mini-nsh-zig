@@ -75,19 +75,52 @@ interface FormData {
   forEach(fn: (value: string | File, name: string, form: FormData) => void, receiver?: any): void;
 }
 declare var FormData: typeof globalThis extends {onmessage: any; FormData: infer T} ? T : {prototype: FormData; new(): FormData};
-interface NshStreamController<R> {
+interface NshStreamStrategy<R> { highWaterMark?:number; size?:(value:R) => number }
+interface CountQueuingStrategy { readonly highWaterMark:number; readonly size:(chunk:any) => number }
+interface ByteLengthQueuingStrategy { readonly highWaterMark:number; readonly size:(chunk:ArrayBufferView) => number }
+interface ReadableStreamDefaultController<R = any> {
+  readonly desiredSize: number | null;
   enqueue(chunk: R): void;
   close(): void;
-  error(reason: unknown): void;
+  error(reason?: unknown): void;
+}
+interface ReadableByteStreamController {
+  readonly desiredSize: number | null;
+  readonly byobRequest: ReadableStreamBYOBRequest | null;
+  enqueue(chunk: ArrayBufferView<ArrayBuffer>): void;
+  close(): void;
+  error(reason?: unknown): void;
+}
+interface ReadableStreamBYOBRequest {
+  readonly view: ArrayBufferView<ArrayBuffer> | null;
+  respond(bytesWritten: number): void;
+  respondWithNewView(view: ArrayBufferView<ArrayBuffer>): void;
+}
+interface ReadableStreamBYOBReader {
+  readonly closed: Promise<void>;
+  cancel(reason?:any): Promise<void>;
+  read<T extends ArrayBufferView>(view:T, options?:{min?:number}): Promise<{done:false;value:T}|{done:true;value?:T}>;
+  releaseLock(): void;
+}
+interface NshStreamSource<C> {
+  start?(controller: C): void | Promise<void>;
+  pull?(controller: C): void | Promise<void>;
+  cancel?(reason?: any): void | Promise<void>;
 }
 declare var ReadableStream: typeof globalThis extends {onmessage: any; ReadableStream: infer T} ? T : {
   prototype: ReadableStream;
-  new<R>(source?: {
-    start?(controller: NshStreamController<R>): void | Promise<void>;
-    pull?(controller: NshStreamController<R>): void | Promise<void>;
-    cancel?(reason?: any): void | Promise<void>;
-  }): ReadableStream<R>;
+  new(source: NshStreamSource<ReadableByteStreamController> & {type:"bytes"; autoAllocateChunkSize?:number},
+      strategy?:{highWaterMark?:number}): ReadableStream<Uint8Array<ArrayBuffer>>;
+  new<R=any>(source?: NshStreamSource<ReadableStreamDefaultController<R>>, strategy?:NshStreamStrategy<R>): ReadableStream<R>;
+  from<R>(input:Iterable<R>|AsyncIterable<R>):ReadableStream<Awaited<R>>;
 };
+declare var ReadableStreamDefaultController: typeof globalThis extends {onmessage:any; ReadableStreamDefaultController:infer T} ? T : {prototype:ReadableStreamDefaultController; new(token:never):ReadableStreamDefaultController};
+declare var ReadableStreamBYOBRequest: typeof globalThis extends {onmessage:any; ReadableStreamBYOBRequest:infer T} ? T : {prototype:ReadableStreamBYOBRequest; new(token:never):ReadableStreamBYOBRequest};
+declare var ReadableByteStreamController: typeof globalThis extends {onmessage:any; ReadableByteStreamController:infer T} ? T : {prototype:ReadableByteStreamController; new(token:never):ReadableByteStreamController};
+declare var ReadableStreamDefaultReader: typeof globalThis extends {onmessage:any; ReadableStreamDefaultReader:infer T} ? T : {prototype:ReadableStreamDefaultReader; new<R>(stream:ReadableStream<R>):ReadableStreamDefaultReader<R>};
+declare var ReadableStreamBYOBReader: typeof globalThis extends {onmessage:any; ReadableStreamBYOBReader:infer T} ? T : {prototype:ReadableStreamBYOBReader; new(stream:ReadableStream<Uint8Array>):ReadableStreamBYOBReader};
+declare var CountQueuingStrategy: typeof globalThis extends {onmessage:any; CountQueuingStrategy:infer T} ? T : {prototype:CountQueuingStrategy; new(init:{highWaterMark:number}):CountQueuingStrategy};
+declare var ByteLengthQueuingStrategy: typeof globalThis extends {onmessage:any; ByteLengthQueuingStrategy:infer T} ? T : {prototype:ByteLengthQueuingStrategy; new(init:{highWaterMark:number}):ByteLengthQueuingStrategy};
 interface EventInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }
 interface NshEventPhases {
   readonly NONE: 0;
@@ -235,6 +268,7 @@ interface Headers {
 }
 declare var Headers: typeof globalThis extends {onmessage: any; Headers: infer T} ? T : {prototype: Headers; new(init?: NshHeadersInit): Headers};
 interface ReadableStreamDefaultReader<R = any> {
+  readonly closed: Promise<void>;
   read(): Promise<{done: false; value: R} | {done: true; value?: undefined}>;
   cancel(reason?: any): Promise<void>;
   releaseLock(): void;
@@ -242,6 +276,9 @@ interface ReadableStreamDefaultReader<R = any> {
 interface ReadableStream<R = any> {
   readonly locked: boolean;
   getReader(): ReadableStreamDefaultReader<R>;
+  getReader(options:{mode:"byob"}): ReadableStreamBYOBReader;
+  tee(): [ReadableStream<R>, ReadableStream<R>];
+  values(options?:{preventCancel?:boolean}): AsyncIterableIterator<R>;
   cancel(reason?: any): Promise<void>;
   [Symbol.asyncIterator](): AsyncIterableIterator<R>;
 }
