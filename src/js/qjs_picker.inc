@@ -85,15 +85,20 @@ static const JSCFunctionListEntry picker_funcs[] = {
     JS_CFUNC_MAGIC_DEF("pickImages", 1, js_pick, 1),
 };
 
-// The packet owns JSON metadata followed by immutable NSData images.
+// JSON and native paths precede the data. A drop has one slot per
+// PickedFile (null for oversized files, otherwise [bytes, modified?]).
 // Keep the Picker reader's slice semantics and avoid a base64 round trip.
-static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet, bool rich) {
+static JSValue transfer_files(JSContext *ctx, JSValue event, CFArrayRef packet, uint8_t kind) {
+    bool rich = kind == NshPasteFiles;
+    bool drop = kind == NshFileDrop;
     JSValue files = JS_GetPropertyStr(ctx,event,"files");
     if (JS_IsException(files)) { JS_FreeValue(ctx,event); return files; }
     JSValue make = rich ? JS_UNDEFINED : js_codec(ctx, JS_UNDEFINED, 5);
     if (JS_IsException(make)) goto fail;
     for (CFIndex i = 2; i < CFArrayGetCount(packet); i++) {
-        CFDataRef data = CFArrayGetValueAtIndex(packet,i);
+        CFTypeRef row = CFArrayGetValueAtIndex(packet,i);
+        if (drop && row == kCFNull) continue;
+        CFDataRef data = drop ? CFArrayGetValueAtIndex(row,0) : row;
         JSValue meta = JS_GetPropertyUint32(ctx,files,i-2);
         if (JS_IsException(meta)) goto fail;
         // Rich editors receive mutable bytes. Copy the native snapshot once
@@ -105,13 +110,21 @@ static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet, boo
             if (rc < 0) goto fail;
             continue;
         }
+        JSValue modified = JS_UNDEFINED;
+        if (drop && CFArrayGetCount(row) > 1) {
+            double ms;
+            if (CFNumberGetValue(CFArrayGetValueAtIndex(row,1),kCFNumberDoubleType,&ms))
+                modified = JS_NewFloat64(ctx,ms);
+        }
         JSValue args[] = {JS_GetPropertyStr(ctx,meta,"name"), JS_GetPropertyStr(ctx,meta,"type"),
-                          JS_NewInt64(ctx,CFDataGetLength(data)), JS_UNDEFINED, picked_reader(ctx,data)};
-        JS_FreeValue(ctx,meta);
+                          JS_NewInt64(ctx,CFDataGetLength(data)), modified, picked_reader(ctx,data)};
         JSValue file = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[4])
             ? JS_EXCEPTION : JS_Call(ctx,make,JS_UNDEFINED,5,args);
         for (int j=0; j<5; ++j) JS_FreeValue(ctx,args[j]);
-        if (JS_IsException(file) || JS_SetPropertyUint32(ctx,files,i-2,file) < 0) goto fail;
+        int rc = JS_IsException(file) ? -1 : drop ? JS_SetPropertyStr(ctx,meta,"file",file) :
+            JS_SetPropertyUint32(ctx,files,i-2,file);
+        JS_FreeValue(ctx,meta);
+        if (rc < 0) goto fail;
     }
     JS_FreeValue(ctx,make);
     JS_FreeValue(ctx,files);

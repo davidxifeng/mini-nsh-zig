@@ -84,7 +84,7 @@ static NSData *preparePickedImage(NSData *bytes, NSDictionary *options, NSMutabl
     return bytes;
 }
 
-static NSArray *pickedRow(NSURL *url, NSDictionary *options, BOOL image) {
+static NSDictionary *pickedMetadata(NSURL *url, NSDictionary *options, BOOL image, NSData **out) {
     int fd = open(url.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return nil;
     struct stat st;
@@ -112,6 +112,14 @@ static NSArray *pickedRow(NSURL *url, NSDictionary *options, BOOL image) {
         if (!bytes || !(bytes = preparePickedImage(bytes, options, meta))) return nil;
         meta[@"size"] = @(bytes.length);
     }
+    *out = bytes;
+    return meta;
+}
+
+static NSArray *pickedRow(NSURL *url, NSDictionary *options, BOOL image) {
+    NSData *bytes = nil;
+    NSDictionary *meta = pickedMetadata(url,options,image,&bytes);
+    if (!meta) return nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:meta options:0 error:nil];
     if (!json) return nil;
     return bytes ? @[json, bytes] : @[json];

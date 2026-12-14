@@ -5311,7 +5311,7 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
         selection_endpoint(rt,arg,"_focus");
     }
     if (packet && CFArrayGetCount(packet) > 2 && !JS_IsException(arg))
-        arg = paste_files(ctx,arg,packet,kind == NshPasteFiles);
+        arg = transfer_files(ctx,arg,packet,kind);
     if (kind == NshPasteFiles && packet && !JS_IsException(arg) && JS_IsFunction(ctx,fn)) {
         JSValue wrapped = JS_NewObject(ctx);
         if (JS_IsException(wrapped)) JS_FreeValue(ctx,arg);

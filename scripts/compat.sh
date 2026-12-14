@@ -427,6 +427,13 @@ run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
 run_case tests/compat/FileTransferAccess.tsx --data-dir "$paste_dir" \
   --editor "field {\"paste\":{\"items\":[{\"file\":\"file://$paste_dir/selected%20file\"}]}}" \
   --await-native 5000 --expect-text 'paste read only'
+printf 'hello' >"$paste_dir/doc.txt"
+python3 -c 'import sys; open(sys.argv[1], "wb").truncate(512*1024*1024+1)' "$paste_dir/large.bin"
+run_case tests/compat/FileContents.tsx \
+  --file-drag "target {\"phase\":\"move\",\"items\":[{\"file\":\"file://$paste_dir/doc.txt\",\"type\":\"public.png\",\"data\":\"AQID\"},{\"file\":\"file://$paste_dir/chat%20file.png\",\"type\":\"public.jpeg\",\"data\":\"/9j/AQ==\"},{\"file\":\"file://$paste_dir/folder\"},{\"file\":\"file://$paste_dir/large.bin\"}]}" \
+  --expect-text '|text/plain,image/jpeg,,|' --file-drag 'target {"phase":"drop"}' \
+  --expect-text 'Events ELD' --expect-text '|text/plain,image/jpeg,application/octet-stream||100|40|doc.txt,chat file.jpg,large.bin' \
+  --press-id read --expect-text '5:104,101/4:255,216/large 536870913'
 test "$(cat "$paste_dir/selected file")" = sample
 run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
   --editor 'doc {"paste":{"text":"draft?","html":"<b>img</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"/9j/AQU="},{"file":"file:///tmp/sample.png","finder":true,"type":"public.png","data":"AQI="}]}}' \
@@ -1653,6 +1660,15 @@ run_case tests/compat/FileDrop.tsx \
   --press-id toggle --expect-text 'Events B10bB10b' \
   --file-drag 'field {"phase":"drop","items":[{"file":"file:///tmp/a.png"},{"url":"https://ExAmPle.org:443"}]}' \
   --expect-text 'Events B10bB10bADa' --expect-text 'file:///tmp/a.png|image/png|https://example.org/|0|40|20'
+run_case tests/compat/FileContents.tsx \
+  --file-drag 'target {"phase":"move","items":[{"url":"https://example.org/a"},{"file":"file:///tmp/a.pdf"},{"type":"public.png","data":"AQID","url":"https://ignored.test/"},{"images":{"public.png":"","public.jpeg":"/9j/AQ=="}},{"url":"https://example.org/b"}]}' \
+  --expect-text 'Events E' --expect-text 'file:///tmp/a.pdf|application/pdf,image/png,image/png|https://example.org/a,https://example.org/b' \
+  --file-drag 'target {"phase":"drop","defer":true}' --expect-text 'Events EL' \
+  --file-drag 'target {"phase":"wait"}' --expect-text 'Events ELD' \
+  --expect-text 'file:///tmp/a.pdf|application/pdf,image/png,image/jpeg|https://example.org/a,https://example.org/b|100|40|image-1.png,image-2.jpg' \
+  --press-id read --expect-text '3:1,2/4:255,216' \
+  --file-drag 'target {"phase":"drop","items":[{"type":"public.png","data":"AQID"}],"defer":true}' \
+  --press-id toggle --press-id toggle --file-drag 'toggle {"phase":"wait"}' --expect-text 'Events ELD'
 run_case tests/compat/Mouse.tsx --hover 'inner enter' --expect-text 'in|' \
   --hover 'inner leave' --expect-text 'in|out 0|'
 run_case tests/compat/Mouse.tsx --viewport 360x280 \

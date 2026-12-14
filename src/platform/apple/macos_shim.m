@@ -7,7 +7,7 @@
 #import "component.h"
 #import <objc/runtime.h>
 
-@class NshMountedComponent, NshDropOffer;
+@class NshMountedComponent, NshDropOffer, NshDropSession;
 static NSDictionary<NSString *, Class> *componentClasses;
 #import <CoreText/CoreText.h>
 #import <CoreVideo/CoreVideo.h>
@@ -200,6 +200,7 @@ struct NshMacSurface {
     NSPoint panPoint;
     double panTime;
     NshWindowDelegate* delegate;
+    NshDropSession *drops;
     uint64_t projectID;
     NshPerfPanel *perf;
     uint8_t perfMode;
@@ -1359,6 +1360,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
         view.editor.host = nil;
         view.richView.host = nil;
     }
+    surface->drops.surface = NULL;
+    surface->drops = nil;
     surface->delegate.surface = NULL;
     surface->window.delegate = nil;
     if (surface->childClose && !surface->offscreen) [surface->window orderOut:nil];
@@ -2651,7 +2654,7 @@ void macos_view_set_events(
     if (v.listenDrop != !!file_drop) {
         if (!file_drop) invalidate_drop(v);
         v.listenDrop = !!file_drop;
-        if (file_drop) [v registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeURL]];
+        if (file_drop) [v registerForDraggedTypes:drop_kinds()];
         else [v unregisterDraggedTypes];
     }
     BOOL wasListening = v.listenTouch || v.listenHint;
