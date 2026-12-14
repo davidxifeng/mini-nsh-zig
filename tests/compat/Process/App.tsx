@@ -86,7 +86,10 @@ async function test() {
   await rejected(run("/bin/sleep", ["30"], {timeoutMs:40}), "ETIMEDOUT");
   const flood = ["/usr/bin/head", "-c", "8388609", "/dev/zero"];
   await rejected(run(flood[0], flood.slice(1)), "ERR_CHILD_PROCESS_STDIO_MAXBUFFER");
-  const line = await wait(spawn(flood[0], flood.slice(1), {lines:true}));
+  const limited = spawn(flood[0], flood.slice(1), {lines:true});
+  const resultLine = wait(limited);
+  limited.dispose();
+  const line = await resultLine;
   check(line.errorCode === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", "line limit");
   const echo = spawn("nsh-test-echo", [], {stdin:"pipe"});
   let text = "", diagnostic = "";

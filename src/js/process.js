@@ -81,7 +81,10 @@
           sizes[stream] += end - pos;
           if (sizes[stream] > 8388608) {
             oversized = true;
-            this.kill();
+            // The reader owns the live task even after the JS handle
+            // is disposed. Drop the partial line before signalling it.
+            partial[stream].length = 0;
+            control(id, 2);
             return;
           }
           const part = decoders[stream].decode(data.subarray(pos, end), {stream: lf < 0});
@@ -97,7 +100,9 @@
           pos = lf + 1;
         }
       };
-      [this.#id, this.#pid] = launch(command, args, options, false, receive);
+      const [id, pid] = launch(command, args, options, false, receive);
+      this.#id = id;
+      this.#pid = pid;
     }
     #check() { if (this.#id === null) throw TypeError("ChildProcess is disposed"); }
     // As with nsh's Rc<Child>, the VM task still owns the child and its
