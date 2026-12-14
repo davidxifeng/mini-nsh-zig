@@ -2,6 +2,32 @@
 // handles text drags, but Finder URLs over a composer belong to its host.
 static void report_input_size(NshHostView *host);
 enum { InputMasked=1, InputSelectAll=2, InputHideCaret=4, InputSelectedRange=8 };
+// AppKit can address the field, its cell or the editing text view. Keep
+// confirmation on the main thread and share one live eligibility check.
+static BOOL input_confirm(id receiver, BOOL perform);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#define NSH_CONFIRM_ACTIONS \
+- (BOOL)accessibilityPerformConfirm { return input_confirm(self, YES); } \
+- (void)accessibilityPerformAction:(NSAccessibilityActionName)action { \
+    if ([action isEqual:NSAccessibilityConfirmAction]) input_confirm(self, YES); \
+    else [super accessibilityPerformAction:action]; \
+}
+#define NSH_CONFIRM \
+NSH_CONFIRM_ACTIONS \
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector { \
+    if (selector == @selector(accessibilityPerformConfirm)) return input_confirm(self, NO); \
+    return [super isAccessibilitySelectorAllowed:selector]; \
+}
+#define NSH_CONFIRM_CELL \
+NSH_CONFIRM \
+- (NSArray *)accessibilityActionNames { \
+    NSMutableArray *actions = [[super accessibilityActionNames] mutableCopy] ?: [NSMutableArray array]; \
+    [actions removeObject:NSAccessibilityConfirmAction]; \
+    if (input_confirm(self, NO)) [actions addObject:NSAccessibilityConfirmAction]; \
+    return actions; \
+}
+
 @interface NshSecureCell : NSSecureTextFieldCell
 @property(nonatomic) NSEdgeInsets padding;
 @property(nonatomic) NSSize reportedSize;
@@ -9,11 +35,13 @@ enum { InputMasked=1, InputSelectAll=2, InputHideCaret=4, InputSelectedRange=8 }
 @property(nonatomic) NSRange requested;
 @end
 @implementation NshSecureCell
+NSH_CONFIRM_CELL
 @end
 @interface NshSecureField : NSSecureTextField
 @property(nonatomic) BOOL invalid;
 @end
 @implementation NshSecureField
+NSH_CONFIRM
 + (Class)cellClass {return NshSecureCell.class;}
 @end
 static void apply_input_range(NshHostView *host,NSTextView *editor,BOOL focus);
@@ -40,6 +68,7 @@ static void input_key(NshHostView *v,NSString *text) {
 }
 
 @implementation NshFieldEditor
+NSH_CONFIRM
 - (void)reportInputSelection {
     NshHostView *v=self.host;
     if ((!v.listenSelection && !(v.inputFlags & NshObserveCaret)) ||
@@ -243,6 +272,7 @@ static void set_text_corrections(NSTextView *editor, BOOL correct) {
 @end
 
 @implementation NshInputCell
+NSH_CONFIRM_CELL
 - (NSTextView *)fieldEditorForView:(NSView *)view {
     if (![view.superview isKindOfClass:NshHostView.class]) return nil;
     NshHostView *host = (NshHostView *)view.superview;
@@ -268,6 +298,10 @@ static void set_text_corrections(NSTextView *editor, BOOL correct) {
     return _editor;
 }
 @end
+
+#pragma clang diagnostic pop
+#undef NSH_CONFIRM_CELL
+#undef NSH_CONFIRM
 
 static NshFieldEditor *field_editor(NshHostView *v) {
     if (v.inputArea) return (NshFieldEditor *)v.inputArea;
@@ -348,6 +382,50 @@ static NshFieldEditor *editing_input(NshHostView *host) {
     return editor;
 }
 
+static void submit_input(NshHostView *host, NSTextView *editor) {
+    NshMacSurface *s = host.surfacePtr;
+    if (!s) return;
+    if (host.listenSubmit && s->on_input) {
+        NSString *value = editor.string ?: host.textField.stringValue;
+        s->on_input(s->userdata, host.nodeId, value.UTF8String,
+                    [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 1);
+    }
+    if (host.keepFocus) return;
+    if (s->offscreen) {
+        if (s->testInputFocus == host.nodeId && s->on_focus)
+            s->on_focus(s->userdata,host.nodeId,0);
+    } else if (editor && host.window.firstResponder == editor) {
+        [host.window makeFirstResponder:nil];
+    }
+}
+
+static BOOL input_confirm(id receiver, BOOL perform) {
+    BOOL isEditor = [receiver isKindOfClass:NshFieldEditor.class];
+    BOOL isCell = [receiver isKindOfClass:NSCell.class];
+    NSTextField *field = isEditor ? [(NshFieldEditor *)receiver host].textField :
+                         isCell ? [(NSCell *)receiver controlView] : receiver;
+    if (![field.superview isKindOfClass:NshHostView.class]) return NO;
+    NshHostView *host = (NshHostView *)field.superview;
+    NshMacSurface *s = host.surfacePtr;
+    NSWindow *window = host.window;
+    if (!s || !window || host.textField != field || (isCell && field.cell != receiver) ||
+        !field.enabled || !field.editable || host.disabled || (host.access.state & NshAxDisabled) ||
+        host.isHiddenOrHasHiddenAncestor || window.attachedSheet || !modal_allows(window,host)) return NO;
+    NSTextView *editor = host.inputArea ?: (s->offscreen ? field_editor(host) : (NSTextView *)field.currentEditor);
+    if (isEditor && editor != receiver) return NO;
+    if (host.inputArea) {
+        if (!isEditor || !editor.editable || editor.isHiddenOrHasHiddenAncestor ||
+            (!host.keepFocus && !(host.inputFlags & NshBlurSubmit))) return NO;
+    } else if (field.hidden) return NO;
+    if (host.keepFocus && !host.listenSubmit) return NO;
+    if (s->offscreen ? s->testInputFocus != host.nodeId : (!editor || window.firstResponder != editor)) return NO;
+    if (perform) {
+        if (editor.hasMarkedText) [editor unmarkText];
+        else submit_input(host,editor);
+    }
+    return YES;
+}
+
 static void insert_input_text(NshHostView *host, NSString *text) {
     NshFieldEditor *editor = editing_input(host);
     if (!editor || host.disabled || (host.inputFlags & NshReadOnly)) return;
@@ -364,6 +442,27 @@ static void commit_input_composition(NshHostView *host) {
 static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     if (!test_root(host.surfacePtr,drop_root(host).nodeId)) return NO;
     NSTextField *field = host.textField;
+    if (cmd[@"confirm"]) {
+        NSString *target = cmd[@"confirm"];
+        id element = [target isEqual:@"cell"] ? field.cell :
+                     [target isEqual:@"field"] ? field :
+                     [target isEqual:@"editor"] ? editing_input(host) : nil;
+        if (!element || ![element respondsToSelector:@selector(accessibilityPerformConfirm)]) return NO;
+        BOOL expected = ![cmd[@"reject"] boolValue];
+        if ([element isAccessibilitySelectorAllowed:@selector(accessibilityPerformConfirm)] != expected) return NO;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        NSUInteger count = 0;
+        for (NSString *name in [element accessibilityActionNames])
+            if ([name isEqual:NSAccessibilityConfirmAction]) ++count;
+        if ([target isEqual:@"cell"] && count != (NSUInteger)expected) return NO;
+        if ([cmd[@"legacy"] boolValue]) {
+            [element accessibilityPerformAction:NSAccessibilityConfirmAction];
+            return YES;
+        }
+#pragma clang diagnostic pop
+        return [element accessibilityPerformConfirm] == expected;
+    }
     if (cmd[@"secure"]) {
         if (![cmd[@"secure"] isEqual:@([field isKindOfClass:NSSecureTextField.class])] || cmd.count!=1) return NO;
         return YES;

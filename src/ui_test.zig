@@ -722,7 +722,7 @@ pub const Plan = struct {
                 const name, const action = std.mem.cut(u8, label, " ") orelse return error.InvalidEditorAction;
                 const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
                 const surface = native orelse return error.OffscreenRequired;
-                if (!surface.testEditor(editorSurface(&eng.core, id), action)) {
+                if (!surface.testEditor(editorSurface(&eng.core, id), action, eng.core.getNode(id).?.interaction.focused)) {
                     std.debug.print("[test] editor '{s}' failed {s}\n", .{ name, action });
                     return error.EditorMismatch;
                 }
@@ -1860,7 +1860,7 @@ fn editorCommand(eng: *core.engine.Engine, native: ?*macos.MacosBackend, id: ops
     const surface = native orelse return error.OffscreenRequired;
     const bytes = try std.json.Stringify.valueAlloc(eng.alloc, payload, .{});
     defer eng.alloc.free(bytes);
-    return surface.testEditor(id, bytes);
+    return surface.testEditor(id, bytes, false);
 }
 
 // A composite mark owns a group of recordings. Keep a direct canvas

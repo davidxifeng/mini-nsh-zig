@@ -1670,12 +1670,30 @@ run_case tests/compat/InputPaste.tsx --editor 'paste {"paste":{"text":"桜","htm
   --editor 'paste {"paste":{"text":"hold","items":[{"type":"public.png","data":"AQI="}]}}' \
   --expect-text 'Log PCP' --expect-input 'paste 草稿桜' --expect-text 'hold|||0||||1|image.png|image/png|2'
 run_case tests/compat/InputComposition.tsx --editor 'ime {"mark":"t"}' --expect-text 'Trace +t' \
-  --editor 'ime {"mark":"teng"}' --editor 'ime {"return":true}' --expect-text 'Trace +t+teng' \
+  --editor 'ime {"mark":"teng"}' --expect-text 'Trace +t+teng' \
   --press-id rewrite --editor 'ime {"marked":"teng"}' --editor 'ime {"insert":"腾"}' \
   --expect-text 'Trace +t+tengC桜腾-' --expect-input 'ime 桜腾' --editor 'ime {"return":true}' \
   --expect-text 'Trace +t+tengC桜腾-S' --editor 'ime {"mark":"な"}' --press-id commit \
   --expect-text 'Trace +t+tengC桜腾-S+なC桜腾な-' --press-id lock --editor 'ime {"insert":"x"}' \
   --editor 'ime {"expect":"桜腾な"}' --expect-input 'ime 桜腾な'
+run_case tests/compat/InputComposition.tsx --focus-id ime --editor 'ime {"mark":"한글"}' \
+  --editor 'ime {"return":true}' --expect-text 'Trace +한글C桜한글-' --expect-input 'ime 桜한글' \
+  --editor 'ime {"return":true}' --expect-text 'Trace +한글C桜한글-S'
+run_case tests/compat/InputConfirm.tsx \
+  --editor 'line {"confirm":"cell","reject":true}' --focus-id line --editor 'line {"mark":"한글"}' \
+  --editor 'line {"confirm":"cell"}' --editor 'line {"marked":""}' --expect-text 'Actions +-' \
+  --editor 'line {"confirm":"cell","legacy":true}' --expect-text 'Actions +-[桜한글]' \
+  --editor 'line {"confirm":"field"}' --editor 'line {"confirm":"editor"}' \
+  --editor 'line {"return":true}' --expect-text 'Actions +-[桜한글][桜한글][桜한글]Enter[桜한글]' \
+  --blur-id line --editor 'line {"confirm":"cell","reject":true}' \
+  --focus-id blur --editor 'blur {"confirm":"cell"}' --editor 'blur {"confirm":"field","reject":true}' \
+  --expect-text 'Actions +-[桜한글][桜한글][桜한글]Enter[桜한글]B[ok]B'
+run_case tests/compat/InputConfirm.tsx \
+  --focus-id quiet --editor 'quiet {"confirm":"cell","reject":true,"legacy":true}' \
+  --focus-id notes --editor 'notes {"confirm":"editor","reject":true}' \
+  --focus-id locked --editor 'locked {"confirm":"cell","reject":true}' \
+  --focus-id send --editor 'send {"confirm":"editor"}' --expect-text 'Actions B[漢]' \
+  --focus-id secret --editor 'secret {"confirm":"cell"}' --expect-text 'Actions B[漢]S'
 # Each promise advertises a count. The isolated writers complete in
 # reverse receiver order, including a failure and a surplus callback.
 run_case tests/compat/FileContents.tsx \

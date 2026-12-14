@@ -1280,14 +1280,20 @@ bool macos_editor_text(NshMacSurface *s, uint32_t node_id, const char *bytes, si
 
 // Drive the same NSTextInputClient entry points used by the IME. No event
 // posting, key window, first responder request or system pasteboard access.
-bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len) {
+bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len, bool focused) {
     if (!s || !s->offscreen) return false;
     NshEditor *v = s->views[@(node_id)].editor;
     NSDictionary *cmd = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
     if (![cmd isKindOfClass:NSDictionary.class] || !cmd.count) return false;
     if (!v) {
         NshHostView *host = s->views[@(node_id)];
-        if (host.textField) return test_input(host,cmd);
+        if (host.textField) {
+            // Use the engine's per-window logical focus for this call only.
+            s->testInputFocus = focused ? node_id : 0;
+            BOOL ok = test_input(host,cmd);
+            s->testInputFocus = 0;
+            return ok;
+        }
         if (cmd[@"selectionText"] || cmd[@"selectionEnabled"] || cmd[@"selectAll"] || cmd[@"dragText"] || cmd[@"extendTo"] || cmd[@"clearSelection"])
             return test_area_action(host,cmd);
         NSTextView *text = first_text_view(host);

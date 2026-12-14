@@ -288,7 +288,7 @@ const macos_c = struct {
     extern fn macos_find_test_editor(surface: *NshMacSurface, text: ?[*]const u8, len: usize, overlay: bool, label: ?[*:0]const u8, showing: ?[*:0]const u8) u32;
     extern fn macos_editor_parts(surface: *NshMacSurface, id: u32, out: *[8]f32) bool;
     extern fn macos_editor_text(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize, trim: bool, span: bool) bool;
-    extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
+    extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize, focused: bool) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_test_trackpad(surface: *NshMacSurface, id: u32, rotate: bool, phase: u8, delta: f32, x: f32, y: f32) bool;
@@ -842,7 +842,7 @@ pub const MacosBackend = struct {
                         if (step.edit) |edit| {
                             const cmd = try std.json.Stringify.valueAlloc(self.alloc, edit, .{});
                             defer self.alloc.free(cmd);
-                            if (!self.testEditor(id, cmd)) return error.EditorMismatch;
+                            if (!self.testEditor(id, cmd, false)) return error.EditorMismatch;
                         }
                         generation = self.generation;
                         std.debug.print("[offscreen] watch_editor={d} generation={d} overlay={}\n", .{ index, generation, step.overlay });
@@ -1517,8 +1517,8 @@ pub const MacosBackend = struct {
         return macos_c.macos_editor_text(self.surface, id, text.ptr, text.len, trim, span);
     }
 
-    pub fn testEditor(self: *MacosBackend, id: u32, data: []const u8) bool {
-        return macos_c.macos_test_editor(self.surface, id, data.ptr, data.len);
+    pub fn testEditor(self: *MacosBackend, id: u32, data: []const u8, focused: bool) bool {
+        return macos_c.macos_test_editor(self.surface, id, data.ptr, data.len, focused);
     }
 
     pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {

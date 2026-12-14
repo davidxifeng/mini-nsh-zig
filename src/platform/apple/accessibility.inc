@@ -8,6 +8,8 @@ static BOOL ax_send(NshHostView *, NSString *);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @implementation NshInputField
+NSH_CONFIRM_ACTIONS
+#undef NSH_CONFIRM_ACTIONS
 + (Class)cellClass { return NshInputCell.class; }
 - (void)mouseDown:(NSEvent *)event {
     [super mouseDown:event];
@@ -25,6 +27,7 @@ static BOOL ax_send(NshHostView *, NSString *);
     return v.access.role == NshAxSpinbutton ? v : nil;
 }
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformConfirm)) return input_confirm(self, NO);
     if (selector == @selector(accessibilityPerformIncrement)) return ax_offers(self.spinHost,@"increment");
     if (selector == @selector(accessibilityPerformDecrement)) return ax_offers(self.spinHost,@"decrement");
     return [super isAccessibilitySelectorAllowed:selector];

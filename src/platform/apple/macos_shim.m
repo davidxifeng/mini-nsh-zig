@@ -239,6 +239,7 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
     NSMutableSet<NshHostView*>* animatingViews;
     uint64_t visualTestNs;
+    uint32_t testInputFocus;
     NSMutableDictionary<NSNumber *,NshPin *> *pins;
     NSMutableSet<NshPin *> *animatedPins;
     NSMutableSet<NshHostView*>* activeScrollViews;
@@ -1022,7 +1023,12 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 }
 
 - (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
-    if (editor.hasMarkedText || self.disabled) return NO;
+    if (self.disabled || !editor.editable) return NO;
+    if (editor.hasMarkedText) {
+        if (command != @selector(insertNewline:)) return NO;
+        [editor unmarkText];
+        return YES;
+    }
     if (command != @selector(insertNewline:)) {
         if (self.inputFlags & NshObserveKey) {
             if (command==@selector(deleteBackward:) && !editor.string.length && editor.editable) input_key(self,@"Backspace");
@@ -1035,13 +1041,8 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
     if (editor == self.inputArea && ((!self.keepFocus && !(self.inputFlags & NshBlurSubmit)) ||
         (self.surfacePtr && !self.surfacePtr->offscreen && (NSApp.currentEvent.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption))))) return NO;
     input_key(self,@"Enter");
-    if (self.listenSubmit && self.surfacePtr && self.surfacePtr->on_input) {
-        NSString *value = editor.string ?: @"";
-        self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, value.UTF8String,
-                                  [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 1);
-    }
-    if (!self.keepFocus && self.listenSubmit && self.surfacePtr && !self.surfacePtr->offscreen) [control.window makeFirstResponder:nil];
-    return self.keepFocus || self.listenSubmit;
+    submit_input(self,editor);
+    return YES;
 }
 
 - (void)controlTextDidChange:(NSNotification*)obj {
