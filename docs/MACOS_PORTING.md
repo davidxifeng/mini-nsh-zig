@@ -11,6 +11,21 @@ The [public comparison](PUBLIC_CONTRACTS.md) tracks the current runtime. The M4 
 - **Random data.** [RandomBytes.tsx](../tests/compat/RandomBytes.tsx) exercises the global, default and named imports, both integer ranges, offset views, quota, callback order and failed writes. The same fixture passes in `nsh test`. One numeric argument to callback-based `randomFill` is a byte count in LLRT, even though its SDK calls it an offset. The synchronous operation takes an offset. The new [global fixture](../tests/compat/CryptoGlobal.tsx) checks lazy installation, invalid ranges and DOM exception names on Zig. The installed reference rejects invalid views and quota overruns with a generic initialization error. Zig uses the two DOM errors from LLRT source.
 - **Cost and scope.** The VM installs crypto on demand. Native randomness fills the destination view in place. Integer sampling rejects incomplete ranges before taking the remainder. The M4 `Crypto.tsx` archive still imports `sha256` and `randomUUID` directly from `nsh:rt`. Keep these bindings to the same native functions. Live coverage is now 9/18 for `crypto` and 33/52 for globals. HMAC, additional digests, checksums and Web Crypto remain open.
 
+### M4.1 first comparison
+
+Runtime `5a525b9` passed 201/201 Zig tests and [upstream-enabled CI](#reproduce-m4) on the same Native Shell checkout as M4. Each loader passed 27 Mac and 225 shared scripts in isolation and all nine domain apps. No new case file had TypeScript diagnostics unique to Zig. The M4 ReleaseFast binary produced a detached `Crypto.tsx` archive that passed on both builds.
+
+Using the [M4 performance commands](#reproduce-m4) with the M4 ReleaseFast executable as baseline, compare `cda4d84` → `5a525b9` on the same Mac.
+
+| Measurement | M4 | M4.1 first increment |
+| --- | ---: | ---: |
+| CLI bytes | 16,859,952 | 16,860,128 |
+| Large editor first offscreen mount, median of nine runs in each set (ms) | 23.370 / 23.794 | 23.449 / 23.926 |
+| Peak RSS on those runs (MiB) | 65.344 / 65.609 | 65.625 / 65.594 |
+| Pooled list scroll median / p95 (µs) | 12 / 13 | 12 / 14 |
+
+Both list runs created four nodes, laid out two cells and emitted 5,018 items for 100 scrolls. No outer layouts ran. The editor samples show no consistent RSS reduction. The CLI file grew by 176 bytes after alignment. `xcrun size -m` shows 1,312 additional bytes of `__TEXT,__text` and 8,676 of `__TEXT,__cstring`. For the earlier M3 → M4 growth the largest increases were code (+3,741,836 bytes), read-only constants (+1,524,016) and `__LINKEDIT` (+884,736). These file sections identify where to investigate size savings. They do not measure live allocations.
+
 ## M4 results
 
 **M4 passed for the shared macOS framework at Native Shell `d9266d3fc`.** The final runtime is `cda4d84` on macOS 27.0.1 arm64 with Zig 0.17.1. The [source audit](UPSTREAM_IMPORTS.md) links 256/256 selected cases. Of those, 252 apply to macOS and passed in isolation and through all nine original domain apps. The four remaining scripts explicitly require iOS, mobile availability or a non-desktop host. No applicable case was blocked. These are Zig executions against upstream scripts. Paired runs with the installed NSH executable are identified separately.
@@ -247,7 +262,7 @@ Median peak memory fell by about 52% in both runs. The elapsed differences chang
 
 **M2.1 passed framework acceptance.** The [application matrix](MACOS_PARITY.md#mymd-data-safety) runs the original entry, real Rust Vault and independent main and settings engines in private homes. The historical measurements below predate the [application fix](#mymd-follow-up).
 
-Measured on 2026-12-13 with mymd `aca9c9f`, the entry SHA-256 prefix `8bbca13365ce` and the trusted adapter `5be31be94445`. The two Zig runs used the same ReleaseFast binary `5da841f7ea80`. The proposed patch digest was `b37b02ad9539` on both runtimes.
+Measured on 2026-12-13 with mymd `aca9c9f`, the entry SHA-256 prefix `8bbca13365ce` and the trusted adapter `5be31be94445`. The two Zig runs used the same ReleaseFast binary `5da841f7ea80`. The second row records the original save-guard experiment. For the committed fix see [mymd follow-up](#mymd-follow-up).
 
 | Application | Source | Detached NSHB | Moved .app | Total |
 | --- | ---: | ---: | ---: | ---: |
@@ -270,7 +285,7 @@ The two product defects explain ten failing cases per loader.
 1. After the local write fails, `doSave` records the error but `flushSave` never communicates failure. `openNote` replaces the dirty editor and persists `other.md`. The original bytes are intact but the new draft is inaccessible.
 2. No main-window close guard or quit handler flushes the pending save. Three routes (window close, ordinary quit, system quit) each cover three states. At 200 ms the note still has the old bytes. During an outstanding save only the earlier edit reaches disk. With writes denied the request proceeds instead of keeping the editor available.
 
-The application pins nsh 0.9.0. Compare its actual test runner (`24aaed6`) with the pinned gallery checkout (`e6c09eac4`) separately. The [comparison](MACOS_PARITY.md#native-shell-comparison) checks a normal autosave first, then a close with pending changes, a close with writes denied, a failed switch and a quit notification. Pause the test clock before typing. Merely enabling a manual clock allows animation settling to advance the timer past autosave. The original passed autosave, failed both close checks and the switch, and received the quit notification without terminating. The last observation does not decide OS termination. With the patch all five outcomes passed. Busy writes and system termination were injected on Zig. The three directly matched failures and the missing guard establish the application cause. The Rust headless driver did not exercise a real system quit.
+The application pins nsh 0.9.0. Compare its actual test runner (`24aaed6`) with the pinned gallery checkout (`e6c09eac4`) separately. The [comparison](MACOS_PARITY.md#native-shell-comparison) checks a normal autosave first, then a close with pending changes, a close with writes denied, a failed switch and a quit notification. Pause the test clock before typing. Merely enabling a manual clock allows animation settling to advance the timer past autosave. The original passed autosave, failed both close checks and the switch, and received the quit notification without terminating. The last observation does not decide OS termination. With the experimental save guard all five outcomes passed. Busy writes and system termination were injected on Zig. The three directly matched failures and the missing guard establish the application cause. The Rust headless driver did not exercise a real system quit.
 
 The historical experiment checked for a clean document after flushing, waited for an in-progress save and preserved explicit conflict reload. A failed quit cancels the request. Retrying after permission repair saves the exact draft without restarting. The Zig runtime leaves application save policy, conflict decisions and debounce timing with the app. Normal native wrappers retain their size. Trace adds per-class high-water marks and reports completed drops only after the VM finalizers run.
 

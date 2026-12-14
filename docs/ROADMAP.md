@@ -36,7 +36,7 @@ The [mymd data-safety matrix](MACOS_PARITY.md#mymd-data-safety) now passes all 5
 
 M2.2 separates shared behavior from the Sakura product checks. The framework passes the seven history, stream and reload checks, the loopback voice clients and independent overlapping model loads. The application now checkpoints interrupted turns, requests termination from the tray and rejects stale avatar selections. M2.3 reuses [ModelResource.tsx](../tests/native/ModelResource.tsx) for repeated replacement and reclamation.
 
-The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep temporary fixes as separate experiments.
+The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep product fixes in the application repositories and rerun the same checks on the fixed revision.
 
 ### M4 delivery order
 

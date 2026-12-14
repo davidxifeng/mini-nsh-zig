@@ -427,7 +427,7 @@ In mymd `c447c29` the quit handler uses the application's own save and conflict 
 
 ## Outstanding acceptance checks
 
-These items feed the [milestones](ROADMAP.md#milestones). The original app and a temporary patched copy always receive separate results.
+These items feed the [milestones](ROADMAP.md#milestones). Record the exact application revision for each run. Exercise its checked-in handlers directly.
 
 1. **Native modules and application services.** Check live delivery of appearance and locale changes on an interactive Mac. The offscreen appearance and callback probes inject the same engine events and check that resetting overrides recovers the latest system preferences.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
