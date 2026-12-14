@@ -403,8 +403,11 @@ static void report_modality(NshMacSurface *s, NSEvent *event) {
     nsh_macos_modality(s->userdata,next);
 }
 
+static BOOL route_wheel(NshMacSurface *, NshHostView *, NSEvent *);
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
     report_modality(s,event);
+    if (s && s->wheelListeners && !s->errorOverlay && event.type == NSEventTypeScrollWheel)
+        return route_wheel(s,root,event);
     if(s && s->gestureCount && !s->errorOverlay && route_trackpad(s,root,event)) return YES;
     if (s && s->mouseListeners && event.type != NSEventTypeMouseEntered && event.type != NSEventTypeMouseExited)
         route_mouse(s,root,event);

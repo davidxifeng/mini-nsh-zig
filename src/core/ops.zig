@@ -948,6 +948,7 @@ pub const EventKind = enum(u8) {
     text_layout,
     focus_in,
     focus_out,
+    wheel = 48,
 };
 
 // input.h NshKeyTransition. No AppKit or VM references enter the queue.
@@ -1005,7 +1006,8 @@ pub const ActionMask = packed struct(u8) {
 pub const InputObservers = packed struct(u8) {
     key_press: bool = false,
     caret_move: bool = false,
-    _pad: u6 = 0,
+    wheel: bool = false,
+    _pad: u5 = 0,
 };
 
 pub const InputFlags = packed struct(u8) {

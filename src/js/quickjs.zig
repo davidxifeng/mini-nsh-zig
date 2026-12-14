@@ -1651,6 +1651,7 @@ pub const QuickJsRuntime = struct {
                 .mouse_move => node.event_mask.mouse.move,
                 .mouse_leave => node.event_mask.mouse.leave,
                 .mouse_up => node.event_mask.mouse.up,
+                .wheel => node.input_observers.wheel,
                 else => unreachable,
             };
             if (listens and !node.interaction.disabled)

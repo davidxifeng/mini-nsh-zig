@@ -42,6 +42,8 @@ typedef struct { uint32_t owner, binding, horizontal, stacked; float base, start
 void macos_sticky(NshMacSurface *,uint32_t,const NshSticky *);
 void macos_update_pins(NshMacSurface *,bool);
 void macos_scroll_policy(NshMacSurface *,uint32_t,const NshScrollPolicy *,const float *,size_t);
+typedef struct { double last; uint32_t target; uint8_t state; bool horizontal; } NshWheelLatch;
+uint32_t nsh_route_wheel(NshWheelLatch *, uint8_t, bool, double, bool, float, float, uint32_t, const NshGestures *, bool);
 void nsh_wheel_glide(NshWheelTrack *,double,float,float);
 float nsh_wheel_sample(NshWheelTrack *,double);
 void nsh_wheel_snap(NshWheelTrack *,const NshSnap *,const float *,size_t,double,float,float,float,float,float);

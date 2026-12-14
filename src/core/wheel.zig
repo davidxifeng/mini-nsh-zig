@@ -3,6 +3,46 @@
 const std = @import("std");
 const Easing = @import("curve.zig").Easing;
 
+// The first moving trackpad sample decides who owns the gesture, including
+// momentum. An observing listener may change with the hit, a taker cannot.
+pub const Latch = extern struct {
+    last: f64 = 0,
+    target: u32 = 0,
+    state: enum(u8) { idle, undecided, gesture, observed, steps } = .idle,
+    horizontal: bool = false,
+
+    pub fn route(self: *Latch, input: @import("scroll.zig").Input, began: bool, now: f64, alive: bool, moved: bool, horizontal: bool, taker: u32) u32 {
+        if (began) self.* = .{ .state = .undecided };
+        switch (input) {
+            .idle => self.* = .{},
+            .notch, .line => {
+                if (!moved) return 0;
+                const held = self.state == .steps and now - self.last < 200 and (input == .notch or self.horizontal == horizontal);
+                // A latched native scroll also prevents a new child taking over.
+                const target = if (held and (self.target == 0 or alive)) self.target else taker;
+                self.* = .{ .last = now, .target = target, .state = .steps, .horizontal = horizontal };
+                return target;
+            },
+            .finish => {
+                defer self.* = .{};
+                if (alive and (self.state == .gesture or self.state == .steps)) return self.target;
+            },
+            .drag, .release, .coast => {
+                if (self.state == .undecided and moved) {
+                    self.target = taker;
+                    self.state = if (taker == 0) .observed else .gesture;
+                    return taker;
+                }
+                if (self.state == .gesture) {
+                    if (alive) return self.target;
+                    self.* = .{ .state = .observed };
+                }
+            },
+        }
+        return 0;
+    }
+};
+
 pub const Snap = extern struct {
     interval: f32 = 0,
     rate: f32 = 0,

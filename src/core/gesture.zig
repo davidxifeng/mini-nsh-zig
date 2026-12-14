@@ -24,15 +24,25 @@ pub const Activation = extern struct {
         return threshold >= 0 and @abs(offset) > threshold;
     }
     pub const Decision = enum(u8) { wait, accept, fail };
-    pub fn decide(self: Activation, dx: f32, dy: f32) Decision {
-        if (past(self.fail_x, dx) or past(self.fail_y, dy)) return .fail;
-        const way: Direction = switch (self.edge) {
+    fn directionFromEdge(self: Activation) Direction {
+        return switch (self.edge) {
             .none => self.direction,
             .left => .right,
             .top => .down,
             .right => .left,
             .bottom => .up,
         };
+    }
+    pub fn alongWheel(self: Activation, horizontal: bool) bool {
+        const way = self.directionFromEdge();
+        if (way != .none) return horizontal == (way == .left or way == .right);
+        const x = self.active_x >= 0 or self.fail_y >= 0;
+        const y = self.active_y >= 0 or self.fail_x >= 0;
+        return x == y or horizontal == x;
+    }
+    pub fn decide(self: Activation, dx: f32, dy: f32) Decision {
+        if (past(self.fail_x, dx) or past(self.fail_y, dy)) return .fail;
+        const way = self.directionFromEdge();
         if (way != .none) {
             const horiz = way == .left or way == .right;
             const along = (if (horiz) dx else dy) * (if (way == .left or way == .up) @as(f32, -1) else 1);

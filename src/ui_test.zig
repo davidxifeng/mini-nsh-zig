@@ -926,12 +926,24 @@ pub const Plan = struct {
             if (step == .wheel_id) {
                 const surface = native orelse return error.OffscreenRequired;
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = try scrollTarget(&eng.core, args.next() orelse return error.InvalidScroll, false);
+                const selector = args.next() orelse return error.InvalidScroll;
+                const id = if (std.mem.startsWith(u8, selector, "ancestor:") or std.mem.startsWith(u8, selector, "text:"))
+                    try scrollTarget(&eng.core, selector, false)
+                else
+                    try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                 const input = std.meta.stringToEnum(core.scroll.Input, args.next() orelse return error.InvalidScroll) orelse return error.InvalidScroll;
                 const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
                 const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
-                if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidScroll;
-                try surface.testWheel(id, input, x, y);
+                if (!std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidScroll;
+                var mods: u8 = 0;
+                while (args.next()) |key| {
+                    const flags = std.StaticStringMap(u8).initComptime(.{
+                        .{ "ctrl", core.keymap.ctrl },   .{ "alt", core.keymap.alt },
+                        .{ "shift", core.keymap.shift }, .{ "cmd", core.keymap.cmd },
+                    });
+                    mods |= flags.get(key) orelse return error.InvalidScroll;
+                }
+                try surface.testWheel(id, input, x, y, mods);
                 try drainSurfaceEvents(eng, surface, runtime);
                 continue;
             }

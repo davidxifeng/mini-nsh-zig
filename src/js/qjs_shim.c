@@ -2888,7 +2888,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
     } else if (!strncmp(name, "onTouch", 7) || !strncmp(name,"onMouse",7) ||
                !strncmp(name,"onResponder",11) || !strncmp(name,"onStartShould",13) ||
-               !strncmp(name,"onMoveShould",12) || !strcmp(name,"onContextMenu")) {
+               !strncmp(name,"onMoveShould",12) || !strcmp(name,"onWheel") || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
     } else if (!strcmp(name,"onProgress")) {
         bind_indexed(ctx, &rt->image_handlers[4], id, val);

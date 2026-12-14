@@ -95,6 +95,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic) NSEdgeInsets hitSlop;
 @property (nonatomic, assign) uint8_t listenMouse;
+@property (nonatomic, assign) BOOL listenWheel;
 @property (nonatomic, assign) BOOL listenTouch, listenHint, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenDrop;
@@ -213,7 +214,10 @@ struct NshMacSurface {
     BOOL activate;
     CGFloat barHeight;
     uint32_t gestureCount;
-    uint32_t touchListeners, mouseListeners, popupCount;
+    uint32_t touchListeners, mouseListeners, wheelListeners, popupCount;
+    NshWheelLatch wheelLatch;
+    __weak NshHostView *wheelRoot;
+    BOOL wheelDragging;
     NshMouseTracker *mouse;
     NshHeldPress *held;
     NshTouchEvent touch;
@@ -1600,6 +1604,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         if (v.tagKind == 10 || v.tagKind == 5) surface->popupCount--;
         if (v.gestures) surface->gestureCount--;
         if (v.listenTouch || v.listenHint) surface->touchListeners--;
+        if (v.listenWheel) surface->wheelListeners--;
         if (v.listenMouse) {
             [surface->mouse.path removeObjectIdenticalTo:v];
             if (!--surface->mouseListeners) surface->mouse = nil;
@@ -2624,6 +2629,12 @@ void macos_view_set_events(
     v.windowParts = window_parts;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
+    BOOL wheel = (input_flags & (1 << 10)) != 0; // InputObservers.wheel
+    if (v.listenWheel != wheel) {
+        if (wheel) ++surface->wheelListeners;
+        else --surface->wheelListeners;
+        v.listenWheel = wheel;
+    }
     if (v.listenMouse != listen_mouse) {
         if (!v.listenMouse) surface->mouseListeners++;
         if (!listen_mouse) {

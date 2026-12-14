@@ -106,7 +106,7 @@ const macos_c = struct {
     extern fn macos_prepare_multiline(surface: *NshMacSurface) void;
     extern fn macos_discard_multiline(surface: *NshMacSurface) bool;
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
-    extern fn macos_test_wheel(surface: *NshMacSurface, id: u32, input: u8, x: f32, y: f32) bool;
+    extern fn macos_test_wheel(surface: *NshMacSurface, id: u32, input: u8, x: f32, y: f32, mods: u8) bool;
     extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, phase: u8, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
     extern fn macos_test_preferences(surface: *NshMacSurface, flags: u8) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
@@ -1381,8 +1381,8 @@ pub const MacosBackend = struct {
         } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
     }
 
-    pub fn testWheel(self: *MacosBackend, id: u32, input: core.scroll.Input, x: f32, y: f32) !void {
-        if (!macos_c.macos_test_wheel(self.surface, id, @backingInt(input), x, y)) return error.InvalidScroll;
+    pub fn testWheel(self: *MacosBackend, id: u32, input: core.scroll.Input, x: f32, y: f32, mods: u8) !void {
+        if (!macos_c.macos_test_wheel(self.surface, id, @backingInt(input), x, y, mods)) return error.InvalidScroll;
     }
 
     pub fn testZoom(self: *MacosBackend, id: u32, phase: u8, factor: f32, x: f32, y: f32) !core.zoom.View {
@@ -1660,6 +1660,12 @@ pub const MacosBackend = struct {
         if (!timeline.drive(id, value)) return;
         self.drawAnimations(timeline, null);
         if (!self.offscreen) self.animationReplies();
+    }
+
+    export fn nsh_route_wheel(latch: *core.wheel.Latch, input: core.scroll.Input, began: bool, now: f64, alive: bool, x: f32, y: f32, target: u32, config: ?*const core.gesture.Config, control: bool) u32 {
+        const horizontal = @abs(x) > @abs(y);
+        const along = control or config == null or !config.?.gated or config.?.activation.alongWheel(horizontal);
+        return latch.route(input, began, now, alive, x != 0 or y != 0, horizontal, if (along) target else 0);
     }
 
     export fn nsh_wheel_glide(track: *core.wheel.Track, now: f64, pos: f32, target: f32) void {

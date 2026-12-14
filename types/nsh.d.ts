@@ -834,6 +834,13 @@ declare module "nsh" {
     modifiers: Modifiers;
   }
   export type MouseButton = "left" | "right" | "middle" | "back" | "forward";
+  export interface WheelEvent {
+    position: Point;
+    pagePosition: Point;
+    delta: Point;
+    deltaMode: "points" | "lines";
+    modifiers: Modifiers;
+  }
   export interface MouseEvent extends ContextMenuEvent {
     pointerType: PointerType;
     pressedButton: MouseButton | null;
@@ -880,6 +887,7 @@ declare module "nsh" {
     onResponderTerminationRequest?: (event:GestureResponderEvent) => boolean;
     onMouseEnter?: (event: MouseEvent) => void;
     onMouseMove?: (event: MouseEvent) => void;
+    onWheel?: (event: WheelEvent) => void;
     onMouseLeave?: (event: MouseEvent) => void;
     onMouseUp?: (event: MouseEvent) => void;
     onContextMenu?: (event: ContextMenuEvent) => void;

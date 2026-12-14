@@ -1974,6 +1974,16 @@ run_case tests/compat/ListColumns.tsx --viewport 360x400 --expect-frame 'cell-1 
   --expect-text 'Row 9' --expect-absent 'Row 10' --scroll-id 'feed 1040' --expect-text 'Row 104' \
   --press-id three --expect-offset 'feed 680' --expect-text 'Row 104' --press-id two --expect-offset 'feed 1040' \
   --press-id end --expect-offset 'feed 9999900' --expect-text 'Row 999999'
+run_case tests/compat/WheelRouting.tsx --viewport 320x280 \
+  --wheel-id 'child drag -2 40 ctrl alt shift cmd' --expect-text 'pad/points/-2/40/30/15/40/15/1/1/1/1' \
+  --expect-offset 'scroll 0' --wheel-id 'scroll release 0 0' --wheel-id 'scroll coast 0 20' \
+  --expect-text-contains 'pad/points/0/20' --expect-offset 'scroll 0' --wheel-id 'scroll finish 0 0' \
+  --wheel-id 'scroll line 0 1' --expect-text-contains 'scroll/lines/0/1' --expect-offset 'scroll 10' \
+  --wheel-id 'timeline drag 0 20' --expect-offset 'scroll 30' --wheel-id 'timeline release 0 0' \
+  --wheel-id 'timeline drag 0 25 ctrl' --expect-offset 'scroll 30' --expect-text-contains 'axis/points/0/25' \
+  --wheel-id 'timeline release 0 0' --wheel-id 'pad line 0 1' --wheel-id 'scroll line 0 2' \
+  --expect-text-contains 'pad/lines/0/2' --expect-offset 'scroll 30' --advance-ms 220 \
+  --wheel-id 'scroll line 0 2' --expect-text-contains 'scroll/lines/0/2' --expect-offset 'scroll 50'
 run_case tests/compat/Wheel.tsx --reduce-motion off --wheel-id 'snap drag 0 40' --wheel-id 'snap release 0 0' \
   --expect-text 'Events DM' --advance-ms 150 --expect-offset 'snap 66.25' --advance-ms 150 \
   --expect-offset 'snap 70' --expect-text 'Events DMFE70' \
@@ -2501,6 +2511,9 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-native-props 'missing null' --native-event 'wifi change {"checked":true}' --expect-text on \
     --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true,"title":"Wi-Fi"}}' \
     --press Untitle --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true}}'
+  run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/wheel/App.tsx" --viewport 400x300 \
+    --wheel-id 'pad notch 0 40' --expect-text 'turned 40' --expect-text 'zoom 100' \
+    --wheel-id 'pad notch 0 -120 ctrl' --expect-text 'zoom 110' --expect-text 'turned 40'
   run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/menus/App.tsx" \
     --expect-menu '{"path":["File","Save"],"disabled":true}' --key mod+s --expect-text "Chosen: nothing" \
     --focus-id field --fill-id 'field a' --key mod+e --expect-text "Chosen: nothing" \

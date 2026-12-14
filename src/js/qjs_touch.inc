@@ -16,7 +16,7 @@ static const JSCFunctionListEntry pan_funcs[] = {JS_CFUNC_DEF("create",1,pan_cre
 
 extern const char *nsh_touch_source(size_t *);
 static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu",
-    "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp",
+    "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp", "onWheel",
     "onTouchStartCapture","onTouchMoveCapture","onTouchEndCapture","onTouchCancelCapture",
     "onStartShouldSetResponder","onMoveShouldSetResponder",
     "onStartShouldSetResponderCapture","onMoveShouldSetResponderCapture",
@@ -38,7 +38,7 @@ static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue
     for (int phase = NshMouseEnter; phase < NshPointerPhaseCount; phase++) {
         if (strcmp(name,touch_names[phase])) continue;
         bool enabled = bind_indexed(ctx, &rt->touch_handlers[phase], id, val);
-        rt->cbs.listen(rt->userdata,id,20 + phase - NshMouseEnter,enabled);
+        rt->cbs.listen(rt->userdata,id,phase == NshWheel ? 48 : 20 + phase - NshMouseEnter,enabled);
         return;
     }
     if (!strcmp(name, touch_names[NshContextMenu])) {
@@ -114,14 +114,20 @@ static JSValue touch_event(TouchDelivery *d) {
     JSContext *ctx = d->rt->ctx;
     const NshTouchEvent *e = d->e;
     JSValue samples = e->phase >= NshContextMenu ? JS_NULL : touch_history(ctx,d->history,d->count);
-    JSValue args[] = { e->no_pointer ? JS_NULL : JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
+    JSValue args[16] = { e->no_pointer ? JS_NULL : JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
         JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
         JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),
         JS_NewFloat64(ctx, e->timestamp), JS_NewBool(ctx, e->phase >= NshTouchEnd),
         JS_NewInt32(ctx, e->mods), samples, JS_NewBool(ctx,e->finger),
         JS_NewInt32(ctx, e->pressed_button), JS_NewInt32(ctx, e->button) };
+    int argc = e->phase >= NshMouseEnter ? 13 : 11;
+    if (e->phase == NshWheel) {
+        args[argc++] = JS_NewFloat64(ctx,e->delta_x);
+        args[argc++] = JS_NewFloat64(ctx,e->delta_y);
+        args[argc++] = JS_NewBool(ctx,e->lines);
+    }
     JSValue event = JS_IsException(samples) ? JS_EXCEPTION :
-        JS_Call(ctx,d->rt->touch_dispatch,JS_UNDEFINED,e->phase >= NshMouseEnter ? 13 : 11,args);
+        JS_Call(ctx,d->rt->touch_dispatch,JS_UNDEFINED,argc,args);
     if (e->phase==NshContextMenu && e->identifier && JS_IsObject(event)) {
         if (JS_DefinePropertyValueStr(ctx,event,"__textLink",JS_NewUint32(ctx,e->identifier),0)<0) {
             JS_FreeValue(ctx,event);

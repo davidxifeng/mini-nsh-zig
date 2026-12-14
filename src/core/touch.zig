@@ -1,5 +1,5 @@
 // AppKit posts value copies. Only the engine resolves node IDs and JS listeners.
-pub const Phase = enum(u8) { start, move, end, cancel, context, mouse_enter, mouse_move, mouse_leave, mouse_up };
+pub const Phase = enum(u8) { start, move, end, cancel, context, mouse_enter, mouse_move, mouse_leave, mouse_up, wheel };
 
 // Shared with touch.h.
 pub const Event = extern struct {
@@ -10,6 +10,9 @@ pub const Event = extern struct {
     page_y: f32,
     local_x: f32,
     local_y: f32,
+    delta_x: f32 = 0,
+    delta_y: f32 = 0,
+    lines: bool = false,
     phase: Phase,
     mods: u8,
     pressed_button: u8 = 0,
@@ -45,7 +48,7 @@ pub const Gesture = extern struct {
 
 // Mirrors the extra listener slots following the capture handlers in qjs_touch.inc.
 pub const Handler = enum(u8) {
-    ask_start = 13,
+    ask_start = @backingInt(Phase.wheel) + 5,
     ask_move,
     ask_start_capture,
     ask_move_capture,

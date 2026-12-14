@@ -150,11 +150,76 @@ static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
     }
 }
 
-bool macos_test_wheel(NshMacSurface *surface,uint32_t id,uint8_t input,float dx,float dy) {
-    if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
-    NshHostView *v = surface->views[@(id)];
-    if (!v.scrollContainer) return false;
-    wheel_move(v,input,dx,dy);
-    report_scroll(surface,v);
-    return true;
+// Resolve and latch on AppKit's thread before deciding whether to continue
+// along the native responder chain. Only value copies go to the engine.
+static BOOL wheel_listener(NshMacSurface *s, NshHostView *root, NSView *hit, NSPoint page,
+                           uint8_t input, BOOL began, float x, float y, uint8_t mods, double now, BOOL *observed) {
+    if (s->wheelRoot != root) {
+        s->wheelRoot = root;
+        s->wheelLatch = (NshWheelLatch){0};
+    }
+    NshHostView *listener = nil;
+    BOOL takes = YES;
+    for (NSView *p = hit; p; p = p.superview) {
+        if (![p isKindOfClass:NshHostView.class]) {
+            if ([p isKindOfClass:NSScrollView.class] || [p isKindOfClass:NSTextView.class]) takes = NO;
+            continue;
+        }
+        NshHostView *v = (NshHostView *)p;
+        if (v.scrollContainer || v.textField || v.editor || v.richView || v.component) takes = NO;
+        if (v.listenWheel && !v.disabled) { listener = v; break; }
+        if (v == root) break;
+    }
+    NshHostView *held = s->wheelLatch.target ? s->views[@(s->wheelLatch.target)] : nil;
+    BOOL alive = held && held.window == root.window && held.listenWheel && !held.disabled && !held.isHiddenOrHasHiddenAncestor;
+    uint32_t owner = nsh_route_wheel(&s->wheelLatch,input,began,now,alive,x,y,
+        takes ? listener.nodeId : 0,listener.gestures.bytes,mods & 1);
+    if (owner) listener = held.nodeId == owner ? held : listener;
+    if (observed) *observed = listener != nil;
+    if (listener && (x || y)) {
+        NSPoint local = [listener convertPoint:page fromView:root];
+        NshTouchEvent sample = {.target=listener.nodeId, .phase=NshWheel, .timestamp=now, .mods=mods,
+            .page_x=page.x, .page_y=page.y, .local_x=local.x, .local_y=local.y,
+            .delta_x=x, .delta_y=y, .lines=input==WheelLine};
+        nsh_macos_touch(s->userdata,&sample);
+    }
+    return owner != 0;
+}
+
+static BOOL route_wheel(NshMacSurface *s,NshHostView *root,NSEvent *event) {
+    if (event.phase & NSEventPhaseMayBegin) {
+        s->wheelLatch = (NshWheelLatch){0};
+        return NO;
+    }
+    NSEventPhase ended = NSEventPhaseEnded | NSEventPhaseCancelled;
+    uint8_t input = event.momentumPhase ? (event.momentumPhase & ended ? WheelFinish : WheelCoast)
+        : event.phase ? (event.phase & ended ? WheelRelease : WheelDrag)
+        : event.hasPreciseScrollingDeltas ? WheelNotch : WheelLine;
+    NSPoint page = [root convertPoint:event.locationInWindow fromView:nil];
+    for (NshHostView *v in s->activeScrollViews) commit_scroll_bounds(v);
+    NSView *hit = [root hitTest:[root convertPoint:page toView:root.superview]];
+    return wheel_listener(s,root,hit,page,input,(event.phase & NSEventPhaseBegan) != 0,
+        -event.scrollingDeltaX,-event.scrollingDeltaY,modifier_bits(event.modifierFlags),event.timestamp*1000,NULL);
+}
+
+bool macos_test_wheel(NshMacSurface *surface,uint32_t id,uint8_t input,float dx,float dy,uint8_t mods) {
+    if (!surface || !surface->offscreen) return false;
+    NshHostView *v = surface->views[@(id)], *root = (NshHostView *)v.window.contentView;
+    if (!root || v.window.visible || v.window.keyWindow) return false;
+    BOOL observed = NO;
+    if (surface->wheelListeners) {
+        NSPoint point = [v convertPoint:NSMakePoint(NSMidX(v.bounds),NSMidY(v.bounds)) toView:root];
+        BOOL began = input == WheelDrag && !surface->wheelDragging;
+        surface->wheelDragging = input == WheelDrag;
+        if (wheel_listener(surface,root,v,point,input,began,dx,dy,mods,surface->visualTestNs/1e6,&observed)) return true;
+    }
+    for (NSView *p = v; p; p = p.superview) {
+        if (![p isKindOfClass:NshHostView.class]) continue;
+        NshHostView *scroll = (NshHostView *)p;
+        if (!scroll.scrollContainer) continue;
+        wheel_move(scroll,input,dx,dy);
+        report_scroll(surface,scroll);
+        return true;
+    }
+    return observed;
 }

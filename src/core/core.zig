@@ -3358,7 +3358,7 @@ pub const Core = struct {
                     .image_load => node.event_mask.image_load = li.enabled,
                     .file_drop => node.event_mask.file_drop = li.enabled,
                     inline .focus_in, .focus_out => |kind| @field(node, @tagName(kind)) = li.enabled,
-                    inline .key_press, .caret_move => |kind| @field(node.input_observers, @tagName(kind)) = li.enabled,
+                    inline .key_press, .caret_move, .wheel => |kind| @field(node.input_observers, @tagName(kind)) = li.enabled,
                     .composition => node.event_mask.input.composition = li.enabled,
                     .read_only => node.event_mask.input.read_only = li.enabled,
                     .paste => node.event_mask.input.paste = li.enabled,
