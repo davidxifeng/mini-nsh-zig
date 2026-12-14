@@ -485,7 +485,10 @@
       const data = {s, ready:deferred(), closed:deferred()};
       slots.set(this,data);
       s.writer = this;
-      if (s.failed) { data.ready.reject(s.error); data.closed.reject(s.error); }
+      if (s.failed || s.erroring) {
+        data.ready.reject(s.error);
+        if (s.failed) data.closed.reject(s.error);
+      }
       else {
         if (s.done || s.closing || !s.pressure) data.ready.resolve();
         if (s.done) data.closed.resolve();
@@ -496,28 +499,31 @@
     get desiredSize() {
       const {s} = slot(this);
       if (!s) throw TypeError("writer released");
-      return s.failed ? null : s.done ? 0 : s.hwm - s.size;
+      return s.failed || s.erroring ? null : s.done ? 0 : s.hwm - s.size;
     }
-    write(chunk) {
+    // The public methods adopt each operation promise, as in NSH's
+    // promise_of. Repeated aborts share work but have distinct promises.
+    async write(chunk) {
       const {s} = slot(this);
-      if (!s) return Promise.reject(TypeError("writer released"));
-      return s.enqueue(false,chunk);
+      if (!s) throw TypeError("writer released");
+      return s.enqueue(false,chunk,this);
     }
-    close() {
+    async close() {
       const {s} = slot(this);
-      if (!s) return Promise.reject(TypeError("writer released"));
+      if (!s) throw TypeError("writer released");
       return s.enqueue(true);
     }
-    abort(reason) {
+    async abort(reason) {
       const {s} = slot(this);
-      return s ? s.abort(reason) : Promise.reject(TypeError("writer released"));
+      if (!s) throw TypeError("writer released");
+      return s.abort(reason);
     }
     releaseLock() {
       const data = slot(this), s = data.s;
       if (!s) return;
       const error = TypeError("writer released");
-      if (!s.pressure || s.failed || s.closing) data.ready = deferred();
-      if (s.done || s.failed) data.closed = deferred();
+      if (!s.pressure || s.failed || s.erroring || s.closing) data.ready = deferred();
+      if (s.done || s.failed && !s.cleaning) data.closed = deferred();
       data.ready.reject(error);
       data.closed.reject(error);
       data.s = s.writer = null;
@@ -554,33 +560,26 @@
       if (pressure) owner.ready = deferred();
       else owner.ready.resolve();
     }
-    enqueue(close,chunk) {
-      if (this.failed) return Promise.reject(this.error);
-      if (this.done || this.closing) return Promise.reject(TypeError("stream closed"));
+    enqueue(close,chunk,writer) {
       let cost;
       try { cost = close ? 0 : weight(this.measure,chunk); }
       catch (error) { this.fail(error); return Promise.reject(error); }
-      if (this.failed || this.closing) return Promise.reject(this.error ?? TypeError("stream closed"));
+      // A user strategy can release or replace the writer during size().
+      if (!close && writer !== this.writer) return Promise.reject(TypeError("writer released"));
+      if (this.failed && !close) return Promise.reject(this.error);
+      if (this.done || this.closing || this.failed) return Promise.reject(TypeError("stream closed"));
+      if (this.erroring && !close) return Promise.reject(this.error);
       const p = Promise.withResolvers();
       this.queue.push({chunk, close, cost, p});
       this.size += cost;
       this.closing = close;
-      this.update();
+      if (!this.erroring) this.update();
       this.advance();
       return p.promise;
     }
     advance() {
-      if (!this.started || this.busy || this.done) return;
-      if (this.failed) {
-        if (this.aborting) {
-          const p = this.aborting;
-          this.aborting = null;
-          try { p.resolve(Promise.resolve(this.sink.abort?.(this.error)).then(() => {})); }
-          catch (e) { p.reject(e); }
-        }
-        this.sink = null;
-        return;
-      }
+      if (!this.started || this.busy || this.done || this.failed) return;
+      if (this.erroring) return this.finishError();
       if (this.offset === this.queue.length) return;
       this.busy = true;
       const {chunk,close,cost,p} = this.queue[this.offset];
@@ -597,37 +596,77 @@
         this.busy = false;
         p.resolve();
         this.size = Math.max(0,this.size-cost);
-        if (!this.failed) {
-          this.update();
-          if (close) {
-            this.done = true;
-            this.sink = null;
-            this.owner?.closed.resolve();
-          }
+        if (close) {
+          // A close already handed to the sink wins over a later abort.
+          this.done = true;
+          this.sink = this.measure = null;
+          this.erroring = false;
+          this.error = undefined;
+          this.aborting?.resolve();
+          this.aborting = null;
+          this.owner?.closed.resolve();
+        } else {
+          if (!this.erroring) this.update();
+          this.advance();
         }
+      }, e => {
+        this.busy = false;
+        p.reject(e);
+        if (close && this.aborting) {
+          this.aborting.reject(e);
+          this.aborting = null;
+        }
+        this.fail(e);
         this.advance();
-      }, e => { this.busy = false; p.reject(e); this.fail(e); this.advance(); });
+      });
     }
     fail(error) {
-      if (this.done || this.failed) return;
-      this.failed = true;
+      if (this.done || this.failed || this.erroring) return;
+      this.erroring = true;
       this.error = error;
       const owner = this.owner;
       if (owner) {
         if (!this.pressure) owner.ready = deferred();
         owner.ready.reject(error);
-        owner.closed.reject(error);
       }
-      for (let i=this.offset; i<this.queue.length; ++i) this.queue[i].p.reject(error);
-      this.offset = this.queue.length = 0;
       this.advance();
     }
+    finishError() {
+      this.erroring = false;
+      this.failed = true;
+      const sink = this.sink, abort = this.aborting;
+      this.sink = this.measure = this.aborting = null;
+      let close;
+      for (let i=this.offset; i<this.queue.length; ++i) {
+        const request = this.queue[i];
+        if (request.close) close = request.p;
+        else request.p.reject(this.error);
+      }
+      this.offset = this.queue.length = this.size = 0;
+      const finish = () => {
+        this.cleaning = false;
+        close?.reject(this.error);
+        this.owner?.closed.reject(this.error);
+      };
+      if (!abort || abort.alreadyFailing) {
+        abort?.reject(this.error);
+        return finish();
+      }
+      this.cleaning = true;
+      let result;
+      try { result = sink.abort?.(this.error); }
+      catch (e) { result = Promise.reject(e); }
+      Promise.resolve(result).then(() => { abort.resolve(); finish(); },
+        e => { abort.reject(e); finish(); });
+    }
     abort(reason) {
-      if (this.aborting) return this.aborting.promise;
       if (this.done || this.failed) return Promise.resolve();
-      const p = this.aborting = Promise.withResolvers();
       this.signal.abort(reason);
-      this.fail(reason);
+      if (this.done || this.failed) return Promise.resolve();
+      if (this.aborting) return this.aborting.promise;
+      const p = this.aborting = Promise.withResolvers();
+      p.alreadyFailing = !!this.erroring;
+      if (!this.erroring) this.fail(reason);
       return p.promise;
     }
   }
@@ -689,7 +728,7 @@
           if (stopping) break;
           if (done) return finish("close");
           phase = "sink";
-          await writer.write(value);
+          await slot(destination).enqueue(false,value,writer);
         }
       } catch (e) { finish(phase,e); }
     }
