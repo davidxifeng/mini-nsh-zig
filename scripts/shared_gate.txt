@@ -71,6 +71,8 @@ base/base-rich-editor-readonly-input
 base/base-rich-editor-scroll
 base/base-rich-editor-search
 base/base-rich-editor-session
+base/base-rich-editor-table-full-width
+base/base-rich-editor-tables
 base/base-rich-editor-task-checkmark
 base/base-safe-area-keyboard
 base/base-scrollbar

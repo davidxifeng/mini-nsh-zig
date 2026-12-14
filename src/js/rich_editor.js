@@ -132,7 +132,9 @@ function richIndex(doc,session) {
     if (entry) entry.end = pos-1;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  return {rows,containers,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  const result = {rows,containers,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  if (session.tableOptions) richProjection(result);
+  return result;
 }
 function richRow(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -939,17 +941,24 @@ export class RichEditorSession {
 // A mounted view maps TextKit offsets to document positions. The session
 // owns undo and formatting, including changes with no textual difference.
 function richOffset(index,pos) {
-  const row = richRow(index.rows,pos);
+  const row = richRow((index.display ?? index).rows,pos);
+  if (row?.table) return row.offset+Number(pos >= row.to);
   return row ? row.offset+Math.max(0,Math.min(row.text.length,pos-row.from)) : 0;
 }
 function richPos(index,offset) {
-  const row = richRow(index.rows,offset,"offset");
+  const row = richRow((index.display ?? index).rows,offset,"offset");
+  if (row?.table) return offset <= row.offset ? row.from : row.to;
   return row ? row.from+Math.max(0,Math.min(row.text.length,offset-row.offset)) : 0;
 }
-function richViewDecorations(session,buffer,styles,viewSizes) {
+function richViewDecorations(session,buffer,styles,viewSizes,tableSizes) {
   const out = [];
   const range = (a,b) => ({start:buffer.position(a),end:buffer.position(b)});
-  for (const {node,parent,offset,atom} of session.index.rows) {
+  const display = session.index.display ?? session.index;
+  for (const {node,parent,offset,atom,table} of display.rows) {
+    if (table) {
+      out.push({range:range(offset,offset+1),style:{__richSize:[1,tableSizes.get(node) ?? node.content.length*26+1]}});
+      continue;
+    }
     const base = {...styles.nodes?.[parent.type],...styles.nodes?.[node.type]};
     if (node.type === "heading") {
       const level = node.attrs?.level ?? 1;
@@ -961,7 +970,7 @@ function richViewDecorations(session,buffer,styles,viewSizes) {
       const end = at+richLength(child);
       const style = {...base};
       if (viewSizes && session.atomTypes.has(child.type))
-        style.__richSize = viewSizes.get(session.index.atoms.get(at).key) ?? [16,16];
+        style.__richSize = viewSizes.get(display.atoms.get(at).key) ?? [16,16];
       for (const mark of child.marks ?? []) {
         if (mark.type === "bold") style.fontWeight = "bold";
         if (mark.type === "italic") style.fontStyle = "italic";
@@ -983,7 +992,7 @@ function richViewDecorations(session,buffer,styles,viewSizes) {
   for (const hit of richMatches(session)) {
     const active = hit.from === session.selection.from && hit.to === session.selection.to;
     const cls = active ? session.searchOptions.activeMatchClass : session.searchOptions.matchClass;
-    const at = hit.row.offset+hit.from-hit.row.from;
+    const at = richOffset(session.index,hit.from);
     out.push({range:range(at,at+hit.to-hit.from),class:cls ?? (active ? "bg-amber-400/70" : "bg-amber-400/30")});
   }
   for (const decorations of session.decorations.values()) for (const d of decorations) {
@@ -1104,8 +1113,20 @@ export function RichEditor(props) {
     if (render) factories.set(extension.name,{extension,render});
   }
   const views = signal([]), viewSizes = factories.size ? new WeakMap() : null;
+  const tableSizes = session.tableOptions && new WeakMap();
+  const tables = tableSizes && signal([]), selection = tableSizes && signal(session.selection);
+  const displayed = () => session.index.display ?? session.index;
   function updateViews() {
-    const lookup = session.index.atoms;
+    const display = displayed();
+    if (tables) {
+      const visible = [];
+      if (display.tables) for (const line of session.fragments ?? []) {
+        const table = display.tables.get(line[2]);
+        if (table) visible.push({...table,y:line[0]-scrollY});
+      }
+      if (visible.length || tables.peek().length) tables.set(visible);
+    }
+    const lookup = display.atoms;
     if (!viewSizes || (!lookup.size && !views.peek().length)) return;
     const visible = [], seen = new Set();
     for (const line of session.fragments ?? []) {
@@ -1124,8 +1145,8 @@ export function RichEditor(props) {
     if (!index.hasLists && !markers.peek().length) return;
     const visible = [];
     for (const line of session.fragments ?? []) {
-      const row = richRow(index.rows,line[2],"offset");
-      if (!row || row.index || row.offset !== line[2]) continue;
+      const row = richRow(displayed().rows,line[2],"offset");
+      if (!row || row.table || row.index || row.offset !== line[2]) continue;
       const item = row.parent, task = item.type === "taskItem";
       if (!task && item.type !== "listItem") continue;
       const ordered = row.list.type === "orderedList";
@@ -1143,7 +1164,8 @@ export function RichEditor(props) {
     try {
       const {index,selection:s} = session;
       inCode?.set(richRow(index.rows,s.from)?.node.type === "codeBlock");
-      if (tr.docChanged) host.setValue(index.text);
+      selection?.set(s);
+      if (tr.docChanged) host.setValue(displayed().text);
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
       if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
@@ -1152,7 +1174,7 @@ export function RichEditor(props) {
         invalidate();
         updateMarkers();
         // Offsets from the old TextKit layout are invalid after typing.
-        if (layoutText === index.text || !index.atoms.size) updateViews();
+        if (layoutText === displayed().text || !index.atoms.size) updateViews();
       }
       for (const props of mounted.values()) props.refresh();
       const id = ++generation;
@@ -1187,7 +1209,7 @@ export function RichEditor(props) {
     attach(api) { host = api; },
     geometry(fragments,x,y,width,page) {
       session.placement = {width,page};
-      layoutText = session.index.text;
+      layoutText = displayed().text;
       session.fragments = fragments;
       scrollX = x;
       scrollY = y;
@@ -1221,7 +1243,7 @@ export function RichEditor(props) {
         if (session.selection.from !== range.from || session.selection.to !== range.to)
           session.run(setTextSelection(range.from,range.to));
         session.pasteText(text);
-        if (host.buffer.value !== session.index.text) sync({docChanged:true});
+        if (host.buffer.value !== displayed().text) sync({docChanged:true});
         return;
       }
       if (changes.length !== 1 || !session.run({...insertText(text),range,typing:true}))
@@ -1246,7 +1268,7 @@ export function RichEditor(props) {
     onLayout:e => props.onLayout?.(e),
     get readOnly() {return !previousEditable || props.editable === false;},
     get disabled() {return props.disabled;},
-    defaultValue:session.index.text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
+    defaultValue:displayed().text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
     autoIndent:false, autoClose:false, softWrap:true, scrollBeyondLastLine:false,
     get fontSize() {return contentStyle().fontSize;},
     get fontFamily() {return contentStyle().fontFamily;},
@@ -1258,7 +1280,7 @@ export function RichEditor(props) {
     },
     get decorations() {
       revision();
-      return richViewDecorations(session,host.buffer,props.styles ?? {},viewSizes);
+      return richViewDecorations(session,host.buffer,props.styles ?? {},viewSizes,tableSizes);
     },
     onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
     onScroll:e => {
@@ -1282,6 +1304,11 @@ export function RichEditor(props) {
   });
   richShortcuts(editor,session);
   insert(parent,editor);
+  if (tables) each(parent,tables,t=>t.node,current=>richTableView(current,session,props,(node,height)=>{
+    if (tableSizes.get(node) === height) return;
+    tableSizes.set(node,height);
+    invalidate();
+  },selection),true);
   if (viewSizes) each(parent,views,item => item.key.id,current => {
     const {key,type} = current(), box = createView();
     const {extension,render} = factories.get(type);

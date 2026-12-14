@@ -955,14 +955,16 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const id = try scrollTarget(&eng.core, args.next() orelse return error.InvalidZoom, false);
                 const kind = args.next() orelse return error.InvalidZoom;
-                const pan = std.mem.eql(u8, kind, "pan");
+                const absolute = std.mem.eql(u8, kind, "offset");
+                const pan = absolute or std.mem.eql(u8, kind, "pan");
                 const phase: u8 = if (std.mem.eql(u8, kind, "pinch")) 1 else if (std.mem.eql(u8, kind, "release")) 2 else 0;
                 const factor: f32 = if (pan) 0 else if (phase == 2) 1 else try std.fmt.parseFloat(f32, if (phase == 1) args.next() orelse return error.InvalidZoom else kind);
                 if (!pan and factor <= 0) return error.InvalidZoom;
                 const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
                 const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
                 if (args.next() != null) return error.InvalidZoom;
-                const state = try surface.testZoom(id, phase, factor, x, y);
+                const prev = if (absolute) if (eng.core.getNode(id).?.zoom_state) |z| z.view else core.zoom.View{} else core.zoom.View{};
+                const state = try surface.testZoom(id, phase, factor, x - prev.x, y - prev.y);
                 if (phase != 0 and !state.pinch) continue;
                 const frame = eng.core.getNode(id).?.last_frame orelse return error.MissingFrame;
                 _ = try eng.stepEvent(.{ .scroll = .{ .id = id, .offset_x = state.x, .offset_y = state.y, .viewport_h = frame.h, .scale = state.scale } });

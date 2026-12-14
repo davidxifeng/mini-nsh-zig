@@ -194,6 +194,8 @@ def translate(step):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
     if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
+    if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)", value)):
+        return "--zoom-id", f"{scroll[1]} offset {scroll[2]} {scroll[3]}"
     if op == "touch" and (value in ("end","cancel") or re.fullmatch(
             r'(?:start (?:parent:)*(?:text|id|label):(?:"[^"]*"|\S+)|move|end|cancel) -?\d+ -?\d+', value)):
         return "--touch", "tick " + value

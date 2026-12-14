@@ -233,3 +233,108 @@ function richTableEdit(session,{op,args={}}) {
   if (!slot) return null;
   return replace(table,next,richSelection(start+slot.pos+2));
 }
+
+// TextKit reserves one attachment for a table. Keep the real paragraphs
+// and marks in the document index for selection, search and editing.
+function richProjection(index) {
+  const tableRows = new Map();
+  let first;
+  for (const row of index.rows) {
+    let ancestor = row.parent, table;
+    while (ancestor) {
+      if (ancestor.type === "table") table = ancestor;
+      ancestor = index.containers.get(ancestor)?.parent;
+    }
+    if (!table) continue;
+    const extent = index.containers.get(table);
+    if (!first || first.node !== table) {
+      first = {node:table,from:extent.pos,to:extent.end+1,offset:0,table:true,text:"\ufffc"};
+    }
+    tableRows.set(row,first);
+  }
+  if (!tableRows.size) return;
+  const rows = [], atoms = new Map(), tables = new Map();
+  let offset = 0;
+  for (const r of index.rows) {
+    const table = tableRows.get(r);
+    if (table) {
+      if (table === rows.at(-1)) continue;
+      table.offset = offset;
+      tables.set(offset,table);
+      rows.push(table);
+      offset += 2;
+    } else {
+      if (index.atoms.size) for (let i=0; i<r.text.length; i++) {
+        const entry = index.atoms.get(r.offset+i);
+        if (entry) atoms.set(offset+i,entry);
+      }
+      rows.push({...r,offset});
+      offset += r.text.length+1;
+    }
+  }
+  index.display = {rows,atoms,tables,text:rows.map(r=>r.text).join("\n")};
+}
+
+function richTableView(current,session,props,resize,selection) {
+  const scroll = element("scroll"), grid = createView();
+  const opts = session.tableOptions, min = opts.cellMinWidth ?? 25;
+  const map = () => richGrid(current().node,session.atomTypes);
+  const height = signal(0);
+  prop(scroll,"horizontal",true);
+  prop(scroll,"testID","rich-editor-table-scroll");
+  prop(scroll,"onScroll",()=>props.onTableScroll?.());
+  bindProp(scroll,"style",()=>({position:"absolute",left:0,right:0,top:current().y,
+    height:height() || Math.max(1,map().grid.length*26+1)}));
+  prop(grid,"onLayout",({bounds})=>{
+    const h = bounds.size.height;
+    if (h > 0 && h !== height.peek()) {
+      height.set(h);
+      resize(current().node,h);
+    }
+  });
+  bindProp(grid,"style",()=>{
+    const cols = Array.from(map().widths);
+    const full = opts.fullWidth;
+    const growLast = full && cols.every(w=>w>0);
+    const tracks = cols.map((w,i)=>{
+      if (w > 0) {
+        const fixed = Math.max(w,min)+"px";
+        return growLast && i === cols.length-1 ? "minmax("+fixed+",auto)" : fixed;
+      }
+      return full ? "minmax(min-content,auto)" : "fit-content(320px)";
+    });
+    return {display:"grid",flexShrink:0,alignSelf:"flex-start",
+      borderTopWidth:1,borderLeftWidth:1,borderColor:"#9ca3af",...full && {width:"100%"},
+      gridTemplateColumns:tracks.join(" "),
+      gridTemplateRows:current().node.content.map(row=>row.attrs?.height ? row.attrs.height+"px" : "auto").join(" ")};
+  });
+  insert(scroll,grid);
+  each(grid,()=>map().cells,c=>c.node,cell=>{
+    const box = createView(), body = createView(), paragraph = createView(), text = createText("");
+    const pos = () => current().from+cell().pos;
+    const read = () => richPlain(cell().node.content,session.atomTypes);
+    const active = () => {
+      const s = selection();
+      return s.type === "cell" && s.from <= pos() && s.to >= pos();
+    };
+    prop(box,"role","cell");
+    prop(box,"onPress",()=>session.run(setCellSelection({anchorCell:pos()})));
+    bindProp(box,"style",()=>{
+      const {r,c,w,h,node} = cell();
+      return {minWidth:w*min,gridColumnStart:c+1,gridColumnEnd:c+w+1,
+        gridRowStart:r+1,gridRowEnd:r+h+1,paddingHorizontal:8,paddingVertical:4,
+        borderBottomWidth:1,borderRightWidth:1,borderColor:"#9ca3af",
+        backgroundColor:active() ? "#4090ff38" : node.type === "tableHeader" ? "#9ca3af22" : "transparent",
+        ...props.styles?.nodes?.[node.type],...active() && props.styles?.selectedCell};
+    });
+    bindProp(box,"class",()=>[props.classes?.nodes?.[cell().node.type],active() ? props.classes?.selectedCell : ""].join(" "));
+    bindText(text,read);
+    bindProp(text,"style",()=>({fontSize:props.styles?.content?.fontSize ?? 14,
+      fontWeight:cell().node.type === "tableHeader" ? "600" : "400",...props.styles?.nodes?.paragraph}));
+    insert(paragraph,text);
+    insert(body,paragraph);
+    insert(box,body);
+    return box;
+  },true);
+  return scroll;
+}

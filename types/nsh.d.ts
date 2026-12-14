@@ -2148,6 +2148,7 @@ declare module "nsh/base" {
     scrollToPosition(pos:number,options?:{block?:"start"|"center"|"nearest";animated?:boolean}): void;
   }
   export interface RichEditorStyles {
+    selectedCell?:Style;
     content?: import("nsh").TextStyle;
     selection?: Style;
     caret?: Style;
@@ -2167,7 +2168,9 @@ declare module "nsh/base" {
     autoCorrect?:boolean;
     autoCapitalize?:"none"|"sentences"|"words"|"characters";
     styles?: RichEditorStyles;
-    classes?: {taskCheckbox?:string;taskCheckmark?:string};
+    classes?: {taskCheckbox?:string;taskCheckmark?:string;selectedCell?:string;tableGrip?:string;
+      tableResizeHandle?:string;tableDropIndicator?:string;nodes?:Record<string,string>};
+    onTableScroll?:()=>void;
     scrollMargin?: {top?:number;bottom?:number};
     bubbleMenu?: JSX.Element | null;
     onFocus?: () => void;
