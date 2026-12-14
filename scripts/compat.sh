@@ -376,6 +376,7 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-no-id split --expect-text 'edit/0/1' --expect-text active --expect-text 'disposed/split' \
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
   --press-id switch --expect-text 'split/0/1' --expect-text tail
+run_case tests/compat/RefFocus.tsx --press first --expect-text 'events A' --press next --expect-text 'events AaB' --press release --press session --press leave --press take --press drop --expect-text 'events AaBbRrRr'
 run_case tests/compat/RichRef.tsx --press go --expect-text 'ref passed' --editor 'doc {"expect":"aBc"}'
 run_case tests/compat/RichMarks.tsx --expect-text "rich marks passed"
 run_case tests/compat/RichDelete.tsx --expect-text "rich deletion passed"

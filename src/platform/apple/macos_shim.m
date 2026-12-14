@@ -2843,12 +2843,12 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id, bool focused)
             if (node_id == 1) {
                 if (![window.firstResponder isKindOfClass:NSTextView.class] &&
                     ![window.firstResponder isKindOfClass:NSTextField.class]) return;
-            } else if (!v || (editor != v.textField && editor != v.inputArea)) return;
+            } else if (!v || (editor != v && editor != v.textField && editor != v.inputArea && editor != v.editor)) return;
             [window makeFirstResponder:nil];
             return;
         }
         if (v && v.window.isKeyWindow && !v.disabled && v.access.focusable != 2 && !v.isHiddenOrHasHiddenAncestor)
-            [v.window makeFirstResponder:(NSView *)v.inputArea ?: v.textField ?: (NSView *)v];
+            [v.window makeFirstResponder:(NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: (NSView *)v];
     });
 }
 

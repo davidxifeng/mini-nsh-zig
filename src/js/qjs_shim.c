@@ -3240,11 +3240,13 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
     }
-    if (input) {
+    {
         const char *methods[] = {"focus","setSelection","commitComposition","insertText","blur"};
         for (int i = 0; i < 5; ++i) {
+            if (!input && i != 0 && i != 4) continue;
             JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i == 1 || i == 3, i, 1, &key);
-            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
+            // Composite refs can forward focus to a different inner control.
+            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, JS_PROP_WRITABLE) < 0) {
                 JS_FreeValue(ctx, node);
                 return JS_EXCEPTION;
             }

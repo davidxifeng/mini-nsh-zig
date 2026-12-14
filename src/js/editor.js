@@ -550,7 +550,6 @@ export function Editor(props) {
     setSelections:ranges => select(ranges.map(s => [buffer.offset(s.anchor),buffer.offset(s.head)])),
     offsetToPosition:async at => buffer.position(at), positionToOffset:async pos => buffer.offset(pos),
     canUndo:async () => !!undo.length, canRedo:async () => !!redo.length,
-    focus:() => send({focus:true}),
     scrollOffset:() => measureEditor("offset",{},{x:0,y:0}),
     setScrollOffset:p => send({scroll:[Number.isFinite(p.x) ? p.x : 0,Number.isFinite(p.y) ? p.y : 0]}),
     scrollToLine:line => reveal(lineStart(line)),

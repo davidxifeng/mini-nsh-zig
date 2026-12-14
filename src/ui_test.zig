@@ -274,7 +274,8 @@ pub const Plan = struct {
                 const id = request.id;
                 if (!request.focused) {
                     const old = eng.core.focus_id orelse continue;
-                    if ((eng.core.getNode(old) orelse continue).tag != .input) continue;
+                    if (id != ops.ROOT_ID and old != id) continue;
+                    if (id == ops.ROOT_ID and (eng.core.getNode(old) orelse continue).tag != .input) continue;
                     _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
                     if (runtime) |rt| try rt.checkCallbacks();
                     continue;

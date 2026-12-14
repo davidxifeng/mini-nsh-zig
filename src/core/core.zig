@@ -3202,7 +3202,7 @@ pub const Core = struct {
                     if (!req.focused) {
                         const focused = if (self.test_focus_request) |pending| pending.id else self.focus_id orelse return;
                         if (req.id != ops.ROOT_ID and req.id != focused) return;
-                        if ((self.getNode(focused) orelse return).tag != .input) return;
+                        if (req.id == ops.ROOT_ID and (self.getNode(focused) orelse return).tag != .input) return;
                     }
                     self.test_focus_request = req;
                 } else try items.append(self.alloc, .{ .request_focus = req });

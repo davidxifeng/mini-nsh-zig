@@ -506,7 +506,8 @@ export class RichEditorSession {
     this.decorations.clear();
     this.past.length = this.future.length = 0;
   }
-  focus() { this.emit("focus"); }
+  focus() { this.emit("requestFocus"); }
+  blur() { this.emit("requestBlur"); }
   coordsAtPos(pos) {
     this.position(pos);
     if (!this.fragments?.length) return null;
@@ -1221,7 +1222,7 @@ export function RichEditor(props) {
     }
     markers.set(visible);
   }
-  let host, applying = false, alive = true;
+  let host, editorRef, applying = false, alive = true;
   function positionMenu() {
     if (!("bubbleMenu" in props)) return;
     const rect = session.selectionRect();
@@ -1358,7 +1359,8 @@ export function RichEditor(props) {
       revision();
       return richViewDecorations(session,host.buffer,props.styles ?? {},viewSizes,tableSizes);
     },
-    onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
+    onFocus:e => { props.onFocus?.(e); Promise.resolve().then(() => session.emit("focus",e)); },
+    onBlur:e => { props.onBlur?.(e); Promise.resolve().then(() => session.emit("blur",e)); },
     onScroll:e => {
       const size = e.contentSize;
       if (size.width !== extent?.width || size.height !== extent?.height) {
@@ -1374,6 +1376,7 @@ export function RichEditor(props) {
       if (alive) props.onScroll?.(e);
     },
     ref:node => {
+      editorRef = node;
       if (!node || !props.ref) return;
       publishRef(props.ref,Object.assign(node,{
         scrollToPosition, setDocJson,
@@ -1454,7 +1457,8 @@ export function RichEditor(props) {
   }
   cleanup(session.on("transaction",sync));
   cleanup(session.on("decorations",invalidate));
-  cleanup(session.on("focus",() => host.send({focus:true})));
+  cleanup(session.on("requestFocus",() => editorRef?.focus()));
+  cleanup(session.on("requestBlur",() => editorRef?.blur()));
   cleanup(session.on("reveal",pos => scrollToPosition(pos)));
   cleanup(session.on("change",change => props.onChange?.({change})));
   cleanup(session.on("selectionChange",tr => props.onSelectionChange?.({selection:tr.selection})));

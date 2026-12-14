@@ -903,6 +903,8 @@ declare module "nsh" {
   }
   export interface NodeRef {
     readonly id: NodeId;
+    focus(): void;
+    blur(): void;
     selectAll(): void;
     clearSelection(): void;
     reveal(options?: RevealOptions): void;
@@ -913,8 +915,6 @@ declare module "nsh" {
   export interface ViewRef extends NodeRef {}
   export interface TextRef extends ViewRef {}
   export interface InputRef extends ViewRef {
-    focus(): void;
-    blur(): void;
     setSelection(start:number,end?:number): void;
     commitComposition(): void;
     insertText(text: string): void;
@@ -2238,6 +2238,8 @@ declare module "nsh/base" {
     readonly composing: boolean;
     readonly isEditable: boolean;
     setEditable(editable:boolean): void;
+    blur(): void;
+    on(event:"focus"|"blur",fn:(event:unknown)=>void): () => void;
     findParentNode(name:string,pos?:number): {pos:number;start:number;depth:number;node:RichNodeJSON} | null;
     dispatch(tr:RichTransactionJSON): void;
     dispatchTransaction: ((tr:RichTransactionJSON)=>void) | null;
@@ -2288,6 +2290,7 @@ declare module "nsh/base" {
 
   export type RichEditorSelection = Pick<RichSelection,"kind"|"anchor"|"head"|"from"|"to"|"empty">;
   export interface RichEditorRef extends NodeRef {
+    blur(): void;
     docJson(): Promise<unknown>;
     stateJson(): Promise<unknown>;
     selection(): Promise<RichEditorSelection>;
@@ -2414,6 +2417,7 @@ declare module "nsh/base" {
   }
   export type EditorScrollEvent = import("nsh").ScrollEvent;
   export interface EditorRef extends NodeRef {
+    blur(): void;
     presentDefinitionLink(id: number, range: EditorRange): void;
     hideDefinitionLink(): void;
     fold(line: number): void;
