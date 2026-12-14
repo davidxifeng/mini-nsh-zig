@@ -1966,7 +1966,7 @@ declare module "nsh/base" {
     private constructor();
     readonly editor: RichEditorSession;
     readonly extension: {name:string; options:Record<string,unknown>};
-    readonly node: {type:string; attrs:Record<string,unknown>; textContent:string};
+    readonly node: {readonly type:string; readonly attrs:Record<string,any>; readonly textContent:string};
     readonly selected: boolean;
     getPos(): number | undefined;
     updateAttributes(attrs:Record<string,unknown>): void;

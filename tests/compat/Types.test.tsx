@@ -132,7 +132,13 @@ const invalidKey = <Each of={rows} key={row => row}>{row => <Text>{row.title}</T
 
 const inspectScroll = <Scroll onScroll={e => e.contentSize.height - e.offset.y} />;
 
-import type { EditorRef, EditorProps } from "nsh/base";
+import { RichImage, type EditorRef, type EditorProps } from "nsh/base";
+
+// mymd resolves the source in an extension-defined node view.
+RichImage.extend({ addNodeView: () => props => {
+  const src: string = props.node.attrs.src;
+  return <Image src={src} accessibilityLabel={props.node.attrs.alt} />;
+} });
 declare const codeEditor: EditorRef;
 const editorHooks: EditorProps = {
   hardTabs: false, autoIndent: true, autoClose: true, tabSize: 2,
