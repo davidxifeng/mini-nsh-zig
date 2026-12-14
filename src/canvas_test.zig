@@ -30,6 +30,12 @@ fn arguments(bytes: []const u8, index: usize, name: []const u8, arity: u8, w: *s
             try op.number(w, j);
         }
     }
+    if (eq(u8, name, "ellipse")) {
+        if (index + 1 >= bytes.len / @sizeOf(Op)) return error.InvalidDrawing;
+        const angles = instruction(bytes, index + 1);
+        try arguments(bytes, index + 1, "angles", 2, w);
+        if (angles.args[2] != 0) try w.writeAll(" true");
+    }
     if (eq(u8, name, "roundRect")) {
         if (index + 1 >= bytes.len / @sizeOf(Op)) return error.InvalidDrawing;
         const radii = instruction(bytes, index + 1);
@@ -46,7 +52,7 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
     const key = std.mem.sliceTo(prefix orelse expected, ' ');
     var supported = false;
     var gradient: ?usize = null;
-    var linear = false;
+    var gradient_kind: u8 = 0;
     var path: ?usize = null;
     for (0..bytes.len / @sizeOf(Op)) |i| {
         const op = instruction(bytes, i);
@@ -61,9 +67,9 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
             continue;
         }
         if (path != null and !eq(u8, name, "fill") and !eq(u8, name, "clip") and !eq(u8, name, "stroke")) continue;
-        if (eq(u8, name, "linear") or eq(u8, name, "radial")) {
+        if (eq(u8, name, "linear") or eq(u8, name, "radial") or eq(u8, name, "conic")) {
             gradient = i;
-            linear = name[0] == 'l';
+            gradient_kind = name[0];
             continue;
         }
         const color = eq(u8, name, "fillColor") or eq(u8, name, "strokeColor");
@@ -108,8 +114,14 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
         } else if (paint) {
             const start = gradient orelse return error.InvalidDrawing;
             const g = instruction(bytes, start);
-            try w.writeAll(if (linear) " createLinearGradient(" else " createRadialGradient(");
-            for (0..if (linear) @as(usize, 4) else 6) |j| {
+            try w.writeAll(switch (gradient_kind) {
+                'c' => " createConicGradient(",
+                'l' => " createLinearGradient(",
+                else => " createRadialGradient(",
+            });
+            var params: u8 = 0;
+            _ = nsh_canvas_op_name(g.code, &params);
+            for (0..params) |j| {
                 if (j > 0) try w.writeAll(", ");
                 try g.number(&w, j);
             }

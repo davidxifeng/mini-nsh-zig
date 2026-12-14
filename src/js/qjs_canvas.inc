@@ -234,7 +234,7 @@ static JSValue canvas_hit(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
                 break;
             default:
                 if (!other || pass) canvas_path_add(path,s.m,op->code,a,
-                    i+1<source->len && op[1].code==Canvas_radii ? op[1].args : NULL);
+                    i+1<source->len && op[1].code==(op->code==Canvas_ellipse ? Canvas_angles : Canvas_radii) ? op[1].args : NULL);
                 break;
             }
         }

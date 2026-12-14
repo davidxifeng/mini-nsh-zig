@@ -7,6 +7,12 @@ const pathMethods = ["closePath","moveTo","lineTo","quadraticCurveTo","bezierCur
 for (const name of pathMethods) {
   prototypes.Path2D[name] = function(...args) { paths.get(this)[name](...args); };
 }
+// Keep the six-number recorder layout for the common operations.
+function ellipse(ops,x,y,rx,ry,rotation,start,end,ccw=false) {
+  ops.ellipse(x,y,rx,ry,rotation);
+  ops.angles(start,end,!!ccw);
+}
+prototypes.Path2D.ellipse = function(...args) { ellipse(paths.get(this), ...args); };
 function roundRect(ops,x,y,w,h,radii) {
   const [a=0,b=a,c=a,d=b] = Array.isArray(radii) ? radii : [radii];
   ops.roundRect(x,y,w,h);
@@ -78,6 +84,8 @@ function context(ops, size) {
     isPointInStroke(a,b,c) {
       return paths.has(a) ? ops.hit(paths.get(a),b,c,true,false) : ops.hit(undefined,a,b,true,false);
     },
+    ellipse(...args) { ellipse(ops, ...args); },
+    createConicGradient(...args) { return gradient("conic",args); },
     roundRect(...args) { roundRect(ops, ...args); },
     createLinearGradient(...args) { return gradient("linear", args); },
     createRadialGradient(...args) { return gradient("radial", args); }

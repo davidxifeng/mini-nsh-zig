@@ -49,6 +49,40 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
     return g ? CFBridgingRelease(g) : NSNull.null;
 }
 
+// Native Shell samples a conic gradient at one midpoint per degree.
+// Cache those colors on replacement and reuse them for every paint.
+enum { CanvasWedges = 360 };
+static id canvas_wedges(const NshCanvasOp *stops,size_t count) {
+    if (!count) return NSNull.null;
+    NSMutableData *data = [NSMutableData dataWithLength:CanvasWedges*4*sizeof(float)];
+    float *colors = data.mutableBytes;
+    size_t j = 0;
+    for (int i=0; i<CanvasWedges; ++i) {
+        float t = (i+0.5f)/CanvasWedges;
+        while (j<count && stops[j].args[0]<=t) ++j;
+        const float *a = stops[j ? j-1 : 0].args;
+        const float *b = stops[j<count ? j : count-1].args;
+        float u = b[0]>a[0] ? (t-a[0])/(b[0]-a[0]) : 0;
+        for (int k=1; k<=4; ++k) *colors++ = a[k]+(b[k]-a[k])*u;
+    }
+    return data;
+}
+static void canvas_conic(CGContextRef c, const float *v, NSData *data) {
+    CGRect clip = CGContextGetClipBoundingBox(c);
+    if (CGRectIsEmpty(clip)) return;
+    CGFloat x = v[1], y = v[2];
+    CGFloat r = hypot(fabs(CGRectGetMidX(clip)-x)+clip.size.width/2,
+                      fabs(CGRectGetMidY(clip)-y)+clip.size.height/2)+1;
+    const float *rgba = data.bytes;
+    for (int i=0; i<CanvasWedges; ++i,rgba+=4) {
+        CGFloat a = v[0] + i*(2*M_PI/CanvasWedges);
+        CGContextMoveToPoint(c,x,y);
+        CGContextAddArc(c,x,y,r,a,a+2*M_PI/CanvasWedges+0.002,0);
+        CGContextSetRGBFillColor(c,rgba[0],rgba[1],rgba[2],rgba[3]);
+        CGContextFillPath(c);
+    }
+}
+
 static NSData *canvas_payload(const NshCanvasOp *op,size_t remaining) {
     const size_t len = op->slots[5];
     if (len > remaining*NSH_CANVAS_BYTES) return nil;
@@ -112,11 +146,11 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     for (size_t i = 0; i < n; ++i) {
         if (!_lines && (ops[i].code == Canvas_fillText || ops[i].code == Canvas_strokeText))
             self.lines = canvas_lines(ops,n);
-        if (ops[i].code != Canvas_linear && ops[i].code != Canvas_radial) continue;
+        if (ops[i].code != Canvas_linear && ops[i].code != Canvas_radial && ops[i].code != Canvas_conic) continue;
         size_t end = i+1;
         while (end < n && ops[end].code == Canvas_stop) ++end;
         if (!gradients) gradients = [NSMutableDictionary dictionary];
-        gradients[@(i)] = canvas_gradient(ops+i+1, end-i-1);
+        gradients[@(i)] = ops[i].code == Canvas_conic ? canvas_wedges(ops+i+1,end-i-1) : canvas_gradient(ops+i+1, end-i-1);
         i = end-1;
     }
     self.gradients = gradients;
@@ -165,13 +199,13 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
             path = retained;
             retained = NULL;
             break;
-        case Canvas_roundRect: {
+        case Canvas_ellipse: case Canvas_roundRect: {
             float radii[6];
-            if (i+1 < n && ops[i+1].code == Canvas_radii)
+            if (i+1 < n && ops[i+1].code == (op->code == Canvas_ellipse ? Canvas_angles : Canvas_radii))
                 canvas_path_add(path,s.matrix,op->code,a,canvas_args(ops+(++i),radii,samples,slots));
             break;
         }
-        case Canvas_radii: break;
+        case Canvas_angles: case Canvas_radii: break;
         case Canvas_closePath: case Canvas_moveTo: case Canvas_lineTo: case Canvas_rect:
         case Canvas_quadraticCurveTo: case Canvas_bezierCurveTo: case Canvas_arc: case Canvas_arcTo:
             canvas_path_add(path,s.matrix,op->code,a,NULL);
@@ -244,7 +278,9 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
                     CGGradientRef g = (__bridge CGGradientRef)obj;
                     CGGradientDrawingOptions flags = kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation;
                     const float *v = canvas_args(gradient,args,samples,slots);
-                    if (gradient->code == Canvas_linear)
+                    if (gradient->code == Canvas_conic)
+                        canvas_conic(c,v,obj);
+                    else if (gradient->code == Canvas_linear)
                         CGContextDrawLinearGradient(c,g,CGPointMake(v[0],v[1]),CGPointMake(v[2],v[3]),flags);
                     else if (v[2] >= 0 && v[5] >= 0)
                         CGContextDrawRadialGradient(c,g,CGPointMake(v[0],v[1]),v[2],CGPointMake(v[3],v[4]),v[5],flags);
@@ -276,7 +312,7 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
         case Canvas_lineJoin: CGContextSetLineJoin(c,(CGLineJoin)a[0]); break;
         case Canvas_fillColor: s.fill = NULL; CGContextSetRGBFillColor(c,a[0],a[1],a[2],a[3]); break;
         case Canvas_strokeColor: s.stroke = NULL; CGContextSetRGBStrokeColor(c,a[0],a[1],a[2],a[3]); break;
-        case Canvas_linear: case Canvas_radial: paint = op; break;
+        case Canvas_linear: case Canvas_radial: case Canvas_conic: paint = op; break;
         case Canvas_stop: break;
         case Canvas_gradient: if (a[0]) s.stroke = paint; else s.fill = paint; break;
         }

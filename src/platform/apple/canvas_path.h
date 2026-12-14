@@ -20,6 +20,20 @@ static void canvas_path_add(CGMutablePathRef path,CGAffineTransform m,NshCanvasC
     case Canvas_arc:
             if (a[2] >= 0) CGPathAddArc(path,&m,a[0],a[1],a[2],a[3],a[4],a[5]!=0);
             break;
+    case Canvas_ellipse: {
+        if (!radii || a[2]<0 || a[3]<0) break;
+        CGAffineTransform unit = CGAffineTransformTranslate(m,a[0],a[1]);
+        unit = CGAffineTransformRotate(unit,a[4]);
+        unit = CGAffineTransformScale(unit,fmax(1e-9,a[2]),fmax(1e-9,a[3]));
+        const double turn = 2*M_PI;
+        double sweep = (double)radii[1]-radii[0];
+        bool ccw = radii[2]!=0;
+        if (ccw) sweep = -sweep;
+        if (sweep >= turn) sweep = turn;
+        else if (sweep < 0) { sweep = fmod(sweep,turn); if (sweep < 0) sweep += turn; }
+        CGPathAddRelativeArc(path,&unit,0,0,1,radii[0],ccw ? -sweep : sweep);
+        break;
+    }
     case Canvas_arcTo:
             if (a[4] >= 0) CGPathAddArcToPoint(path,&m,a[0],a[1],a[2],a[3],a[4]);
             break;

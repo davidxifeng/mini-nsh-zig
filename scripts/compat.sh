@@ -1424,6 +1424,7 @@ run_case tests/compat/PlotSeries.tsx --expect-frame 'parent:text:"High" 50 20 0 
   --expect-drawing 'band fillStyle #123456ff' --expect-drawing 'stack rect 80 80 40 10' --expect-drawing 'across rect 0 0 25 20' \
   --press-id resize --expect-frame 'parent:text:"High" 100 20 0 0' --expect-drawing 'price lineTo 100 20' --press-id count --expect-text 'Reads 3' \
   --press-id grow --expect-drawing 'price lineTo 200 30' --press-id count --expect-text 'Reads 7'
+run_case tests/compat/CanvasEllipse.tsx --expect-text 'ellipse passed' --expect-drawing 'chart ellipse 120 40 30 18 0 0 3.142 true' --expect-drawing 'chart fillStyle createConicGradient(0, 40, 40)...'
 run_case tests/compat/CanvasPath.tsx --press-id query --expect-text 'Checks 12' \
   --expect-drawing 'panel fill path(moveTo 0 0, lineTo 100 0, lineTo 100 100, closePath)' \
   --expect-drawing 'panel setLineDash 4 2 1' --expect-drawing 'panel roundRect 100 70 40 40 4 8 6 8' --screenshot "$tmp/path.png"

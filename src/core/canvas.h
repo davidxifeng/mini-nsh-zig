@@ -13,7 +13,8 @@
     X(fillColor,4) X(strokeColor,4) X(stop,5) X(linear,4) X(radial,6) X(gradient,1) \
     X(pathStart,0) X(pathEnd,0) X(roundRect,4) X(radii,4) \
     X(setLineDash,1) X(dash,1) X(lineDashOffset,1) \
-    X(font,0) X(textAlign,1) X(textBaseline,1) X(fillText,3) X(strokeText,3) X(utf8,0)
+    X(font,0) X(textAlign,1) X(textBaseline,1) X(fillText,3) X(strokeText,3) X(utf8,0) \
+    X(ellipse,5) X(angles,3) X(conic,3)
 
 #define NSH_ENUM(name, arity) Canvas_##name,
 typedef enum { NSH_CANVAS_METHODS(NSH_ENUM) } NshCanvasCode;

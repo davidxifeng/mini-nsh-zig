@@ -1126,6 +1126,7 @@ declare module "nsh" {
     bezierCurveTo(cx1: CanvasNumber, cy1: CanvasNumber, cx2: CanvasNumber, cy2: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
     rect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
     arc(x: CanvasNumber, y: CanvasNumber, radius: CanvasNumber, start: CanvasNumber, end: CanvasNumber, counterclockwise?: boolean): void;
+    ellipse(x: CanvasNumber, y: CanvasNumber, radiusX: CanvasNumber, radiusY: CanvasNumber, rotation: CanvasNumber, startAngle: CanvasNumber, endAngle: CanvasNumber, counterclockwise?: boolean): void;
     arcTo(x1: CanvasNumber, y1: CanvasNumber, x2: CanvasNumber, y2: CanvasNumber, radius: CanvasNumber): void;
     roundRect(x: CanvasNumber, y: CanvasNumber, width: CanvasNumber, height: CanvasNumber, radii?: CanvasNumber | CanvasNumber[]): void;
   }
@@ -1186,6 +1187,7 @@ declare module "nsh" {
     setTransform(a: CanvasNumber, b: CanvasNumber, c: CanvasNumber, d: CanvasNumber, e: CanvasNumber, f: CanvasNumber): void;
     resetTransform(): void;
     createLinearGradient(x0: CanvasNumber, y0: CanvasNumber, x1: CanvasNumber, y1: CanvasNumber): CanvasGradient;
+    createConicGradient(startAngle:number, x:number, y:number): CanvasGradient;
     createRadialGradient(x0: CanvasNumber, y0: CanvasNumber, r0: CanvasNumber, x1: CanvasNumber, y1: CanvasNumber, r1: CanvasNumber): CanvasGradient;
   }
   export type ShaderUniform = number | string | readonly ShaderUniform[];
