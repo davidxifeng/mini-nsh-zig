@@ -8,7 +8,7 @@ Each fraction counts shared names over the reference set within that row. The li
 
 | Scope | Live | Extra live | Declared values | Declared types |
 | --- | ---: | ---: | ---: | ---: |
-| `global` | 50/52 | 0 | 52/52 | 42/56 |
+| `global` | 52/52 | 0 | 52/52 | 42/56 |
 | `buffer` | 5/5 | 0 | 5/5 | 2/2 |
 | `crypto` | 18/18 | 0 | 18/18 | 8/8 |
 | `path` | 13/13 | 0 | 13/13 | 1/3 |
@@ -33,7 +33,6 @@ Each fraction counts shared names over the reference set within that row. The li
 ### Absent live names
 
 - **nsh/base** — `clearNodes`, `cut`, `deleteCurrentNode`, `deleteNode`, `deleteRange`, `extendMarkRange`, `focus`, `joinItemBackward`, `joinItemForward`, `resetAttributes`, `scrollIntoView`, `setMeta`, `setNode`, `toggleList`, `toggleWrap`, `unsetAllMarks`, `updateAttributes`
-- **global** — `Each`, `If`
 
 ## Declaration members
 

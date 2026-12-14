@@ -3706,6 +3706,37 @@ static uint32_t rt_first_node_id(JSContext* ctx, JSValue val) {
 
 #include "qjs_each.inc"
 
+// Value-position If and Each use the same tracked reads as compiled tags.
+// Only the selected branch reads its children, under the new branch owner.
+static JSValue control_prop(JSContext *ctx, JSValue self, int argc, JSValue *argv, int index, JSValue *data) {
+    static const char *const names[] = {"when", "children", "else", "of"};
+    return JS_GetPropertyStr(ctx, data[0], names[index]);
+}
+
+static JSValue control_component(JSContext *ctx, JSValue self, int argc, JSValue *argv, int each) {
+    if (!argc || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "expected component props");
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue args[5] = { JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED, JS_TRUE };
+    JSValue result = JS_EXCEPTION;
+    for (int i = 1; i <= 3; ++i) {
+        if (each && i > 1) args[i] = JS_GetPropertyStr(ctx, argv[0], i == 2 ? "key" : "children");
+        else args[i] = JS_NewCFunctionData(ctx, control_prop, 0, each ? 3 : i-1, 1, argv);
+        if (JS_IsException(args[i])) goto done;
+    }
+    args[0] = JS_NewUint32(ctx, rt->cbs.create_node(rt->userdata, 7));
+    JSValue effect = each ? js_rt_each(ctx, self, 5, args) : js_rt_cond(ctx, self, 4, args);
+    if (!JS_IsException(effect)) result = JS_DupValue(ctx, args[0]);
+    JS_FreeValue(ctx, effect);
+done:
+    for (int i = 0; i <= 3; ++i) JS_FreeValue(ctx, args[i]);
+    return result;
+}
+
+static const JSCFunctionListEntry control_globals[] = {
+    JS_CFUNC_MAGIC_DEF("If", 1, control_component, 0),
+    JS_CFUNC_MAGIC_DEF("Each", 1, control_component, 1),
+};
+
 static NshListState* find_list_state(NshQjsRuntime* rt, uint32_t list_id) {
     for (size_t i = 0; i < rt->lists_len; i++) {
         if (rt->lists[i].list_id == list_id) return &rt->lists[i];
@@ -4745,6 +4776,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetPropertyFunctionList(rt->ctx, global, process_globals, 1);
     JS_SetPropertyFunctionList(rt->ctx, global, crypto_globals, sizeof(crypto_globals) / sizeof(crypto_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
+    JS_SetPropertyFunctionList(rt->ctx, global, control_globals, sizeof(control_globals) / sizeof(control_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");
     JSValue perf = JS_NewObject(rt->ctx);
