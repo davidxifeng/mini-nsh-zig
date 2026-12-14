@@ -78,6 +78,7 @@ pub const ListState = struct {
     content: ops.ListContent = .{},
 
     window: Window = .{},
+    reported_size: ?@import("mount.zig").Size = null,
     prefetch: bool = false,
     prefetched: Window = .{},
     viewability: ?struct { item: f32, area: f32, last: Window = .{} } = null,

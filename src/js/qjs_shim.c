@@ -3851,6 +3851,23 @@ static JSValue js_observe_list(JSContext *ctx, JSValue self, int argc, JSValue *
     return JS_UNDEFINED;
 }
 
+void qjs_rt_list_size(NshQjsRuntime *rt, uint32_t id, float w, float h) {
+    JSContext *ctx = rt->ctx;
+    JSValue table = rt->input_events[NshContentSize-NshFileEnter];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn = JS_GetPropertyUint32(ctx, table, id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue info = JS_NewObject(ctx);
+    JSValue result = JS_EXCEPTION;
+    if (!JS_IsException(fn) && !JS_IsException(info) &&
+        JS_SetPropertyStr(ctx, info, "size", js_pair(ctx, "width", "height", (float[]){w,h})) >= 0)
+        result = invoke_callback(ctx, fn, 1, &info);
+    if (JS_IsException(result)) report_callback_error(ctx, "list content size");
+    JS_FreeValue(ctx, result);
+    JS_FreeValue(ctx, info);
+    JS_FreeValue(ctx, fn);
+}
+
 void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags, uint32_t start, uint32_t end) {
     if (flags & 8) {
         JSContext *ctx = rt->ctx;

@@ -1886,6 +1886,10 @@ run_case tests/compat/DesktopWindow.tsx --expect-window-title Studio --expect-te
 run_case tests/compat/Timers.tsx --advance-ms 5 --expect-text 'Log ABmC' --press-id edit \
   --advance-ms 15 --expect-text 'Log ABmCii' --advance-ms 5 --expect-text 'Log ABmCiinew' \
   --next-frame --expect-text 'Log ABmCiinew1' --next-frame --expect-text 'Log ABmCiinew12'
+run_case tests/compat/ListContentSize.tsx --expect-text 'sizes 200x40' --expect-text '75x30' \
+  --press Shuffle --expect-text 'sizes 200x40' --press Toggle --press Resize \
+  --expect-text 'sizes 200x40' --press Toggle --expect-text 'sizes 200x40 210x40' \
+  --press Clear --expect-text 'sizes 200x40 210x40 210x0'
 run_case tests/compat/ListSlots.tsx --expect-text Header --expect-text Empty --expect-text Footer \
   --expect-frame 'parent:tail 0 45 200 30' --press-id fill --expect-absent Empty --expect-text Line \
   --expect-frame 'parent:tail 0 150 200 30' --scroll-id 'feed 80' --press-id read --expect-text '1/15' \

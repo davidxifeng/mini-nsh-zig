@@ -1176,6 +1176,7 @@ const NshJsHostCallbacks = extern struct {
 };
 
 extern fn qjs_rt_scroll_signal(rt: *NshQjsRuntime, id: u32, phase: u8, x: f32, y: f32) void;
+extern fn qjs_rt_list_size(rt: *NshQjsRuntime, id: u32, w: f32, h: f32) void;
 extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8, start: u32, end: u32) void;
 const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 const TextEvent = extern struct { id: u32, start: usize, len: usize, text: [*]const u16, units: usize };
@@ -1997,6 +1998,14 @@ pub const QuickJsRuntime = struct {
             const list = node.list_state orelse continue;
             const range: core.list.ListState.Window = if (list.viewability) |v| v.last else .{};
             const prefetch = if (edge.flags & 8 != 0 and list.prefetch) list.takePrefetch() else null;
+            if (edge.flags & 16 != 0 and node.event_mask.input.size) {
+                if (node.last_scroll_content_size) |size| {
+                    if (list.reported_size == null or !std.meta.eql(list.reported_size.?, size)) {
+                        list.reported_size = size;
+                        qjs_rt_list_size(self.qjs, edge.id, size.w, size.h);
+                    }
+                }
+            }
             if (edge.flags & 7 != 0) qjs_rt_list_edge(self.qjs, edge.id, edge.flags & 7, range.start, range.end);
             if (prefetch) |pending| for (pending) |r| {
                 if (r.end > r.start) qjs_rt_list_edge(self.qjs, edge.id, 8, r.start, r.end);

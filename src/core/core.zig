@@ -1799,6 +1799,23 @@ pub const Core = struct {
         }
     }
 
+    // Binds run before the diff. If measuring a row exposes more cells,
+    // wait for their bind round, including parent-viewport spacers.
+    fn listSizeReady(self: *Core, node: *const Node) bool {
+        if (!self.list_cells_dirty) return true;
+        if (node.list_state.?.windowChanged()) return false;
+        for (self.parent_lists.items) |id| {
+            var child = self.getNode(id) orelse continue;
+            if (!child.list_state.?.windowChanged()) continue;
+            while (child.parent) |parent| {
+                if (parent == node.id) return false;
+                child = self.getNode(parent) orelse break;
+                if (child.tag == .scroll or (child.list_state != null and child.list_state.?.outer == null)) break;
+            }
+        }
+        return true;
+    }
+
     // A single layout-only spacer lets Taffy apply the surrounding document's
     // constraints. Recompute roots only if measuring rows changed its extent.
     fn syncListSpacers(self: *Core) bool {
@@ -3333,7 +3350,12 @@ pub const Core = struct {
                     .paste => node.event_mask.input.paste = li.enabled,
                     .report_paste => node.event_mask.input.report_paste = li.enabled,
                     .multiline => node.event_mask.input.multiline = li.enabled,
-                    .input_size => node.event_mask.input.size = li.enabled,
+                    .input_size => {
+                        node.event_mask.input.size = li.enabled;
+                        if (!li.enabled) {
+                            if (node.list_state) |ls| ls.reported_size = null;
+                        }
+                    },
                     .no_correct => node.event_mask.input.no_correct = li.enabled,
                     .blur_submit => node.event_mask.input.blur_submit = li.enabled,
                     .text_layout => {
@@ -4594,7 +4616,10 @@ pub const Core = struct {
                 }
                 if (commanded and ls.outer == null) try self.scrollSettled(node);
                 if (self.list_edge) |hook| {
-                    const flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
+                    var flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
+                    if (node.event_mask.input.size and std.math.isFinite(c_sz.w) and std.math.isFinite(c_sz.h) and
+                        (ls.reported_size == null or !std.meta.eql(ls.reported_size.?, c_sz)) and self.listSizeReady(node))
+                        flags |= 16;
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);
                 }
                 inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {
