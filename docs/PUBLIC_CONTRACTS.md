@@ -15,7 +15,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | `url` | 9/9 | 0 | 9/9 | 3/4 |
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
 | `console` | 1/1 | 0 | 1/1 | — |
-| `nsh` | 84/84 | 22 | 84/84 | 184/304 |
+| `nsh` | 84/84 | 22 | 84/84 | 186/304 |
 | `nsh/base` | 221/221 | 11 | 221/221 | 279/371 |
 | `nsh/base/plot` | 17/17 | 0 | 17/17 | 33/37 |
 | `nsh/desktop` | 12/12 | 4 | 12/12 | 27/44 |
@@ -43,11 +43,37 @@ Count by public owner and member name, including inherited fields, aliases and p
 | methods | 1076/1187 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
 | ↳ excluding `nsh/test` | 1076/1076 | — |
 | ↳ `nsh/test` | 0/111 | `nsh/test.App#accessibility`, `nsh/test.App#audio`, `nsh/test.App#back` |
-| props | 4116/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
-| events | 1538/1845 | `nsh.Canvas.onWheel`, `nsh.Image.onWheel`, `nsh.List.onSelectionChange` |
-| payloads | 10063/11592 | `nsh.Canvas.onWheel.delta`, `nsh.Canvas.onWheel.deltaMode`, `nsh.Canvas.onWheel.modifiers` |
+| props | 4906/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
+| events | 1841/1845 | `nsh.List.onSelectionChange`, `nsh/base.ContextMenu.onPreviewPress`, `nsh/base.RichEditor.onPasteFiles` |
+| payloads | 11578/11592 | `nsh.List.onSelectionChange.anchor`, `nsh.List.onSelectionChange.bounds`, `nsh.List.onSelectionChange.dragging` |
 | styles | 411/572 | `nsh.ImageStyle.accentColor`, `nsh.ImageStyle.alignContent`, `nsh.ImageStyle.alignItems` |
 | assets | 20/20 | — |
+
+## Declared method calls
+
+For 1076 shared application methods, 1057 have the same set of declared argument counts and broad return categories. The comparison keeps distinct overload shapes. `*` means an unbounded rest parameter. Return categories distinguish `any`, `unknown`, `never`, `void`, booleans, strings, numbers and named promises. Other results share one category. Parameter types, generic constraints, callback parameters, promise contents and runtime behavior need separate checks. Different overload groupings can accept the same calls.
+
+| Method | Installed SDK | Zig |
+| --- | --- | --- |
+| `global.AbortSignal#onabort` | `1 void` | `1 any` |
+| `global.FormData#append` | `2..3 void` | `2 void`, `2..3 void` |
+| `global.FormData#set` | `2..3 void` | `2 void`, `2..3 void` |
+| `global.ReadableStreamDefaultController#enqueue` | `0..1 void` | `1 void` |
+| `nsh/base.DataTableRef.select` | `0..1 void` | `1 void` |
+| `nsh/base.DiffViewRef.setSelectedLines` | `0..1 void` | `1 void` |
+| `nsh/base.EditorRef.revealPosition` | `2 void` | `1..2 void` |
+| `nsh/base.RichEditorRef.setSelection` | `2 void` | `1..2 void` |
+| `nsh/base.RichEditorSession#coordsAtPos` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#findParentNode` | `1..2 unknown` | `1..2 other` |
+| `nsh/base.RichEditorSession#getAttributes` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#getMarkRange` | `2..3 unknown` | `2..3 other` |
+| `nsh/base.RichEditorSession#isActive` | `0..2 boolean` | `1..2 boolean` |
+| `nsh/base.RichEditorSession#nodeRect` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#pageCoordsAtPos` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#pageNodeRect` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#resolve` | `1 unknown` | `1 other` |
+| `nsh/base.RichEditorSession#selectionRect` | `0 unknown` | `0 other` |
+| `nsh/base.Scrollbar.setTheme` | `0..1 void` | `1 void` |
 
 ## Case diagnostics
 

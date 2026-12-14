@@ -68,6 +68,41 @@ function read(rootDir, native) {
     const sig = t && checker.getNonNullableType(t).getCallSignatures()[0];
     return sig?.parameters[0] && valueType(sig.parameters[0]);
   };
+  const methodShapes = {};
+  function callShape(sig) {
+    // Count declared positions, excluding a synthetic 'this'. A fixed tuple
+    // rest parameter can have both required and optional positions.
+    let min = 0, max = 0;
+    for (const param of sig.parameters) {
+      const node = param.valueDeclaration ?? param.declarations?.[0];
+      if (node?.dotDotDotToken) {
+        const rest = valueType(param);
+        if (!checker.isTupleType(rest)) { max = Infinity; break; }
+        min += rest.target.minLength;
+        max += rest.target.combinedFlags & ts.ElementFlags.Variable ? Infinity : rest.target.fixedLength;
+        break;
+      }
+      ++max;
+      if (!(param.flags & ts.SymbolFlags.Optional) && !(node && ts.isParameter(node) && checker.isOptionalParameter(node)))
+        min = max;
+    }
+    const result = sig.getReturnType();
+    const kind = result.flags & ts.TypeFlags.Any ? "any" :
+      result.flags & ts.TypeFlags.Unknown ? "unknown" :
+      result.flags & ts.TypeFlags.Never ? "never" :
+      result.flags & ts.TypeFlags.Void ? "void" :
+      result.flags & ts.TypeFlags.BooleanLike ? "boolean" :
+      result.flags & ts.TypeFlags.StringLike ? "string" :
+      result.flags & ts.TypeFlags.NumberLike ? "number" :
+      result.getSymbol()?.name === "Promise" ? "Promise" : "other";
+    return (min === max ? String(min) : min+".."+(max === Infinity ? "*" : max))+" "+kind;
+  }
+  function method(id,property) {
+    const sigs = checker.getNonNullableType(valueType(property)).getCallSignatures();
+    if (!sigs.length) return;
+    surface.methods.push(id);
+    methodShapes[id] = sorted([...(methodShapes[id] ?? []), ...sigs.map(callShape)]);
+  }
   function collect(key,symbols) {
     const values = [], types = [];
     for (const exp of symbols) {
@@ -80,9 +115,7 @@ function read(rootDir, native) {
         const t = checker.getDeclaredTypeOfSymbol(s);
         if (key === "nsh" && ["ViewStyle","TextStyle","ImageStyle","InputStyle"].includes(id))
           for (const f of properties(t)) surface.styles.push(tag+"."+f.name);
-        if (/Ref$/.test(id)) for (const f of properties(t))
-          if (checker.getNonNullableType(valueType(f)).getCallSignatures().length)
-            surface.methods.push(tag+"."+f.name);
+        if (/Ref$/.test(id)) for (const f of properties(t)) method(tag+"."+f.name,f);
       }
       if (!(s.flags & ts.SymbolFlags.Value) || checker.getTypeOnlyAliasDeclaration(exp)) continue;
       // The LLRT ambient module also uses export type *. Exclude symbols
@@ -97,8 +130,7 @@ function read(rootDir, native) {
       const instance = t.getConstructSignatures()[0]?.getReturnType() ?? (proto && valueType(proto));
       for (const [obj,sep] of [[t,"."],[instance,"#"]]) {
         for (const f of properties(obj)) {
-          if (f.name !== "prototype" && checker.getNonNullableType(valueType(f)).getCallSignatures().length)
-            surface.methods.push(tag+sep+f.name);
+          if (f.name !== "prototype") method(tag+sep+f.name,f);
         }
       }
       // Inspect the public callable signature to accommodate differently named prop interfaces.
@@ -128,7 +160,7 @@ function read(rootDir, native) {
       return {line:pos.line+1,column:pos.character+1,code:d.code,message:ts.flattenDiagnosticMessageText(d.messageText,"\n")};
     });
   }
-  return {byModule, surface:Object.fromEntries(Object.entries(surface).map(([k,v])=>[k,sorted(v)])),diagnostics};
+  return {byModule, methodShapes, surface:Object.fromEntries(Object.entries(surface).map(([k,v])=>[k,sorted(v)])),diagnostics};
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),"mini-nsh-types-"));
@@ -192,17 +224,21 @@ for (const [key, value] of Object.entries(reference.byModule)) {
   modules[key] = {values:compare(value.values,target?.values),types:compare(value.types,target?.types)};
 }
 for (const [key, value] of Object.entries(reference.surface)) surface[key] = compare(value,zig.surface[key]);
+const shared = reference.surface.methods.filter(id=>!id.startsWith("nsh/test.") && zig.methodShapes[id]);
+const calls = {shared:shared.length, differences:shared.filter(id=>
+  reference.methodShapes[id].join() !== zig.methodShapes[id].join())};
 const status = {};
 for (const id of Object.keys(files)) {
   const r = reference.diagnostics[id].length, z = zig.diagnostics[id].length;
   const key = r ? (z ? "both" : "referenceOnly") : (z ? "zigOnly" : "clean");
   (status[key] ??= []).push(id);
 }
-const report = {revision, version, typescript:ts.version,modules,surface,status,runtime,reference,zig};
+const report = {revision, version, typescript:ts.version,modules,surface,calls,status,runtime,reference,zig};
 fs.mkdirSync(path.dirname(args.json),{recursive:true});
 fs.writeFileSync(args.json,JSON.stringify(report,null,2)+"\n");
 for (const [key,row] of Object.entries(modules)) console.log(key,row.values.common,row.values.reference,row.values.missing.join(" "));
 for (const [key,row] of Object.entries(surface)) console.log(key,row.common,row.reference);
+console.log("method shapes",calls.shared-calls.differences.length,calls.shared);
 for (const [key,list] of Object.entries(status)) console.log(key,list.length);
 
 if (args.markdown) {
@@ -258,6 +294,16 @@ if (args.markdown) {
       }
     }
   }
+  sections.push("", "## Declared method calls", "",
+    "For "+calls.shared+" shared application methods, "+(calls.shared-calls.differences.length)+
+    " have the same set of declared argument counts and broad return categories. "+
+    "The comparison keeps distinct overload shapes. `*` means an unbounded rest parameter. "+
+    "Return categories distinguish `any`, `unknown`, `never`, `void`, booleans, strings, numbers and named promises. "+
+    "Other results share one category. Parameter types, generic constraints, callback parameters, "+
+    "promise contents and runtime behavior need separate checks. Different overload groupings can accept the same calls.",
+    "", "| Method | Installed SDK | Zig |", "| --- | --- | --- |");
+  for (const id of calls.differences)
+    sections.push("| "+[code(id), names(reference.methodShapes[id]), names(zig.methodShapes[id])].join(" | ")+" |");
   const total = obj => Object.values(obj.diagnostics).reduce((n,ds)=>n+ds.length,0);
   sections.push("", "## Case diagnostics", "",
     "TypeScript "+ts.version+" checks "+Object.keys(files).length+" original case files with strict checking, "+
