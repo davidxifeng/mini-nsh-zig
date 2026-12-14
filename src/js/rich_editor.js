@@ -365,7 +365,11 @@ export class RichEditorSession {
       this.index = richIndex(this._doc,this);
     }
     this.selection = richSelection(this.index.rows[0]?.from ?? 0);
-    this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
+    // An explicit plugin list replaces the default starter plugins. An
+    // extension manager contributes only the plugins it installed.
+    const historyPlugin = this.plugins.find(p => p.key === "history" || p.key === "starterKit");
+    this.depth = historyPlugin || options.plugins == null && options.extensions == null ?
+      historyPlugin?.options?.depth ?? 100 : 0;
     this.past = [];
     this.future = [];
     this.listeners = new Map();
@@ -1051,10 +1055,11 @@ export class RichEditorSession {
       if (scroll) this.group.scroll = true;
     }
     if (changed) {
-      const before = {doc:this._doc,selection:this.selection};
-      if (pop) { pop.pop(); push.push(before); }
-      else if (tr.meta?.addToHistory !== false) {
-        this.past.push(before);
+      if (pop) {
+        pop.pop();
+        push.push({doc:this._doc,selection:this.selection});
+      } else if (this.depth && tr.meta?.addToHistory !== false) {
+        this.past.push({doc:this._doc,selection:this.selection});
         if (this.past.length > this.depth) this.past.shift();
         this.future.length = 0;
       }

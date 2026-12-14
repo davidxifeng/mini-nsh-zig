@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import {
-  RichEditor, RichEditorPlugin, createRichEditor, defineExtension, type RichEditorSession,
+  RichEditor, RichEditorPlugin, createRichEditor, history, defineExtension, type RichEditorSession,
 } from "nsh/base";
 
 let calls = 0;
@@ -14,7 +14,7 @@ const pasted = new RichEditorPlugin("paste").handlePaste((slice, clipboard) => {
   if (clipboard.html || slice.content?.[0].content?.[0].text !== "[link]") throw Error("slice");
   return session.insertContent({type:"tag",attrs:{label:"Link"}});
 });
-const session: RichEditorSession = createRichEditor({extensions:[tag],plugins:[pasted]});
+const session: RichEditorSession = createRichEditor({extensions:[tag],plugins:[pasted,history({})]});
 const status = signal("");
 const locked = signal(false);
 session.on("transaction",tr => {
@@ -31,7 +31,7 @@ session.on("transaction",tr => {
 function read() {
   status.set([session.composing,session.isEditable,calls,session.undoDepth].join("/"));
 }
-const transformed = createRichEditor({plugins:[new RichEditorPlugin("other")
+const transformed = createRichEditor({plugins:[history({}),new RichEditorPlugin("other")
   .transformPasted(() => ({content:[{type:"text",text:"ok"}]}))]});
 if (!transformed.pasteText("test") || transformed.textBetween(1,3) !== "ok") throw Error("transform");
 let invalid = false;

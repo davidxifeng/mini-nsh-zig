@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import {
-  RichEditor, chain, createRichEditor, defineExtension, insertText, redo,
+  RichEditor, chain, createRichEditor, history, defineExtension, insertText, redo,
   setNodeAttribute, setTextSelection, undo, type RichNodeViewProps,
 } from "nsh/base";
 
@@ -18,7 +18,7 @@ const card = defineExtension({
     </View>;
   },
 });
-const session = createRichEditor({extensions:[card],doc:{type:"doc",content:[
+const session = createRichEditor({extensions:[card],plugins:[history({})],doc:{type:"doc",content:[
   {type:"paragraph",content:[{type:"text",text:"😀"}]},
   {type:"card",attrs:{raw:"A"}},{type:"paragraph"},
 ]}});

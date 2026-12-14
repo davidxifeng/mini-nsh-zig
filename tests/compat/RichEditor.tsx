@@ -1,9 +1,9 @@
 import { mount, Text, View, signal } from "nsh";
-import { RichEditor, Toolbar, createRichEditor, toggleMark, RichEditorPlugin, type RichEditorRef } from "nsh/base";
+import { RichEditor, Toolbar, createRichEditor, history, toggleMark, RichEditorPlugin, type RichEditorRef } from "nsh/base";
 
 const guard = new RichEditorPlugin("guard").filterTransaction(tr =>
   !tr.docChanged || !JSON.stringify(tr.doc).includes("forbidden"));
-const session = createRichEditor({plugins:[guard]});
+const session = createRichEditor({plugins:[guard,history({})]});
 let ref:RichEditorRef | null = null;
 const status = signal("");
 const selecting = signal(false);

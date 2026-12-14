@@ -1,5 +1,5 @@
 import { mount, Text } from "nsh";
-import { createRichEditor, defineExtension, RichEditorPlugin, undo } from "nsh/base";
+import { createRichEditor, history, defineExtension, RichEditorPlugin, undo } from "nsh/base";
 const formula = defineExtension({
   name:"formula",
   node:{group:"inline",inline:true,atom:true,attrs:{raw:{}},renderText:"{raw}",
@@ -17,7 +17,7 @@ const plugin = new RichEditorPlugin("clipboard").handlePaste((_slice,clip) => {
   ++calls;
   return false;
 });
-const to = createRichEditor({extensions:[formula],plugins:[plugin]});
+const to = createRichEditor({extensions:[formula],plugins:[plugin,history({})]});
 if (!to.pasteHTML(source) || to.getHTML() !== source || calls !== 1) throw Error(to.getHTML());
 if (!to.run(undo()) || !to.isEmpty) throw Error("undo");
 const clean = createRichEditor({content:'<p>A<script>skip</script><a href="javascript:skip">B</a>&#x1f600;</p>',format:"html"});
