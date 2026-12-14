@@ -13,9 +13,7 @@ parser.add_argument("plugins", type=Path, nargs="+")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
 parser.add_argument("--studio", type=Path, default=repo.parent / "livliv-nsh")
-group = parser.add_mutually_exclusive_group()
-group.add_argument("--framework", action="store_true", help="exercise nsh.resource without the Sakura store")
-group.add_argument("--with-fix", action="store_true", help="apply the proposed Sakura fix only to the temporary copy")
+parser.add_argument("--framework", action="store_true", help="exercise nsh.resource without the Sakura store")
 args = parser.parse_args()
 studio = args.studio.resolve()
 app = [args.bin.resolve()]
@@ -69,9 +67,6 @@ with tempfile.TemporaryDirectory() as tmp:
         project.mkdir()
     else:
         shutil.copytree(args.sakura / "src", project / "src")
-    if args.with_fix:
-        subprocess.run(["git", "apply", "--no-index", repo / "docs/patches/sakura-avatar-selection.patch"],
-                       cwd=project, check=True)
     entry = project / "App.tsx"
     archive = root / "avatar.nshbc"
     fixture = "ModelResource.tsx" if args.framework else "AvatarSelection.tsx"

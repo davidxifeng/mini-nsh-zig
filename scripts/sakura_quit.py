@@ -15,7 +15,6 @@ parser.add_argument("plugins", type=Path, nargs="+")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
 parser.add_argument("--studio", type=Path, default=repo.parent / "livliv-nsh")
-parser.add_argument("--with-fix", action="store_true", help="patch only the private copy of AppRoot")
 args = parser.parse_args()
 app = [args.bin.resolve()]
 for plugin in args.plugins:
@@ -34,9 +33,6 @@ with tempfile.TemporaryDirectory() as temp:
         dep["path"] = str(path)
         app.extend(["--dependency-root", path])
     (project / "nsh.json").write_text(json.dumps(manifest))
-    if args.with_fix:
-        subprocess.run(["git", "apply", "--no-index", repo / "docs/patches/sakura-tray-quit.patch"],
-                       cwd=project, check=True)
     lib = args.sakura / "native-zig/zig-out/lib/libsakura_native.dylib"
     env = dict(os.environ, NSH_ZIG_LIB=str(lib.resolve(strict=True)), HOME=str(root))
     entry = project / "App.tsx"

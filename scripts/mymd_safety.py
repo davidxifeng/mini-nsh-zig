@@ -17,18 +17,15 @@ REPO = Path(__file__).resolve().parents[1]
 CHECKS = (composition, external_change, failed_save, interrupted_save, switch_during_save, paired_settings,
           recent_external_write)
 
-PATCH = REPO / "docs/patches/mymd-quit-save.patch"
 ROUTES = ("quitRequest", "closePress", "system")
 
 
-def stage(source, project, with_fix=False):
+def stage(source, project):
     project.mkdir()
     for name in ("App.tsx", "nsh.json", "theme.json"):
         shutil.copyfile(source / name, project / name)
     for name in ("src", "locales", "assets"):
         shutil.copytree(source / name, project / name)
-    if with_fix:
-        subprocess.run(["git", "apply", "--no-index", PATCH], cwd=project, check=True)
 
 
 def targets(root, project, binary, plugin):
@@ -69,21 +66,20 @@ def main(quit_only=False):
         select.add_argument("--notebook", action="store_true", help="run the notebook workflows and source reload")
     select.add_argument("--case", choices=checks)
     select.add_argument("--event", choices=ROUTES)
-    parser.add_argument("--with-fix", action="store_true", help="patch the temporary application copy only")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if not quit_only and args.notebook:
         checks = {name: f for name, f in checks.items() if f in (*CHECKS, reload_source)}
     binary, plugin = args.bin.resolve(strict=True), args.plugin.resolve(strict=True)
     results = []
-    report = dict(version=2, patch_sha256=sha256(PATCH) if args.with_fix else None,
+    report = dict(version=3,
                   revision=revision(REPO), mymd=revision(args.mymd),
                   binary_sha256=sha256(binary), adapter_sha256=sha256(plugin),
                   entry_sha256=sha256(args.mymd / "App.tsx"), results=results)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         project = root / "project"
-        stage(args.mymd, project, args.with_fix)
+        stage(args.mymd, project)
         for target in targets(root, project, binary, plugin):
             for name, check in checks.items():
                 if check is reload_source and target.name != "tsx":
@@ -95,8 +91,6 @@ def main(quit_only=False):
                 try:
                     if check is reload_source:
                         check(root / target.name / name, target, project)
-                    elif name.startswith(ROUTES):
-                        check(root / target.name / name, target, guarded=args.with_fix)
                     else:
                         check(root / target.name / name, target)
                 except (AssertionError, OSError, RuntimeError, subprocess.SubprocessError) as err:

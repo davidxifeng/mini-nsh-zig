@@ -290,7 +290,7 @@ def retry_write(root, target, steps, original):
     finally:
         vault.chmod(0o700)
 
-def save_boundary(root, target, route, case, guarded=False):
+def save_boundary(root, target, route, case):
     """Require the latest bytes before allowing a destructive transition."""
     vault, data = root / "vault", root / "data"
     vault.mkdir(parents=True)
@@ -322,9 +322,8 @@ def save_boundary(root, target, route, case, guarded=False):
     else:
         request = {"event": "quitRequest", "system": True} if route == "system" else {"event": route}
         action = ["--desktop-event", json.dumps(request)]
-        state = dict(quit=True, hidden=route == "closePress", pendingQuit="none")
-        if guarded:
-            state["approvedSystemQuit"] = route == "system"
+        state = dict(quit=True, hidden=route == "closePress", pendingQuit="none",
+                     approvedSystemQuit=route == "system")
         accepted = ["--expect-desktop", json.dumps(state)]
     action.extend(["--await-native", "5000", "--advance-ms", "20", "--await-native", "5000"])
     steps.extend(action)

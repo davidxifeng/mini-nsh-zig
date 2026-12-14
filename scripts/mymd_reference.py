@@ -6,14 +6,14 @@ import shutil
 import subprocess
 import tempfile
 
-from mymd_safety import PATCH, REPO, revision, sha256, stage
+from mymd_safety import REPO, revision, stage
 
 CASES = ("autosave", "close_pending", "close_failed", "switch_failed", "notification")
 
 
-def measure(root, source, with_fix):
+def measure(root, source):
     project = root / "project"
-    stage(source, project, with_fix)
+    stage(source, project)
     for name in ("Cargo.toml", "Cargo.lock", "tsconfig.json"):
         shutil.copyfile(source / name, project / name)
     shutil.copytree(source / "crates", project / "crates")
@@ -63,20 +63,18 @@ def measure(root, source, with_fix):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mymd", type=Path, default=REPO.parent / "mymd")
-    parser.add_argument("--with-fix", action="store_true")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     nsh = subprocess.check_output(["nsh", "--version"], text=True).strip()
     with tempfile.TemporaryDirectory() as tmp:
-        rows = measure(Path(tmp).resolve(), args.mymd, args.with_fix)
-    report = dict(nsh=nsh, mymd=revision(args.mymd), patch_sha256=sha256(PATCH) if args.with_fix else None,
-                  results=rows)
+        rows = measure(Path(tmp).resolve(), args.mymd)
+    report = dict(nsh=nsh, mymd=revision(args.mymd), results=rows)
     output = json.dumps(report, ensure_ascii=False, indent=2)
     print(output)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(output + "\n")
-    return int(any(r["status"] == "fail" or (args.with_fix and r["status"] != "pass") for r in rows))
+    return int(any(r["status"] != "pass" for r in rows))
 
 
 if __name__ == "__main__":

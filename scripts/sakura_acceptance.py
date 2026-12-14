@@ -18,7 +18,6 @@ from sakura_http import Kikyo, local_gateway
 from upstream_cases import revision, sha256
 
 REPO = Path(__file__).resolve().parents[1]
-PATCH = REPO / "docs/patches/sakura-stream-checkpoint.patch"
 READY = ("--await-native", "10000", "--expect-window-title", "Sakura", "--expect-text", "local-test")
 SETTLE = ("--await-native", "10000", "--advance-ms", "150", "--await-native", "10000")
 
@@ -58,8 +57,6 @@ def targets(root, args):
     for name in ("App.tsx", "nsh.json", "theme.json"):
         shutil.copyfile(args.sakura / name, project / name)
     shutil.copytree(args.sakura / "src", project / "src")
-    if args.with_fix:
-        subprocess.run(["git", "apply", "--no-index", PATCH], cwd=project, check=True)
     # Keep all original manifest paths, including the sibling TSX package.
     (project / "ext").symlink_to((args.sakura / "ext").resolve(), target_is_directory=True)
     dependency = (args.livliv / "ext/livliv-nsh-native").resolve(strict=True)
@@ -473,7 +470,6 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", choices=[f.__name__ for f in CHECKS])
     selection.add_argument("--framework", action="store_true", help="omit the interrupted-turn product gate")
-    parser.add_argument("--with-fix", action="store_true", help="apply the draft checkpoint patch to the temporary copy only")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     args.bin, args.library = args.bin.resolve(strict=True), args.library.resolve(strict=True)
@@ -482,7 +478,6 @@ def main():
     report = dict(version=1, revision=revision(REPO), sakura=revision(args.sakura), dependency=revision(args.livliv),
                   binary_sha256=sha256(args.bin), entry_sha256=sha256(args.sakura / "App.tsx"),
                   adapters=[sha256(path) for path in [*args.plugins, args.library]], results=rows)
-    report["checkpoint_patch_sha256"] = sha256(PATCH) if args.with_fix else None
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         for target in targets(root, args):

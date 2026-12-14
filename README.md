@@ -463,13 +463,12 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## macOS application checks
 
-For the [mymd data safety checks](docs/MACOS_PARITY.md#mymd-data-safety), use the native adapter built from the same checkout. Each test owns a temporary vault and storage directory. The original run returns nonzero while mymd loses pending edits. Keep the proposed patch experiment in a separate report.
+For the [mymd data safety checks](docs/MACOS_PARITY.md#mymd-data-safety), use the native adapter built from the same checkout. Each test owns a temporary vault and storage directory. The checks run the application directly, including saves before closing, quitting and switching notes.
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
 plugin=$(python3 scripts/build_native.py ../mymd)
-python3 scripts/mymd_safety.py "$plugin" --json .cache/mymd-original.json
-python3 scripts/mymd_safety.py "$plugin" --with-fix --json .cache/mymd-guarded.json
+python3 scripts/mymd_safety.py "$plugin" --json .cache/mymd-safety.json
 ```
 
 Use `--project sakura`, `--project livliv-nsh` or `--project mymd` to select a single project. By default the runner exercises each project's isolated workflows and, when running all three, a shared resource fixture. Add `--no-workflows` to run just the selected static checks. `--types` takes the same four trusted paths as `scripts/app_types.py` and supplies the default entry adapters. Each project and check has a separate verdict. The command finishes the matrix before exiting nonzero on failure.
